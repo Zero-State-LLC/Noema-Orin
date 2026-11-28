@@ -427,6 +427,12 @@ class OrinAdapter:
             from noema_client.types import ActionProposal
 
             return ActionProposal(action="WAIT")
+        if act == "REFINE" and not any(o["action"] == "REFINE" for o in _options(context.get("canonical") or {},
+                                                                               frozenset(allowed or ()))):
+            # D-102: the same raw-affordance gap. A REFINE the menu hid would spend REFINED lots or be refused.
+            from noema_client.types import ActionProposal
+
+            return ActionProposal(action="WAIT")
         return last
 
     def _plan(self, context, options):
@@ -1177,6 +1183,10 @@ def _refine_has_sound(aff: dict, canonical: dict) -> bool:
     observable, so counted as SOUND: never drop a REFINE the credit could feed). With equipment, or without a storage
     reading, the hold can't be squared from here (a cargo rig enlarges it past 16), so the REFINE stays on offer. So
     does an unreadable lot list or an unknown material.
+
+    An empty lot list hides it. A refused command's observation (engine failedAction) omits material_lots, and the
+    client reads the missing key as [], so the credit would count REFINED cargo as SOUND (m03 22:17:55Z: offered on [],
+    the engine spent 2 REFINED units).
     """
     lots = canonical.get("material_lots")
     mat = str(aff.get("material") or next(iter(str(aff.get("cmd") or "").split()[1:2]), "")).upper()
@@ -1190,6 +1200,8 @@ def _refine_has_sound(aff: dict, canonical: dict) -> bool:
         if int(lot["amount"]) > 0:
             key = (str(lot.get("material") or "").upper(), str(lot.get("grade") or ""))
             merged[key] = merged.get(key, 0) + int(lot["amount"])
+    if not merged:
+        return False
     sound = merged.get((mat, "SOUND"), 0)
     occupied = max(0, 16 - int(storage))
     excess = sum(merged.values()) - occupied
