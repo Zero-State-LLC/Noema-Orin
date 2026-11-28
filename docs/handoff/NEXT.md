@@ -20,6 +20,7 @@
   - #59: turn results lost on a drop.
   - #60: `convert_mode` dropped.
   - #61: no mid-session re-entry.
+  - #62: the opening ENTER_WORLD is a bare CommandResult in the report.
   - When #58 and #60 ship, bump the Orin venv and both CI pins together.
 
 ## Open decisions (user)
@@ -95,8 +96,11 @@
 - **Engine issue Noema#987:** REFINE consumes REFINED lots despite RFC-0139's "2 SOUND", and its affordance reads unsquared lots. It asks for an exact-grade consume, or a refusal when the inputs would include REFINED, with the affordance computed from the same squared lots.
 - **noema-client#61:** no mid-session re-entry after NOT_IN_WORLD. Under 0.2.0 the refusal also arrives with `ok` masked (#58), so the runner treats every refused turn as a success. D-098 is our workaround.
 - **FACTS.md** (#250 and #251): the stop-path restart trap, segment naming and the dict-shaped `action`, the loose affordance material checks, and the stub observation after a refusal.
-- **Not changed:** m03's role share was 0.25 to 0.55 per full session before and after D-102, and its RSI baseline is 0.6237 over samples 0.6738, 0.6105 and 0.5867. The D-102 turns go to HARVEST, which is not a custodian verb, so watch the role share over the next sessions.
+- **Not changed:** m03's RSI baseline is 0.6237 over samples 0.6738, 0.6105 and 0.5867, with no candidate in flight. Its role share in full sessions was 0.26 to 0.55 before D-102 (median 0.42), and 0.29 and 0.25 in the two sessions since. Turns that would have been bad REFINEs now go to HARVEST, which the dossier counts as supply, not role. The fitness function counted those harmful REFINEs as role work, so a lower score here doesn't mean worse play. Re-check over the next 3 full sessions.
+- **Stale observations explain the colocation refusals.** The client decides on the observation from the previous command's result, and the pacing wait (about 56 s) sits between the two. Since 09:07Z, 9 of m02's 11 refused SUPPLYs were FORBIDDEN ("They are not here to receive supplies."). In all 9, the target's own log puts it in another room when the SUPPLY arrived. 40 SUPPLYs were accepted. The 13 HARVESTs refused "There is not enough left to take that much." are likely the same class: the observed stock covered the amount asked, and our three harvesters draw on the same node. Together that is about 1.5 refusals an hour fleet-wide. Refreshing the observation after the wait would fix it, but it costs an extra read per turn against the contended DO (Noema#983), so it's left for now.
 - **World:** ACTIVE at 23:15Z, sequence 94840, cycle 23370. The INCIDENT watcher is still running.
+- **Two more wipes (Noema#986 comment 7247525495):** 21:26Z (5 of 6 members) and 22:36Z (all 6). In each, one member was removed a second time about a minute after re-entering, which fits two compactions close together. D-098 re-entered everyone. The detector now counts 42 resets in 14 events.
+- **noema-client#62:** `play()` puts the opening ENTER_WORLD in the report as a bare CommandResult. Noema#987 also got a comment on the CONVERT compute affordance, which ignores the hold.
 
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
