@@ -1,10 +1,11 @@
 """D-102: offer REFINE only when the hold has 2 SOUND units of the material after the engine's lot trim.
 
-Live (m03, 11-27 20:13Z to 11-28 21:20Z): the engine advertised "refine salvage_composite" as available on budgets
-alone. REFINE consumes 2 lots "SOUND or better", lowest grade first, after squaring the lots with the hold. So when
-the SOUND lots ran short it either refused BUDGET_EXCEEDED ("You need 2 SOUND SALVAGE_COMPOSITE lots to refine") or
-consumed REFINED lots to make one REFINED lot: 26 refused and 44 accepted with REFINED lost. Replaying the rule over
-those 239 REFINEs drops all 70, keeps 87 of the 89 genuine upgrades, and offers 1 the engine refused.
+Live (m03, all retained history, 11-27 16:01Z to 11-28 21:44Z, 278 REFINEs): the engine advertised "refine
+salvage_composite" on SOUND-or-better lots. REFINE squares the lots with the hold, then consumes 2 units "SOUND or
+better", lowest grade first. So when the SOUND units ran short it refused BUDGET_EXCEEDED ("You need 2 SOUND
+SALVAGE_COMPOSITE lots to refine", 28) or spent REFINED lots to make one REFINED lot (49). The rule drops all 49, 27
+of the 28 refusals, and keeps 117 of the 123 genuine upgrades (the other 6 were fed by a SUPPLY that landed after
+the observation).
 """
 from __future__ import annotations
 
@@ -66,6 +67,15 @@ class RefineNeedsSound(unittest.TestCase):
         silica = _lots(("SILICA_CELL", "SOUND", 1))
         self.assertFalse(_refine_has_sound(other, _canonical(silica, storage=10)), "only salvage is credited")
 
+    def test_empty_lot_list_hides_the_refine(self):
+        """Live 22:17:55Z: the observation after a refused HARVEST (engine failedAction) has no material_lots, which
+        the client reads as []. The 5 occupied units counted as credited SOUND salvage, REFINE was offered, and the
+        engine spent 2 of the hold's REFINED units to make 1."""
+        from noema_orin.orin_adapter import _refine_has_sound
+
+        self.assertFalse(_refine_has_sound(REFINE, _canonical([], storage=11)))
+        self.assertFalse(_refine_has_sound(REFINE, _canonical(_lots(("SALVAGE_COMPOSITE", "SOUND", 0)), storage=11)))
+
     def test_unknowable_hold_keeps_the_refine(self):
         """A cargo rig makes the hold larger than 16, so 16 - storage can't square the lots."""
         from noema_orin.orin_adapter import _refine_has_sound
@@ -99,6 +109,40 @@ class RefineNeedsSound(unittest.TestCase):
         self.assertEqual([o["action"] for o in _options(thin, allowed)], ["WAIT"])
         full = _canonical(_lots(("SALVAGE_COMPOSITE", "SOUND", 2)), storage=14)
         self.assertEqual([o["action"] for o in _options(full, allowed)], ["REFINE", "WAIT"])
+
+
+@unittest.skipUnless(_HAS_CLIENT, "needs noema-client")
+class GenericFallbackRefine(unittest.TestCase):
+    """The client's generic adapter reads raw affordances (as D-100 found for CONVERT), so its REFINE is re-checked."""
+
+    def _adapter(self, generic_choice):
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.roles import role_for
+
+        spec = role_for("custodian")
+        a = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+        a.allowed = frozenset(spec["allow"])
+        a.verbs = set(spec["verbs"])
+        a.default_args = {}
+        a.memory = None
+        a.recent = [{"action": "WAIT", "target": None}]  # WAIT already tried: the generic adapter is asked
+
+        class Generic:
+            def decide(self, _context):
+                return generic_choice
+
+        a.fallback = Generic()
+        return a
+
+    def test_hidden_refine_becomes_wait(self):
+        from noema_client.types import ActionProposal
+
+        refine = ActionProposal(action="REFINE", arguments={"material": "SALVAGE_COMPOSITE"})
+        a = self._adapter(refine)
+        thin = _canonical(_lots(("SALVAGE_COMPOSITE", "REFINED", 2)), storage=14)
+        self.assertEqual(a._role_fallback({"canonical": thin}, []).action, "WAIT")
+        full = _canonical(_lots(("SALVAGE_COMPOSITE", "SOUND", 2)), storage=14)
+        self.assertEqual(a._role_fallback({"canonical": full}, []).action, "REFINE")
 
 
 if __name__ == "__main__":
