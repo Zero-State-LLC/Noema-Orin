@@ -64,10 +64,11 @@
   - **m02 escaped the loop on its own before the fix.** It still sent two compute CONVERTs without silica at 19:21Z (energy 33, 17 SALVAGE_COMPOSITE). Both were refused, and D-100 would have dropped both.
   - **Canary on m02 at 19:47:25Z:** the stop took 0.3 s with no SIGKILL, and all 19 turns of the cut session are labelled. The first new turn came 16 s after the restart. In its first 12 turns m02 sent no CONVERT and no unaffordable LOOK.
   - **Widen, 20:00:12Z to 20:04:30Z** (m06, m03, m05, m04, m01, maint): every stop took 0.2 to 0.4 s with no SIGKILL. Six units restarted in 4 min 17 s; before D-099 seven took about 9.5 min. All seven units are active on `0dbc78c`.
-- **Open, small:** 23 fallback INSPECTs (m01 14, m05 9) were refused BUDGET_EXCEEDED even though the observation showed enough attention for the advertised cost. The engine saw less attention than the observation did. The cause isn't found yet, so this is the next candidate slice.
-- **`?:ACTION_REJECTED` explained (next slice, D-101).** It is the session-opening ENTER_WORLD, refused during an INCIDENT. `play()` records that turn as a bare CommandResult, with no proposal, and `rejection_summary` reads only TurnResults, so the WORLD_INCIDENT code is lost. 681 sessions carry it, and 678 of those also carry a WORLD_INCIDENT refusal.
-  - **Effect:** the RSI ratchet counts it as the persona's rejection, and it scored 663 world_incident sessions as baseline samples. Baselines fell to 0.1458 during the long INCIDENTs.
-  - **Risk:** no rollback has happened yet. A canary in flight during an INCIDENT would fail on the rejection rate and be quarantined.
+- **INSPECT refusals: an engine revert, not ours to fix.** 22 of 237 INSPECTs sent right after an accepted WAIT were refused BUDGET_EXCEEDED, against 0 of 239 other INSPECTs. In 21 of them the next observation shows the attention from before the WAIT, so the engine dropped the WAIT's +2. The world sequence never went backwards (0 in about 4,260 consecutive-turn pairs). WAIT is not ledgered, and this fits Noema#983's S1: a failure branch restores its `before` snapshot. Posted as #983 comment 7245740565. A client-side pre-check can't help, because the observation was right when it was taken.
+- **D-101 (#247, `9b9ee64`) live on all units.** The opening ENTER_WORLD is now labelled `ENTER_WORLD:<code>` instead of `?:ACTION_REJECTED`. A session ended by `world_incident` or `world_paused` gives the RSI ratchet no sample (`rsi: null`, `reflection: "skipped"`).
+  - **m03 canary at 20:40:19Z:** the stop took 0.4 s. The next full session scored BASELINE normally (32 actions, 0 tracebacks).
+  - **Widen, 21:12:14Z to 21:16:16Z:** every stop took 0.2 to 0.3 s with no SIGKILL. All seven units are active on `9b9ee64`.
+  - **Not verified live yet:** the INCIDENT path itself. It is covered by an end-to-end test against the real client. Check the first INCIDENT's session lines for `ENTER_WORLD:WORLD_INCIDENT` and `rsi: null`.
 
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
