@@ -70,6 +70,21 @@
   - **Widen, 21:12:14Z to 21:16:16Z:** every stop took 0.2 to 0.3 s with no SIGKILL. All seven units are active on `9b9ee64`.
   - **Not verified live yet:** the INCIDENT path itself. It is covered by an end-to-end test against the real client. Check the first INCIDENT's session lines for `ENTER_WORLD:WORLD_INCIDENT` and `rsi: null`.
 
+## 2026-11-28 23:15Z: D-102 REFINE material, engine REFINE issue (Noema#987), noema-client#61
+
+- **D-102 (#249, `4d2b993`; amendment #251, `8311fd8`): REFINE only with 2 SOUND units of the material.**
+  - **Finding:** the engine lists REFINE when the *listed* lots hold 2 SOUND-or-better units. The command first squares the lots with the occupied hold, then consumes SOUND-or-better, REFINED too. Over m03's retained history (278 REFINEs, 11-27 16:01Z to 11-28 21:44Z), 49 accepted REFINEs spent REFINED lots to make one REFINED lot, and 28 were refused BUDGET_EXCEEDED.
+  - **Rule:** the menu keeps a REFINE only if 2 SOUND units survive the engine's squaring, simulated from `material_lots` and `16 - storage`. It drops all 49 and 27 of the 28, and keeps 117 of the 123 genuine upgrades. The other 6 were fed by a SUPPLY that landed after the observation. A model of the engine path reproduces 175 of 195 accepted REFINEs exactly, and the other 20 once that SUPPLY is applied.
+  - **Canary on m03 at 21:44:14Z:** the stop took 0.11 s. 8 of 9 REFINEs had 2 SOUND units after squaring: 7 upgraded and 1 STALE_HEAD.
+  - **Widen, 21:55:00Z to 21:59:02Z** (m06, m02, m05, m04, m01, maint): stops took 0.17 to 0.34 s with no SIGKILL, and there were 0 tracebacks. All 7 units are active.
+  - **The 9th canary REFINE found a gap.** At 22:17:55Z it was sent on an empty lot list and spent 2 REFINED units. After a refused command the engine's observation (`failedAction`) carries no `material_lots`, `inventory`, `equipment` or `organizations`, and noema-client turns the missing keys into empty values. The amendment hides REFINE on an empty lot list. It also turns a generic-fallback REFINE into WAIT when the menu hid it, matching D-100's CONVERT guard. Both new tests fail on `4d2b993`.
+  - **Amendment rollout:** m03 only, restarted 23:04:35Z (it is the only role that may REFINE). The stop took 0.38 s, with 0 tracebacks in 10 turns. Both REFINEs since had at least 2 SOUND units, and the rule hid 8 advertised REFINEs that the model says would each have spent REFINED lots. The other units have `8311fd8` on disk; their running code differs only in a REFINE path they never reach.
+- **Engine issue Noema#987:** REFINE consumes REFINED lots despite RFC-0139's "2 SOUND", and its affordance reads unsquared lots. It asks for an exact-grade consume, or a refusal when the inputs would include REFINED, with the affordance computed from the same squared lots.
+- **noema-client#61:** no mid-session re-entry after NOT_IN_WORLD. Under 0.2.0 the refusal also arrives with `ok` masked (#58), so the runner treats every refused turn as a success. D-098 is our workaround.
+- **FACTS.md** (#250 and #251): the stop-path restart trap, segment naming and the dict-shaped `action`, the loose affordance material checks, and the stub observation after a refusal.
+- **Not changed:** m03's role share was 0.25 to 0.55 per full session before and after D-102, and its RSI baseline is 0.6237 over samples 0.6738, 0.6105 and 0.5867. The D-102 turns go to HARVEST, which is not a custodian verb, so watch the role share over the next sessions.
+- **World:** ACTIVE at 23:15Z, sequence 94840, cycle 23370. The INCIDENT watcher is still running.
+
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
 - Live: m02 sees "Build a generator for Reach Compact" with the vault at 36. The build hasn't happened yet: the generator costs the holder 8 energy and m02 runs at energy 1 to 3. With an empty hold WAIT rests only to 2, and cargo fuel gives +2 per cargo. This is the same energy ceiling as S19.
