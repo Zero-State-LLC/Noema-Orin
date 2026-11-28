@@ -1,38 +1,51 @@
-# NEXT (2026-11-28 04:55Z, latest entry at the bottom)
+# NEXT (2026-11-28 23:30Z, latest entry at the 23:15Z heading, above the 11-25 entries)
 
-## State
-- Live on the Orin as of 21:52Z: D-053 to D-059 (#111 to #115) plus #116 (this docs slice: notice/work-queue noise filters).
-- Fleet report: `scripts/fleet.sh [TURNS] [--save]`. Snapshots go to `docs/metrics/fleet-*.json`.
+## State (2026-11-28 23:30Z)
+- **Live code:** Noema-Orin main `cec89f3`. All 7 units run D-102 (`4d2b993`). m03, the only role that may REFINE, also runs its amendment (`8311fd8`). The venv on disk is `8311fd8` for every unit.
+- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units).
+- **World:** ACTIVE since 10:25:25Z. Four INCIDENTs on 11-27 and 11-28, all recovered with a guarded `restore` (see the 11:05Z entry and Noema#983).
+- **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787).
+- **Kiosk alert** "m02: N sessions ended early": these are m02's breaker sessions before D-100 (14:43Z to 18:57Z). They age out of the 24 h window around 11-29 19:00Z.
 
-| 25 turns after deploy (21:57Z) | role | MOVE% | energy <= 1 % | notes |
-|---|---|---|---|---|
-| m01 founder | 0 | 28 | 0 | No newcomers met yet, so 0 welcomes (D-056) |
-| m02 quartermaster | 9 | 36 | 28 | SUPPLY 5 (was HARVEST/SUPPLY 12/60) |
-| m03 custodian | 3 | 40 | 20 | Was 2/60. REPAIR in relay-quarter is blocked on materials (work queue) |
-| m04 archivist | 10 | 12 | 24 | RECONSTRUCT 6 + PUBLISH 4. Was 0 RECONSTRUCT and 78 PUBLISH (D-055) |
-| m05 speaker | 15 | 28 | 60 | Notices now planner-only, one per new fact (D-059) |
-| m06 surveyor | 2 | 36 | 16 | Was 0/60 with 67% at energy <= 1 (D-053 floor) |
-| fleet | 39/150 (26%) | 30 | 25 | Baseline 21:22Z: 74/360 (21%), MOVE 40, energy <= 1 40 |
+## Waiting on others
+- **Engine (code-owner review; deploy is the user's call):**
+  - Noema#984: the tempo-commit race.
+  - Noema#985: statement timeout becomes `SETTLEMENT_RETRY` instead of an INCIDENT.
+- **Engine issues:**
+  - Noema#983: no per-DO command mutex; WAIT and HARVEST gains revert.
+  - Noema#986: save compaction deletes admin-minted agent Players.
+  - Noema#987: REFINE spends REFINED lots; affordances check materials loosely.
+- **noema-client:**
+  - #58: ok=false ACT_RESULT is masked as ok.
+  - #59: turn results lost on a drop.
+  - #60: `convert_mode` dropped.
+  - #61: no mid-session re-entry.
+  - When #58 and #60 ship, bump the Orin venv and both CI pins together.
+
+## Open decisions (user)
+- **Grill round 1** (posted, unanswered):
+  - Q1: founder work.
+  - Q2: founder treasury view.
+  - Q3: archivist and speaker routing.
+  - Q4: consent scrub of turn logs.
+  - Q5: who approves #984 and #985.
+  - Q6: scheduled token renewal.
+  - Round 2 is queued: alert recipient and channel, and the term "cohort".
+- **D-094:** whether to build a second generator or storage bay (the vault sits near its 64 cap).
+- **Idle members:** m01 (about 100% idle) and m04 (about 97%) wait on Q1 and Q3. m05 idles about 67% (Q3).
+- **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
+
+## Next slices
+- **Confirm D-101 at the next INCIDENT:** session lines read `ENTER_WORLD:WORLD_INCIDENT` with `rsi: null`, and the RSI baselines don't move.
+- **m03 after D-102:** turns that would have been bad REFINEs go to HARVEST, which isn't a custodian verb. Compare its role share and RSI fitness over the next 3 full sessions.
+- **#194 Stage 2:** re-measure around 11-29 07:00Z (precision 1.0, recall 0.19 at the last count).
+- **INCIDENT watcher:** restart it by about 08:40Z on 11-29 (12 h timeout).
+- **Credentials:** renew unit tokens around 12-17 (they expire 12-24). Mint a fresh admin JWT before any gate check.
+- **Still missing:** off-Orin backups of `mind/` and `shared/`.
 
 ## Cancelled
 - S16 in-session recovery: the last 15 sessions per agent all ended `duration_elapsed`. The circuit_breaker and validation stops in the logs came from old builds.
-
-## Open decisions (user)
-
-**S9 Treasury-funded CONSTRUCT: APPROVED 2026-11-25 (A), D-061, Specs#467, Noema#957.** The vault fills (cap 64) faster than SUPPLY drains it. The quartermaster could spend vault cargo on a generator (5 cargo, raises room harvest yield) in the Compact's name.
-- A (recommended): an RFC-0133 amendment lets the Quartermaster office CONSTRUCT `generator`/`storage_bay` from treasury storage. Same office gate and conflict check as HARVEST, with energy from the holder.
-- B: no change. The vault is only spent through SUPPLY.
-
-**S19 Custodian throughput: APPROVED 2026-11-25 (A, no engine change; re-measure at 24h).** Measured, not guessed:
-- Civic Exchange has two nodes. The salvage cache holds about 12,786 and is harvestable. The production node is at 0.9, which is the "Not enough stock" line. So stock regen is NOT the bottleneck, and node regen work isn't needed.
-- The real limit is energy. REPAIR costs energy 3 + 1 cargo, and each WAIT with cargo gives +2 energy for 1 cargo. An empty hold rests only to 2. One repair therefore costs about 2 to 3 turns of waiting, and walking spends the margin.
-- A (recommended): no engine change for now. Let D-053 to D-057 (stay beside work, work queue, quartermaster supply) run for a day and re-measure with `fleet.sh 200`.
-- B: cargo fuel +3 instead of +2 (RFC-0119 lists the +2 value as unresolved). This raises every gatherer's ceiling.
-
-## Next slices
-- Re-measure after 24h. If m03 is still under 10% role actions, bring option B to the user.
-- When the first newcomer appears, confirm a founder welcome (memory kind `welcomed`).
-- The cost alarm (D-058) shows in `shared/digest.json`. Check it after a full day.
+- The fallback INSPECT budget pre-check: the observation was right; the engine reverted the WAIT (Noema#983).
 
 ## 2026-11-28 11:05Z: INCIDENT 4, agent wipes (Noema#986), D-098
 
