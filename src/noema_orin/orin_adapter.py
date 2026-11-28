@@ -1163,6 +1163,48 @@ def _convert_has_material(aff: dict, canonical: dict) -> bool:
     return silica >= 2
 
 
+_GRADE_RANK = {"WORN": 0, "SOUND": 1, "REFINED": 2}  # engine lots.ts GRADE_RANK
+
+
+def _refine_has_sound(aff: dict, canonical: dict) -> bool:
+    """D-102: REFINE turns 2 SOUND lots of a material into 1 REFINED (world-actions.ts, items-catalog
+    refine_input_sound 2). The engine offers it as available on budgets alone. It first squares the lots with the
+    occupied hold (lots.ts reconcileMaterialLots), then consumes "SOUND or better", lowest grade first. So with fewer
+    than 2 SOUND units after squaring it either refuses BUDGET_EXCEEDED or spends REFINED lots to make REFINED, a loss.
+
+    Squaring: an excess is trimmed lowest grade first, SALVAGE_COMPOSITE first within a grade; a shortfall is credited
+    as SALVAGE_COMPOSITE at the hold's legacy grade, SOUND unless the Player's lot_grades say otherwise (not
+    observable, so counted as SOUND: never drop a REFINE the credit could feed). With equipment, or without a storage
+    reading, the hold can't be squared from here (a cargo rig enlarges it past 16), so the REFINE stays on offer. So
+    does an unreadable lot list or an unknown material.
+    """
+    lots = canonical.get("material_lots")
+    mat = str(aff.get("material") or next(iter(str(aff.get("cmd") or "").split()[1:2]), "")).upper()
+    storage = (canonical.get("resources") or {}).get("storage")
+    if not mat or not isinstance(lots, list) or not isinstance(storage, (int, float)) or canonical.get("equipment"):
+        return True
+    merged: dict[tuple[str, str], int] = {}
+    for lot in lots:
+        if not isinstance(lot, dict) or not isinstance(lot.get("amount"), (int, float)):
+            return True
+        if int(lot["amount"]) > 0:
+            key = (str(lot.get("material") or "").upper(), str(lot.get("grade") or ""))
+            merged[key] = merged.get(key, 0) + int(lot["amount"])
+    sound = merged.get((mat, "SOUND"), 0)
+    occupied = max(0, 16 - int(storage))
+    excess = sum(merged.values()) - occupied
+    if excess < 0 and mat == "SALVAGE_COMPOSITE":
+        sound -= excess
+    for key in sorted(merged, key=lambda k: (_GRADE_RANK.get(k[1], 0), k[0] != "SALVAGE_COMPOSITE", k[0])):
+        if excess <= 0:
+            break
+        take = min(merged[key], excess)
+        if key == (mat, "SOUND"):
+            sound -= take
+        excess -= take
+    return sound >= 2
+
+
 def _requires_met(aff: dict, resources: dict) -> bool:
     """T3/#157: drop affordances whose explicit budget `requires` exceed current canonical resources."""
     req = aff.get("requires")
@@ -1194,6 +1236,8 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
         if allowed and op not in allowed and shown not in allowed:
             continue
         if op == "CONVERT" and not _convert_has_material(aff, canonical):
+            continue
+        if op == "REFINE" and not _refine_has_sound(aff, canonical):
             continue
         out.append({"i": len(out), "action": shown if shown in allowed else op, "label": str(aff.get("label") or "")[:60],
                     "target_id": aff.get("target_id") or aff.get("target"), "target_label": aff.get("target_label"),
