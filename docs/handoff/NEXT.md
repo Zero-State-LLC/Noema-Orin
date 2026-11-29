@@ -1,9 +1,9 @@
-# NEXT (2026-11-29 01:15Z, latest entry at the 11-29 01:15Z heading, above the 11-25 entries)
+# NEXT (2026-11-29 01:50Z, latest entry at the 11-29 01:15Z heading, above the 11-25 entries)
 
-## State (2026-11-29 01:15Z)
-- **Live code:** Noema-Orin main has D-103 (`e4a9677`). m04 runs it as the canary (restarted 01:09:18Z). m03 runs D-102's amendment (`8311fd8`). m01, m02, m05, m06 and maint run D-102 (`4d2b993`). The venv on disk is `e4a9677` for every unit.
+## State (2026-11-29 01:50Z)
+- **Live code:** all 7 units run D-103 (`e4a9677`): m04 since 01:09Z (canary), the rest since the 01:40Z to 01:45Z widen.
 - **Private Worker:** `noema-orin-memory` version `1cfbaba3` (D-103), deployed from the Mac at 11-29 01:07Z. It was last deployed on 11-25.
-- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking; Worker live, Orin side on m04 only).
+- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking).
 - **World:** ACTIVE since 10:25:25Z. Four INCIDENTs on 11-27 and 11-28, all recovered with a guarded `restore` (see the 11:05Z entry and Noema#983).
 - **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787).
 - **Kiosk alert** "m02: N sessions ended early": these are m02's breaker sessions before D-100 (14:43Z to 18:57Z). They age out of the 24 h window around 11-29 19:00Z.
@@ -38,9 +38,9 @@
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices
-- **Widen D-103** once m04's first full session on `e4a9677` (ends about 01:40Z) shows `"reflection": "accepted"`, or another label that isn't `no_patch`. Then watch the first RSI candidates through their 3-session canaries.
+- **First RSI candidates since 11-26 (D-103):** m04's `03935db3` registered at 01:40Z. Each member now proposes after its next full session. Watch the canaries: `CANARY_HOLD`, then `PROMOTED` or `ROLLED_BACK` after 3 sessions, and any `quarantine.jsonl`. If several roll back, check whether the fitness noise (m03 ranged 0.46 to 0.64 over 3 sessions) swamps the 0.08 tolerance.
 - **Confirm D-101 at the next INCIDENT:** session lines read `ENTER_WORLD:WORLD_INCIDENT` with `rsi: null`, and the RSI baselines don't move.
-- **m03 after D-102:** its last two full sessions scored 0.5343 and 0.4863 (baseline 0.5358, no candidate). Its idle WAITs are refuels beside other role work, not stalls on a hidden REFINE. A background re-check after 3 more sessions is queued.
+- **m03 after D-102:** done. Over the 3 sessions after the first check it scored 0.6399, 0.529 and 0.4641 (baseline 0.5443). That's noisy but back near its pre-D-102 range, so no change is needed.
 - **#194 Stage 2:** re-measure around 11-29 07:00Z (precision 1.0, recall 0.19 at the last count).
 - **INCIDENT watcher:** restart it by about 08:40Z on 11-29 (12 h timeout).
 - **Credentials:** renew unit tokens around 12-17 (they expire 12-24). Mint a fresh admin JWT before any gate check.
@@ -110,7 +110,9 @@
   - **Finding:** the reflect model (`@cf/google/gemma-4-26b-a4b-it`) thinks by default. On a full dossier its reasoning used the whole 1,024-token budget and returned empty text, so `reflect()` got nothing. Every session line still said `"reflection": "rejected"`, the word for a patch that fails validation. The last accepted reflections were m02 at 11-26 11:40Z and m05 at 11-27 09:52Z. Persona versions froze there, and the RSI ratchet only recorded baselines: no candidate, so no tuning for three days.
   - **Fix:** the Worker maps `"thinking": false` on `/reflect` to `enable_thinking: false`, and every AI reply names its `finish` reason. The Orin sends `"thinking": false`. The session line now says `accepted`, `skipped`, `not_due`, `no_patch` or `rejected`.
   - **Worker live:** deployed from the Mac at 01:07Z (version `1cfbaba3`). From the Orin, the real m03 payload with thinking off returned a grounded patch in 1.8 s (95 tokens). Without the field it took 19.7 s and came back empty (`finish: length`). `/usage` still answers, so the bearer and D1 are fine. `/chat` is unchanged: per-turn decisions use Granite and Scout, which don't think.
-  - **Canary:** m04 restarted at 01:09:18Z. The stop took 0.21 s with no SIGKILL, and 0 tracebacks so far. It is the most idle member, so a bad patch costs least. Every candidate still runs the 3-session canary with rollback and quarantine.
+  - **Canary:** m04 restarted at 01:09:18Z. The stop took 0.21 s with no SIGKILL. Its first full session ended at 01:40Z with `"reflection": "accepted"`: persona v12 and RSI candidate `03935db3`, with a lesson grounded at seq 95566. 0 tracebacks.
+  - **Widen** 01:40:54Z to about 01:45Z (m06, m02, m05, m01, m03, maint). Stops took 0.12 to 0.40 s with no SIGKILL. All 7 units are active with 0 tracebacks.
+  - **Not our regression:** the pre-#130 payload (persona and actions only) also runs out of tokens 3 times in 3 with thinking on. D-015 verified a valid patch on 11-24 and the Worker was unchanged since 11-25, so the model's behavior on Workers AI changed around 11-26.
 - **HARVEST "There is not enough left to take that much.":** 13 since 09:07Z. In 11, another of our members harvested the same node (the exchange-fabricator) between the observation and the send, and took what the observation showed. The other 2 aren't explained by our fleet. The engine refuses when the stock is below the amount asked. That's under one refusal an hour, and it costs a turn but no budget, so it's parked with the SUPPLY case above.
 - **m03 after D-102:** 28 idle WAITs since the canary. All were beside other role work, and 26 burned cargo for energy (a refuel), so none were stalls on a hidden REFINE.
 - **Upstream at 00:00Z:** Noema#984 and #985 still need code-owner review, and noema-client#58 has no reviewer. No change.
