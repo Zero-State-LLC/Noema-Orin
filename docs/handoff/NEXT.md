@@ -1,20 +1,20 @@
-# NEXT (2026-11-29 19:50Z, latest entry at the 11-29 19:50Z heading, above the 11-25 entries)
+# NEXT (2026-11-29 22:05Z, latest entry at the 11-29 22:05Z heading, above the 11-25 entries)
 
-## State (2026-11-29 19:50Z)
-- **Live code:** all 7 units run `c465a3c` (D-110 and D-111). D-110 canary m06 from 18:31:22Z (on `8d6c1ff`), D-111 canary m02 from 19:27:35Z, widen 19:41:07Z to 19:45:25Z (stops 0.14 to 0.40 s, no SIGKILL, 0 tracebacks). `5304d5a` (#271, after it) changes only a test.
+## State (2026-11-29 22:05Z)
+- **Live code:** all 7 units run `0ad7349` (D-110, D-111 and D-112). D-112 canary m06 from 20:05:41Z, widen 20:39:13Z to about 20:44Z (stops 0.21 to 0.43 s, m01 28.65 s while its WAIT was in flight, no SIGKILL, 0 tracebacks).
 - **Private Worker:** `noema-orin-memory` version `1cfbaba3` (D-103), deployed from the Mac at 11-29 01:07Z. It was last deployed on 11-25.
-- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles), D-105 (whole reflect payload, whole knob steps), D-106 (options list not cut at 40), D-107 (no RSI sample from a session that met a world stop), D-108 (misnamed knob key repaired, rejected reflections say why), D-109 (no power CONVERT without 3 cargo), D-110 (session line counts per session) and D-111 (a role sees and changes only the knobs it reads).
-- **RSI:** four rollbacks on 11-29, each quarantined: m03 07:11Z (fitness), m04 14:43Z and 17:59:33Z (fitness, both against a baseline holding an INCIDENT 7 sample) and m02 15:13Z (rejection rate, the D-109 cause). No baseline holds an outage sample any more (see the 19:50Z entry). Baselines at 19:31Z: m01 0.3946, m02 0.7747, m03 0.6398, m04 0.4466, m05 0.6046, m06 0.5338, maint 0.6432.
-- **World:** ACTIVE since 19:24:38Z. Ten INCIDENTs since 11-27 plus two relapses (12 restores), all with clean gates and all recovered with a guarded `restore`. Six were on 11-29: 08:44Z; 12:11Z, relapse 12:27Z; 13:03Z; 16:32Z, relapse 16:41Z; 18:45Z; and 19:21Z. See the 19:50Z entry and Noema#985. The production engine is still the 11-27 build (`/version` `0d3f69a5`, from `c13d580`).
-- **Player removals (Noema#986):** 11-29 at 04:53Z, 06:31Z, 15:11Z, 15:21Z and 16:13Z, none since (0 NOT_IN_WORLD refusals from 16:40Z to 19:32Z). The last three came after #991 (the fix) merged at 12:58Z, which is expected while it isn't deployed. Every removed agent re-entered on its next turn (D-098).
-- **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787); checked live at 19:32Z.
+- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles), D-105 (whole reflect payload, whole knob steps), D-106 (options list not cut at 40), D-107 (no RSI sample from a session that met a world stop), D-108 (misnamed knob key repaired, rejected reflections say why), D-109 (no power CONVERT without 3 cargo), D-110 (session line counts per session), D-111 (a role sees and changes only the knobs it reads) and D-112 (a store failure on the settle counts as the world's, not the action's).
+- **RSI:** four rollbacks on 11-29, each quarantined: m03 07:11Z (fitness), m04 14:43Z and 17:59:33Z (fitness, both against a baseline holding an INCIDENT 7 sample) and m02 15:13Z (rejection rate, the D-109 cause). No baseline holds an outage sample. Three promotions since 21:38Z: m06 0.5447, maint 0.6459, m02 0.7274. Baselines at 21:55Z: m01 0.3946, m02 0.7274, m03 0.6398, m04 0.4466, m05 0.6046, m06 0.5447, maint 0.6459. m01, m03, m04 and m05 have candidates 2 of 3 sessions in.
+- **World:** ACTIVE since 20:43:27Z. Eleven INCIDENTs since 11-27 plus three relapses (14 restores), all with clean gates and all recovered with a guarded `restore`. Seven were on 11-29: 08:44Z; 12:11Z, relapse 12:27Z; 13:03Z; 16:32Z, relapse 16:41Z; 18:45Z; 19:21Z; and 20:31Z, relapse 20:42Z. See the 22:05Z entry and Noema#985. The production engine is still the 11-27 build (`/version` `0d3f69a5`, from `c13d580`).
+- **Player removals (Noema#986):** 11-29 at 04:53Z, 06:31Z, 15:11Z, 15:21Z and 16:13Z, none since (0 NOT_IN_WORLD outcome rows from 16:20Z to 21:44Z). The last three came after #991 (the fix) merged at 12:58Z, which is expected while it isn't deployed. Every removed agent re-entered on its next turn (D-098).
+- **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787); dashboard 200 and kiosk unit active at 21:33Z.
 
 ## Waiting on others
 - **Engine (code-owner review; deploy is the user's call):**
   - Noema#984: the tempo-commit race.
-  - Noema#985: statement timeout, and since `d1f98b9` a bare gateway `HTTP_5xx`, become `SETTLEMENT_RETRY` instead of an INCIDENT. All ten INCIDENTs began this way (INCIDENTs 9 and 10 posted 19:30Z, issuecomment-7261328176).
+  - Noema#985: statement timeout, and since `d1f98b9` a bare gateway `HTTP_5xx`, become `SETTLEMENT_RETRY` instead of an INCIDENT. All eleven INCIDENTs and all three relapses began this way (INCIDENT 11 and its relapse posted 21:17Z, issuecomment-7262758216).
 - **Engine issues:**
-  - Noema#983: no per-DO command mutex; WAIT and HARVEST gains revert.
+  - Noema#983: no per-DO command mutex; WAIT and HARVEST gains revert, and so do MOVEs. On our fleet it is the largest single cause of refusals charged to a persona (see the 22:05Z entry).
   - Noema#986: save compaction deletes admin-minted agent Players. Fix #991 merged 12:58Z, not deployed; three more removals posted 17:37Z (issuecomment-7259832180).
   - Noema#987: REFINE spends REFINED lots; affordances check materials loosely.
 - **noema-client:**
@@ -36,19 +36,22 @@
   - Round 2 is queued: alert recipient and channel, and the term "cohort".
 - **D-094:** whether to build a second generator or storage bay (the vault sits near its 64 cap).
 - **Idle members:** m01 (about 100% idle) and m04 (about 97%) wait on Q1 and Q3. m05 idles about 67% (Q3).
+- **maint with a full hold** (new, 22:05Z entry): it alternates a 1-unit HARVEST with a WAIT that burns the unit straight back: all of its last 400 turns. Its mission allows only ENTER, LOOK, INSPECT, WAIT and HARVEST. Options: WAIT instead of harvesting into a full hold (no work, the same result), give it a verb to empty the hold (a mission change), or leave it as it is. A role decision, so it waits on you.
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices
-- **Watch D-111 live:** the next accepted reflection per member should ask only for knobs its role reads. A dropped request shows as `reflection_fix.unread_knobs`. m05 (speaker) is the one to watch: on the old code, all 8 of 8 live replays of its last full session asked `inspect_novelty_weight`.
+- **D-113 (next):** keep m02's power CONVERT for when it pays. From energy 75 up, a CONVERT spends 3 cargo for at most +5 (+2 at 78), less than WAIT's cargo burn gets from the same cargo, and the quartermaster's cargo is what it SUPPLYs (22:05Z entry). Measure the change in replay before the canary.
+- **Watch D-111 live:** four reflections accepted on D-111 code so far, none needing `unread_knobs`. m05 (speaker) is still the one to watch: on the old code, all 8 of 8 live replays of its last full session asked `inspect_novelty_weight`. Its candidate is 2 of 3 sessions in.
+- **Watch D-112 live:** the first scored session that carries a store failure and meets no world stop. Re-run `store_fail_scan.py`.
 - **Requests past a bound (12 of 43):** m01 asked `dwell_before_route` -1 seven times (it reached its minimum of 1 on the second) and m04 asked it six times at the minimum. m04's two quarantined candidates both carried it alongside small trait changes. Showing min and max (D-105) hasn't stopped it. Not worth a code slice for now: such a request already moves nothing (`knob_patch.changed` shows it), and the quarantine signature hashes the whole patch, lesson text included, so all 4 quarantined patches in the fleet have distinct signatures and none has ever blocked a registration. Dropping the dead request would change neither.
 - **D-106 follow-up:** over a day, measure m02's CONVERT sends and energy, and m01's AGREEMENT_FORM sends, against the 11-29 sessions before the canary.
-- **D-108 check:** `reflection_fix` has fired once (maint, `dropped: [knobs]`, 18:33Z, accepted); no rejected reflection has carried `reflection_detail` yet.
+- **D-108 check:** `reflection_fix` has fired three times (maint 18:33Z, m02 19:58Z and 21:45Z, all `dropped: [knobs]`, all accepted); no rejected reflection has carried `reflection_detail` yet.
 - **#991 deploy:** when production moves off `0d3f69a5`, re-run the removal detector (`NOT_IN_WORLD` then default budgets) and report on Noema#986.
-- **D-106 (old number, parked branch `d106-planner-only-idle` at `eaaca75`):** the empty-model-menu change. It moves the loop breaker (m05 loop-break MOVEs 2% to 16% in replay), so it waits on grill Q3. Renumber it when it ships.
+- **D-106 (old number, parked branch `d106-planner-only-idle` at `eaaca75`):** the empty-model-menu change. It moves the loop breaker (m05 loop-break MOVEs 2% to 16% in replay), so it waits on grill Q3. Renumber it when it ships. The 22:05Z entry measures what it would reach: every fallback turn of m01, m02, m05 and m06 in their last 3,000 log lines offered only planner-only role verbs.
 - **RSI second round:** keep watching for `ROLLED_BACK` and `quarantine.jsonl`. Session noise is large, so a single low session isn't a trend.
 - **D-104:** fired once and worked. Keep watching.
 - **#194 Stage 2:** re-measured 11-29 (precision 0, recall 0 over 3,668 turns; issuecomment-7252297126). Stays gated; re-measure after the next shadow-model change.
-- **INCIDENT watcher:** restarted 19:24:44Z after INCIDENT 10 (12 h timeout). Restart it by about 07:20Z on 11-30, and after every INCIDENT. Since 18:12Z its probe only counts refusals newer than its own start, so it can be restarted right after a restore.
+- **INCIDENT watcher:** restarted 20:43:31Z after the INCIDENT 11 relapse (12 h timeout). Restart it by about 08:40Z on 11-30, and after every INCIDENT. Since 18:12Z its probe only counts refusals newer than its own start, so it can be restarted right after a restore.
 - **Credentials:** renew unit tokens around 12-17 (they expire 12-24). Mint a fresh admin JWT before any gate check.
 - **Still missing:** off-Orin backups of `mind/` and `shared/`.
 
@@ -247,6 +250,28 @@
 - **Test temp-dir leak fixed (#271, `5304d5a`).** Three `tempfile.mkdtemp()` calls in `tests/test_offices.py` left a `shared/map.db` dir in `/tmp` on every run, 5 per full suite run. That is where the 485 dirs removed at 18:05Z came from. A full Orin suite run now leaves the count unchanged (38 before and after); the 28 older dirs were removed.
 - **Player removals:** none since 16:16Z (0 NOT_IN_WORLD refusals from 16:40Z to 19:32Z).
 - **Kiosk:** live at 19:32Z (dashboard 200, kiosk unit active), showing all 6 agents and the INCIDENT alerts.
+
+## 2026-11-29 22:05Z: D-112 fleet-wide, INCIDENT 11 and a relapse, where the refusals charged to a persona come from
+- **INCIDENT 11 (onset 20:31Z) and a relapse (20:42Z).** Both were recovered with a guarded `restore` and clean gates. Posted on Noema#985 (issuecomment-7262758216).
+  - **11:** one statement timeout (Perigee RECHARGE 20:30:44Z), first WORLD_INCIDENT 20:31:34Z (50 s lead). Revision 53767 equal to the head, 0 unsettled, DEGRADED. `restore` at 20:32:31Z; ACTIVE on all 21 polls to 20:39:24Z.
+  - **Relapse,** 10 minutes after that restore: two statement timeouts (Tallow MOVE 20:41:42Z, Aphelia WAIT 20:41:49Z), first WORLD_INCIDENT 20:42:30Z (48 s lead). Revision 53799 equal to the head, 0 unsettled, HEALTHY. `restore` at 20:43:27Z; ACTIVE on all 21 polls to 20:50:16Z.
+  - **Correction to the 19:50Z entry:** its "9 to 43 s ahead" holds for the INCIDENTs (9 to 50 s with INCIDENT 11). The relapses led by 44 to 96 s (12:27Z: `HTTP_520` at 12:26:11Z, first WORLD_INCIDENT 12:27:47Z).
+  - Supabase reported all systems operational at 21:17Z. The watcher was restarted after each restore and raised no false alarm.
+- **D-112 fleet-wide** (canary m06 20:05:41Z, widen 20:39:13Z to about 20:44Z; see its amendment). Every session that carried a store failure since the canary also met a world stop or was cut short by the widen, so none has been scored yet.
+- **Where the refusals charged to a persona come from.** Outcome rows of m01 to m06 from 11-28 12:37Z to 11-29 21:14Z, 9,441 turns (maint writes no transition log). 217 refusals had a code `world_code()` doesn't treat as the world's:
+  - **58 (27%): the engine undid the previous WAIT** (Noema#983). The WAIT was accepted and its observation showed the refill, and the refused command's own observation has every field the WAIT changed back at its pre-WAIT value: INSPECT for attention 28, HARVEST for free storage 19, MOVE for energy 8, REPAIR 2, MOVE 1. Over WAIT-then-WAIT pairs, where every observation is fresh, 6 of 92 refills were undone.
+  - **38 (18%): the engine undid the previous MOVE.** The refusal's own observation puts the agent back in the room it had left: 18 MOVEs refused "no exit" for an exit of the room it had reached, and 20 INSPECT, RECHARGE, HARVEST or REPAIR on a target there.
+  - **45 (21%) came back without an observation,** so the engine's text is unknown: CONVERT 17, SUPPLY 14, others 14.
+  - **41 (19%): HARVEST "not enough left" on Exchange Fabricator** (`entity.production-node-ewm`, stock 1 to 6). In 38 of them another fleet member's accepted HARVEST of the same node was sent in the 60 s between the agent's observation and its command, mostly m02 and m06 in turn.
+  - **22 (10%): route restricted.** D-104 closes the exit after the first one.
+  - **13 others.**
+  - So 96 of the 217 (44%) are engine reverts no agent could have seen, and 38 more are our own harvesters sharing one small node. The reverts are an engine fix (Noema#983).
+- **The model is asked only when a role verb it may pick is on the menu** (last 3,000 log lines per member, about 2,800 turns each). m01 fell back 1,010 times against 2 model turns, m05 2,013 against 15, m06 726 against 795 and m02 310 against 706. In every one of those fallback turns the only role verbs on offer were planner-only: MESSAGE for m01, MESSAGE and ORG_OFFICE_ACT for m05, TRADE for m06, SUPPLY and TRADE for m02. `focus()` hides the idle verbs because a role verb is on offer, then `_ask` hides the planner-only ones, so the model has no role verb to pick and the turn falls back. m03 and m04 never fell back. This is the parked empty-menu change, and it waits on grill Q3.
+- **m02's power CONVERTs near the energy cap** (16:05Z to 21:44Z, since the D-109 canary): 74 sends. Below energy 75, 26 were accepted at +6 energy for 3 cargo each. From 75 to 79, 38 were accepted for +100 energy and 111 cargo (at 78, +2 each, 24 times) and 5 were refused. At 78 a CONVERT spends 3 cargo for +2 energy, while a WAIT gets the same +2 from 1 cargo, and the quartermaster's cargo is what it SUPPLYs. Next slice: D-113.
+- **maint harvests one unit and burns it straight back.** In its last 400 turns it sent 196 HARVESTs (model) and 204 WAITs. An accepted HARVEST takes free storage from 1 to 0 and energy from 80 to 78, and the next WAIT burns that cargo for +2 energy, back to 80 and 1 free. Neither turn gains anything. maint's mission allows only ENTER, LOOK, INSPECT, WAIT and HARVEST, and it reads only `harvest_batch_target`, so what it should do with a full hold is a role question (open decisions).
+- **D-111 live:** four reflections accepted on D-111 code (m02 19:58Z and 21:45Z, m06 21:38Z, maint 21:45Z), and none needed `unread_knobs`. m06 moved two knobs the surveyor reads: `energy_reserve_floor` 4 to 5 and `harvest_batch_target` 6 to 5. Both of m02's used the misnamed `knobs` key, which D-108 dropped (`reflection_fix` has now fired three times: maint 18:33Z and m02 twice). `reflection_detail` hasn't fired.
+- **Dashboard:** the "world INCIDENT" alert keys on each member's latest session in `metrics.db`, so after a restore it stays up until each member's next session ends (up to 30 minutes). It had cleared by 21:24Z.
+- **Player removals:** none since 16:13Z (0 NOT_IN_WORLD outcome rows from 16:20Z to 21:44Z).
 
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
