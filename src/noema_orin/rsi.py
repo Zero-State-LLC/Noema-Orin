@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -40,6 +41,11 @@ KNOB_SPECS: dict[str, tuple[float, float, float, bool]] = {
     "battery_reserve_target": (1, 0, 3, True),
     "shop_margin_bias": (0, -1, 2, True),
 }
+
+
+def knob_max_step(is_int: bool) -> int | float:
+    """The largest change one reflection can make to a knob: one whole step for an integer knob, 0.15 otherwise."""
+    return 1 if is_int else 0.15
 
 
 def atomic_write_text(path: Path, text: str, *, mode: int = 0o600) -> None:
@@ -121,8 +127,12 @@ def apply_knob_deltas(
         if type(raw) not in (int, float):
             return dict(current), False
         _default, lo, hi, is_int = KNOB_SPECS[k]
-        max_step = 1.0 if is_int else 0.15
+        max_step = float(knob_max_step(is_int))
         step = max(-max_step, min(max_step, float(raw)))
+        if is_int:
+            # D-105: round the step half away from zero. Rounding the sum half to even made a half step depend on
+            # parity: +0.5 on 2 gave 2.5, which rounds back to 2, so m02's +0.5 and m04's -0.5 changed nothing.
+            step = math.copysign(math.floor(abs(step) + 0.5), step)
         val = max(lo, min(hi, float(nxt.get(k, _default)) + step))
         nxt[k] = int(round(val)) if is_int else round(val, 3)
     return nxt, True

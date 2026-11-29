@@ -1500,22 +1500,16 @@ def reflect(
     system = (
         "You reflect on a NOEMA character's last session dossier and propose small, evidence-grounded improvements. "
         "Reply ONLY with JSON {\"trait_deltas\": {trait: number between -0.1 and 0.1}, "
-        "\"knob_deltas\": {optional bounded knob delta}, \"lesson\": one short sentence citing an observed fact, "
+        "\"knob_deltas\": {optional, knob: change}, \"lesson\": one short sentence citing an observed fact, "
         "\"lesson_seq\": integer sequence from valid_sequences, \"quirk\": optional new quirk}. "
         "Traits: caution, curiosity, sociability, thrift. "
         "Knobs: dwell_before_route, energy_reserve_floor, harvest_batch_target, scar_avoidance_weight, "
         "social_outreach_cooldown, inspect_novelty_weight, tool_repair_floor, battery_reserve_target, "
-        "shop_margin_bias. Do not change name or role."
+        "shop_margin_bias. current_knobs gives each knob's value, min, max and max_step. A knob moves at most "
+        "max_step per reflection: integer knobs move by whole steps (1 or -1), and a change past min or max does "
+        "nothing. Do not change name or role."
     )
-    payload: dict = {
-        "persona": {k: persona[k] for k in ("name", "role", "traits", "quirk", "lessons")},
-        "session_actions": recent[-40:],
-    }
-    if dossier is not None:
-        payload["dossier"] = dossier
-    if knobs is not None:
-        payload["current_knobs"] = knobs
-    user = json.dumps(payload, sort_keys=True, default=str)[:6000]
+    user = _reflect_user(persona, recent, dossier, knobs)
     cloud = _cloud_reflect(system, user)
     if cloud is not None:
         return cloud
@@ -1525,6 +1519,54 @@ def reflect(
         return adapter._chat(system, user, num_predict=240)
     except Exception:
         return None
+
+
+# The private Worker passes at most this much of the reflect user message to the model (cloud/memory-sync,
+# `body.user.slice(0, 6000)`).
+REFLECT_USER_LIMIT = 6000
+REFLECT_LESSONS = 5  # the window prompt_block() gives the decide prompt
+
+
+def _reflect_user(persona: dict, recent: list[dict], dossier: dict | None, knobs: dict | None) -> str:
+    """The reflect request as complete JSON within the Worker's limit (D-105).
+
+    It used to be `json.dumps(payload, sort_keys=True)[:6000]`. Sorted keys put the persona after the 4 to 5 KB
+    dossier, so on a full session the cut fell inside the persona's lessons: the model never saw the character's
+    traits, name, role or quirk, nor session_actions, and the JSON ended mid-string. Now the persona comes first with
+    its last 5 lessons, and each knob carries its bounds and step. If the text is still too long, session_actions goes
+    first (the dossier's recent turns cover the same turns in more detail), then the oldest recent turns.
+    """
+    from .rsi import KNOB_SPECS, knob_max_step
+
+    payload: dict = {"persona": {
+        "name": persona.get("name"), "role": persona.get("role"), "traits": persona.get("traits"),
+        "quirk": persona.get("quirk"), "lessons": list(persona.get("lessons") or [])[-REFLECT_LESSONS:],
+    }}
+    if knobs is not None:
+        payload["current_knobs"] = {
+            k: {"value": v} if k not in KNOB_SPECS else
+            {"value": v, "min": KNOB_SPECS[k][1], "max": KNOB_SPECS[k][2], "max_step": knob_max_step(KNOB_SPECS[k][3])}
+            for k, v in knobs.items()}
+    if dossier is not None:
+        payload["dossier"] = {**dossier, "recent_turns": list(dossier.get("recent_turns") or [])}
+    payload["session_actions"] = list((recent or [])[-40:])
+
+    def dump() -> str:
+        return json.dumps(payload, default=str)
+
+    out = dump()
+    if len(out) > REFLECT_USER_LIMIT:
+        payload.pop("session_actions")
+        out = dump()
+    turns = (payload.get("dossier") or {}).get("recent_turns") or []
+    while len(out) > REFLECT_USER_LIMIT and turns:
+        turns.pop(0)
+        out = dump()
+    lessons = payload["persona"]["lessons"]
+    while len(out) > REFLECT_USER_LIMIT and lessons:
+        lessons.pop(0)
+        out = dump()
+    return out
 
 
 def _cloud_reflect(system: str, user: str) -> dict | None:
