@@ -18,6 +18,21 @@ from .telemetry import rejection_summary, stop_detail
 
 # D-101: stop reasons that say the world stopped the session. Neither sample the RSI ratchet nor ask for a reflection.
 WORLD_STOPS = frozenset({"world_incident", "world_paused"})
+WORLD_STOP_CODES = frozenset({"WORLD_INCIDENT", "WORLD_PAUSED"})
+
+
+def world_stop_met(rejections) -> bool:
+    """D-107: whether any of the session's refusals was a world stop (`VERB:WORLD_INCIDENT` or `VERB:WORLD_PAUSED`).
+
+    D-101 left such a session unscored only when it also ended on the world stop. The client's LOOK can find the
+    world ACTIVE again (or the breaker trips first), and the session then ends `duration_elapsed` or
+    `circuit_breaker`: 61 of those were scored live, and m02's had a median fitness of 0.1458 against 0.4125 clean.
+    """
+    by_code = rejections.get("by_verb_code") if isinstance(rejections, dict) else None
+    if not isinstance(by_code, dict):
+        return False
+    return any(str(k).rsplit(":", 1)[-1].upper() in WORLD_STOP_CODES and isinstance(v, (int, float)) and v > 0
+               for k, v in by_code.items())
 
 
 def build_policy(role: str):
@@ -337,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         # sessions were scored as baseline samples (window 3), and the baselines of m01, m03 and m04 fell to 0.1458
         # during the long INCIDENTs. A canary scored on such sessions could be rolled back and its patch quarantined
         # for a world outage.
+        # D-107: so does a session that met a world stop and ended another way (computed below, once `rej` exists).
         world_ended = line.get("stop_reason") in WORLD_STOPS
         if adapter.transition_log is not None:
             # C1 (#196): label this session's logged turns from the client's results. Must never end the loop.
@@ -370,6 +386,7 @@ def main(argv: list[str] | None = None) -> int:
             mind, persona, ratchet, cycle=getattr(adapter, "last_cycle", None)
         )
         rej = rejection_summary(report)
+        world_ended = world_ended or world_stop_met(rej)  # D-107
         dossier = build_session_dossier(
             role=role,
             role_verbs=set(spec["verbs"]),
