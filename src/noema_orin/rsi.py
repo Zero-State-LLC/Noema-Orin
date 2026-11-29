@@ -42,6 +42,32 @@ KNOB_SPECS: dict[str, tuple[float, float, float, bool]] = {
     "shop_margin_bias": (0, -1, 2, True),
 }
 
+# D-111: the knobs each role's code reads, so its reflection is shown and may change only these. From the readers:
+# every role that can MOVE routes on dwell_before_route (common.py dwell router), and every role with RECHARGE or
+# USE_ITEM has an energy_reserve_floor (survival gate, plan_equipment_step). A HARVEST role sizes batches with
+# harvest_batch_target (_harvest_amount). scar_avoidance_weight is read only where SUPPLY is a role verb (the
+# quartermaster's routing and scar rule); shop_margin_bias only by the storefront; battery_reserve_target by the
+# storefront and the custodian's CRAFT; tool_repair_floor only by REPAIR (custodian); inspect_novelty_weight only by
+# the archivist's INSPECT rule; social_outreach_cooldown only by the speaker's outreach rule. Maintenance may not
+# MOVE, RECHARGE or USE_ITEM, so it reads only harvest_batch_target. A role missing here is shown every knob.
+ROLE_KNOBS: dict[str, tuple[str, ...]] = {
+    "founder": ("dwell_before_route", "energy_reserve_floor"),
+    "quartermaster": ("dwell_before_route", "energy_reserve_floor", "harvest_batch_target", "scar_avoidance_weight",
+                      "battery_reserve_target", "shop_margin_bias"),
+    "custodian": ("dwell_before_route", "energy_reserve_floor", "harvest_batch_target", "tool_repair_floor",
+                  "battery_reserve_target"),
+    "archivist": ("dwell_before_route", "energy_reserve_floor", "inspect_novelty_weight"),
+    "speaker": ("dwell_before_route", "energy_reserve_floor", "social_outreach_cooldown"),
+    "surveyor": ("dwell_before_route", "energy_reserve_floor", "harvest_batch_target"),
+    "maintenance": ("harvest_batch_target",),
+}
+
+
+def role_knobs(role: object) -> tuple[str, ...]:
+    """D-111: the knobs `role` reads, in KNOB_SPECS order. Every knob for a role not in ROLE_KNOBS."""
+    names = ROLE_KNOBS.get(role) if isinstance(role, str) else None
+    return tuple(k for k in KNOB_SPECS if names is None or k in names)
+
 
 def knob_max_step(is_int: bool) -> int | float:
     """The largest change one reflection can make to a knob: one whole step for an integer knob, 0.15 otherwise."""

@@ -1516,19 +1516,21 @@ def reflect(
     knobs: dict | None = None,
 ) -> object:
     """Ask the model for a grounded, bounded persona + tactical knob patch from this session's dossier."""
+    from .rsi import role_knobs
+
+    shown = role_knobs(persona.get("role"))  # D-111: only the knobs this role's code reads
     system = (
         "You reflect on a NOEMA character's last session dossier and propose small, evidence-grounded improvements. "
         "Reply ONLY with JSON {\"trait_deltas\": {trait: number between -0.1 and 0.1}, "
         "\"knob_deltas\": {optional, knob: change}, \"lesson\": one short sentence citing an observed fact, "
         "\"lesson_seq\": integer sequence from valid_sequences, \"quirk\": optional new quirk}. "
         "Traits: caution, curiosity, sociability, thrift. "
-        "Knobs: dwell_before_route, energy_reserve_floor, harvest_batch_target, scar_avoidance_weight, "
-        "social_outreach_cooldown, inspect_novelty_weight, tool_repair_floor, battery_reserve_target, "
-        "shop_margin_bias. current_knobs gives each knob's value, min, max and max_step. A knob moves at most "
+        f"Knobs: {', '.join(shown)}. current_knobs gives each knob's value, min, max and max_step. A knob moves at most "
         "max_step per reflection: integer knobs move by whole steps (1 or -1), and a change past min or max does "
         "nothing. Do not change name or role."
     )
-    user = _reflect_user(persona, recent, dossier, knobs)
+    user = _reflect_user(persona, recent, dossier, None if knobs is None else {k: v for k, v in knobs.items()
+                                                                              if k in shown})
     cloud = _cloud_reflect(system, user)
     if cloud is not None:
         return cloud

@@ -88,7 +88,13 @@ class DeadRsiAndTraitWiringTests(unittest.TestCase):
         with patch("noema_orin.orin_adapter._cloud_reflect", side_effect=fake_cloud):
             out = reflect(ad, persona, [])
         self.assertEqual(out, {"knob_deltas": {"shop_margin_bias": 1}})
-        for knob in ("tool_repair_floor", "battery_reserve_target", "shop_margin_bias"):
+        for knob in ("battery_reserve_target", "shop_margin_bias"):
+            self.assertIn(knob, captured["system"])
+        # D-111: tool_repair_floor is read only by REPAIR, which the custodian alone may use.
+        self.assertNotIn("tool_repair_floor", captured["system"])
+        with patch("noema_orin.orin_adapter._cloud_reflect", side_effect=fake_cloud):
+            reflect(ad, {**persona, "name": "Rivet", "role": "custodian"}, [])
+        for knob in ("tool_repair_floor", "battery_reserve_target"):
             self.assertIn(knob, captured["system"])
 
     @unittest.skipUnless(_HAS_CLIENT, "needs noema-client")
