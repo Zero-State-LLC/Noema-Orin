@@ -114,6 +114,21 @@ def clamp_knobs(raw: dict[str, Any], traits: dict[str, float] | None = None) -> 
     return out
 
 
+def knob_problem(deltas: object) -> dict:
+    """D-108: why apply_knob_deltas would refuse `deltas`, by knob name only (never values), or {} when it wouldn't."""
+    if not deltas:
+        return {}
+    if type(deltas) is not dict:
+        return {"gate": "knobs", "why": "not_an_object"}
+    unknown = sorted(str(k)[:40] for k in set(deltas) - set(KNOB_SPECS))
+    if unknown:
+        return {"gate": "knobs", "unknown_knobs": unknown[:8]}
+    bad = sorted(str(k)[:40] for k, v in deltas.items() if type(v) not in (int, float))
+    if bad:
+        return {"gate": "knobs", "non_numeric_knobs": bad[:8]}
+    return {}
+
+
 def apply_knob_deltas(
     current: dict[str, float | int], deltas: object
 ) -> tuple[dict[str, float | int], bool]:

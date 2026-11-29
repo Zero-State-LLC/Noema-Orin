@@ -98,6 +98,55 @@ def mean_revert_toward_seed(persona: dict, *, step: float = MEAN_REVERSION_STEP)
     return nxt
 
 
+ALLOWED_PATCH_KEYS = frozenset({"trait_deltas", "lesson", "lesson_seq", "quirk", "knob_deltas"})
+# D-108: top-level keys the reflect model uses for the knob request instead of `knob_deltas`. In 136 live probes on
+# 11-29 it used `knobs_deltas` 3 times and `knobs` 4 times, the latter once as a delta (-1) and twice echoing
+# current_knobs' shape ({"value": 5}). A `knobs_deltas` request is a delta, so it is renamed. `knobs` may be absolute or a
+# delta, so it is dropped.
+KNOB_KEY_RENAMES = {"knobs_deltas": "knob_deltas"}
+KNOB_KEY_DROPS = frozenset({"knobs"})
+
+
+def normalize_patch(patch: object) -> tuple[object, dict]:
+    """D-108: repair a misnamed knob key, so the persona part of the patch isn't lost with it. Returns (patch, fix).
+
+    `fix` names what was renamed or dropped, and is empty when nothing was. A patch that already has `knob_deltas`
+    keeps the misnamed key, which apply_reflection then refuses as before. Identity keys are never touched.
+    """
+    if type(patch) is not dict:
+        return patch, {}
+    out = dict(patch)
+    fix: dict = {}
+    for wrong, right in KNOB_KEY_RENAMES.items():
+        if wrong in out and right not in out:
+            out[right] = out.pop(wrong)
+            fix.setdefault("renamed", []).append(wrong)
+    for wrong in sorted(KNOB_KEY_DROPS):
+        if wrong in out and "knob_deltas" not in out:
+            out.pop(wrong)
+            fix.setdefault("dropped", []).append(wrong)
+    return out, fix
+
+
+def patch_problem(patch: object) -> dict:
+    """D-108: why apply_reflection would refuse `patch`, by key name only (never values), or {} when it wouldn't."""
+    if type(patch) is not dict:
+        return {"gate": "persona", "why": "not_an_object"}
+    extra = sorted(str(k)[:40] for k in set(patch) - ALLOWED_PATCH_KEYS)
+    if extra:
+        return {"gate": "persona", "extra_keys": extra[:8]}
+    deltas = patch.get("trait_deltas", {})
+    if type(deltas) is not dict:
+        return {"gate": "persona", "why": "trait_deltas_not_an_object"}
+    unknown = sorted(str(k)[:40] for k in set(deltas) - set(TRAITS))
+    if unknown:
+        return {"gate": "persona", "unknown_traits": unknown[:8]}
+    bad = sorted(str(k)[:40] for k, v in deltas.items() if type(v) not in (int, float))
+    if bad:
+        return {"gate": "persona", "non_numeric_traits": bad[:8]}
+    return {}
+
+
 def apply_reflection(
     mind: Path,
     persona: dict,
@@ -109,7 +158,7 @@ def apply_reflection(
 
     Name, role and mission are immutable.
     """
-    allowed_keys = {"trait_deltas", "lesson", "lesson_seq", "quirk", "knob_deltas"}
+    allowed_keys = ALLOWED_PATCH_KEYS
     if type(patch) is not dict or set(patch) - allowed_keys:
         return persona, False
     deltas = patch.get("trait_deltas", {})
