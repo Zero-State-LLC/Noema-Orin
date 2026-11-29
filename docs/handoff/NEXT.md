@@ -1,10 +1,11 @@
-# NEXT (2026-11-29 01:50Z, latest entry at the 11-29 01:15Z heading, above the 11-25 entries)
+# NEXT (2026-11-29 04:56Z, latest entry at the 11-29 04:56Z heading, above the 11-25 entries)
 
-## State (2026-11-29 01:50Z)
-- **Live code:** all 7 units run D-103 (`e4a9677`): m04 since 01:09Z (canary), the rest since the 01:40Z to 01:45Z widen.
+## State (2026-11-29 04:56Z)
+- **Live code:** all 7 units run D-104 (`5458617`): m06 since 04:13Z (canary), the rest since the 04:45Z to 04:49Z widen.
 - **Private Worker:** `noema-orin-memory` version `1cfbaba3` (D-103), deployed from the Mac at 11-29 01:07Z. It was last deployed on 11-25.
-- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking).
-- **World:** ACTIVE since 10:25:25Z. Four INCIDENTs on 11-27 and 11-28, all recovered with a guarded `restore` (see the 11:05Z entry and Noema#983).
+- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles).
+- **RSI:** working again since D-103. All 7 members promoted their first candidate with 0 rollbacks, and second candidates are in canary.
+- **World:** ACTIVE since 11-28 10:25:25Z. Four INCIDENTs on 11-27 and 11-28, all recovered with a guarded `restore` (see the 11:05Z entry and Noema#983). No agent wipes since 11-28 22:37Z.
 - **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787).
 - **Kiosk alert** "m02: N sessions ended early": these are m02's breaker sessions before D-100 (14:43Z to 18:57Z). They age out of the 24 h window around 11-29 19:00Z.
 
@@ -38,7 +39,8 @@
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices
-- **First RSI candidates since 11-26 (D-103):** m04's `03935db3` registered at 01:40Z. Each member now proposes after its next full session. Watch the canaries: `CANARY_HOLD`, then `PROMOTED` or `ROLLED_BACK` after 3 sessions, and any `quarantine.jsonl`. If several roll back, check whether the fitness noise (m03 ranged 0.46 to 0.64 over 3 sessions) swamps the 0.08 tolerance.
+- **D-104 live check:** the rule hasn't fired yet. On the next "route is restricted" refusal, look for a `restricted_exit` line, `avoided_exits` on the following turns, and no repeat MOVE through that exit until the cycle passes.
+- **RSI second round (D-103):** the second candidates are in canary. Watch for `ROLLED_BACK` and `quarantine.jsonl`, and for promoted baselines trending down. Session noise is large (m03's promoted samples ranged 0.54 to 0.72), so a single low session isn't a trend.
 - **Confirm D-101 at the next INCIDENT:** session lines read `ENTER_WORLD:WORLD_INCIDENT` with `rsi: null`, and the RSI baselines don't move.
 - **m03 after D-102:** done. Over the 3 sessions after the first check it scored 0.6399, 0.529 and 0.4641 (baseline 0.5443). That's noisy but back near its pre-D-102 range, so no change is needed.
 - **#194 Stage 2:** re-measure around 11-29 07:00Z (precision 1.0, recall 0.19 at the last count).
@@ -116,6 +118,18 @@
 - **HARVEST "There is not enough left to take that much.":** 13 since 09:07Z. In 11, another of our members harvested the same node (the exchange-fabricator) between the observation and the send, and took what the observation showed. The other 2 aren't explained by our fleet. The engine refuses when the stock is below the amount asked. That's under one refusal an hour, and it costs a turn but no budget, so it's parked with the SUPPLY case above.
 - **m03 after D-102:** 28 idle WAITs since the canary. All were beside other role work, and 26 burned cargo for energy (a refuel), so none were stalls on a hidden REFINE.
 - **Upstream at 00:00Z:** Noema#984 and #985 still need code-owner review, and noema-client#58 has no reviewer. No change.
+
+## 2026-11-29 04:56Z: D-104 restricted exits, first RSI promotions, two engine data points
+
+- **D-104 (#258, `5458617`): leave an exit alone after "That route is restricted."**
+  - **Finding:** from 01:09Z to 01:30Z m06 sent MOVE east out of relay-quarter 14 times, each refused. An access DENY covered the exit. The engine gates MOVE affordances on energy only, so the exit stayed `available: true`, and `route()` picked the same least recently seen neighbour every turn. The session's rejection rate was 0.438 against the RSI hard-fail limit of 0.15. With candidates live again (D-103), a session like that rolls back and quarantines whatever patch is in canary.
+  - **Fix:** a same-room "route is restricted" refusal closes that exit for 4 cycles (`ACCESS_DURATION_CYCLES`). `decide()` hands every route, menu and fallback a copy of the observation without the closed exit. The transition log keeps the raw observation. The turn line carries `avoided_exits`, and a `restricted_exit` line marks each closure.
+  - **Replay** over 3,901 MOVEs since 11-27 09:00Z: 14 of the 18 restricted refusals would not have been sent, and no accepted MOVE was blocked.
+  - **Rollout:** canary m06 at 04:13:24Z (stop 0.37 s). Its first full session at 04:44Z had 0 tracebacks and 2 rejections. No exit was restricted, so the rule hasn't fired live yet. Widen 04:45:37Z to 04:49:15Z; stops 0.16 to 0.41 s with no SIGKILL; all 7 units are active.
+- **RSI after D-103: every member's first candidate was promoted.** By 04:20Z all 7 had run a candidate through the 3-session canary to `PROMOTED`, with 0 rollbacks and 0 quarantines, and each then registered a second candidate. The gate promotes when the canary mean is within 0.08 of the baseline, and the promoted mean becomes the new baseline, so in principle each promotion could ratchet fitness down by up to 0.08. This round it didn't: every promoted baseline is at or above the old one (for example m03 0.5435 to 0.6345, m06 0.51 to 0.59, maint 0.6399 to 0.6399), and m04 has since promoted a second (0.4566 to 0.4725). Session-to-session noise is large, though: m03's three promoted samples were 0.5371, 0.7189 and 0.6476. Watch later rounds for a downward trend.
+- **Noema#986, read caching (comment 7250591813):** LOOK, INSPECT and WAIT results are cached in `seen_idempotency` with their full observation, and reads go through the same trim and `save()` as mutations. 15% of the fleet's commands since 11-28 09:07Z were reads (876 INSPECT, 176 LOOK), mostly m05 and m01. Not caching read results would shrink the stored world. Owners' call.
+- **Noema#983, position reverts (comment 7250692579):** in 51 of 1,617 accepted MOVEs (3.2%), the next result had the Player back in the origin room. 9 of the 10 "There is no exit" refusals since 11-28 follow one. Also noted: room.frontier-gate lists `north` twice (Transit Ring and Outer Works), and `move north` always takes the first.
+- **No agent wipes** since 22:37:33Z on 11-28 (checked at 04:18Z).
 
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
