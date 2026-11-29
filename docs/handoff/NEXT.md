@@ -1,24 +1,24 @@
-# NEXT (2026-11-29 04:56Z, latest entry at the 11-29 04:56Z heading, above the 11-25 entries)
+# NEXT (2026-11-29 14:10Z, latest entry at the 11-29 14:05Z heading, above the 11-25 entries)
 
-## State (2026-11-29 04:56Z)
-- **Live code:** all 7 units run D-104 (`5458617`): m06 since 04:13Z (canary), the rest since the 04:45Z to 04:49Z widen.
+## State (2026-11-29 14:10Z)
+- **Live code:** m02 runs D-106 (`7e8d12f`) since 14:05:59Z (canary). The other 6 units run D-105 (`d3e4127`) since the 06:34Z widen.
 - **Private Worker:** `noema-orin-memory` version `1cfbaba3` (D-103), deployed from the Mac at 11-29 01:07Z. It was last deployed on 11-25.
-- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles).
-- **RSI:** working again since D-103. All 7 members promoted their first candidate with 0 rollbacks, and second candidates are in canary.
-- **World:** ACTIVE since 11-28 10:25:25Z. Four INCIDENTs on 11-27 and 11-28, all recovered with a guarded `restore` (see the 11:05Z entry and Noema#983). No agent wipes since 11-28 22:37Z.
+- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles), D-105 (whole reflect payload, whole knob steps), D-106 (options list not cut at 40; m02 only so far).
+- **RSI:** reflections and candidates run on every member. One rollback so far (m03, quarantined). Baselines at 13:37Z: m01 0.3923, m02 0.644, m03 0.5794, m04 0.5455, m05 0.6238, m06 0.5936, maint 0.6064.
+- **World:** ACTIVE since 13:05:31Z. Seven INCIDENTs since 11-27, all with clean gates and all recovered with a guarded `restore`; three on 11-29 (08:44Z, 12:11Z with a relapse at 12:27Z, 13:03Z). See the 14:05Z entry and Noema#985. Agent wipes on 11-29 at 04:53Z (all 6) and 06:31Z (5 of 6); none since 06:35Z.
 - **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787).
 - **Kiosk alert** "m02: N sessions ended early": these are m02's breaker sessions before D-100 (14:43Z to 18:57Z). They age out of the 24 h window around 11-29 19:00Z.
 
 ## Waiting on others
 - **Engine (code-owner review; deploy is the user's call):**
   - Noema#984: the tempo-commit race.
-  - Noema#985: statement timeout becomes `SETTLEMENT_RETRY` instead of an INCIDENT.
+  - Noema#985: statement timeout, and since `d1f98b9` a bare gateway `HTTP_5xx`, become `SETTLEMENT_RETRY` instead of an INCIDENT. Six of the seven INCIDENTs began this way.
 - **Engine issues:**
   - Noema#983: no per-DO command mutex; WAIT and HARVEST gains revert.
   - Noema#986: save compaction deletes admin-minted agent Players.
   - Noema#987: REFINE spends REFINED lots; affordances check materials loosely.
 - **noema-client:**
-  - #58: ok=false ACT_RESULT is masked as ok.
+  - #58: ok=false ACT_RESULT is masked as ok. Merged as `2dbe953`; our suite passes against it.
   - #59: turn results lost on a drop.
   - #60: `convert_mode` dropped.
   - #61: no mid-session re-entry.
@@ -39,12 +39,17 @@
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices
-- **D-104 live check:** the rule hasn't fired yet. On the next "route is restricted" refusal, look for a `restricted_exit` line, `avoided_exits` on the following turns, and no repeat MOVE through that exit until the cycle passes.
-- **RSI second round (D-103):** the second candidates are in canary. Watch for `ROLLED_BACK` and `quarantine.jsonl`, and for promoted baselines trending down. Session noise is large (m03's promoted samples ranged 0.54 to 0.72), so a single low session isn't a trend.
-- **Confirm D-101 at the next INCIDENT:** session lines read `ENTER_WORLD:WORLD_INCIDENT` with `rsi: null`, and the RSI baselines don't move.
-- **m03 after D-102:** done. Over the 3 sessions after the first check it scored 0.6399, 0.529 and 0.4641 (baseline 0.5443). That's noisy but back near its pre-D-102 range, so no change is needed.
-- **#194 Stage 2:** re-measure around 11-29 07:00Z (precision 1.0, recall 0.19 at the last count).
-- **INCIDENT watcher:** restart it by about 08:40Z on 11-29 (12 h timeout).
+- **D-106 widen:** after m02's first full session on `7e8d12f`, check 0 tracebacks and its CONVERT sends (none refused for a missing `convert_mode`), then widen to the other 6 units. Afterwards, measure m02's CONVERT sends and m01's AGREEMENT_FORM over a day.
+- **RSI fixes (D-107 candidates):**
+  - Score no session that hit a world stop. D-101 skips sessions whose stop_reason is a world stop, but 61 scored sessions in the retained logs carried a WORLD_INCIDENT refusal and ended another way (duration or breaker). m02's leaked ones have a median fitness of 0.1458 against 0.4125 clean, m05's 0.3027 against 0.5851.
+  - Send each role only the knobs it reads, and treat a patch whose `changed` is empty as no candidate.
+  - Accept `knobs_deltas` and `knobs` as the knob key, or name the key in the prompt (4 of 46 live probes misnamed it, all m06 or m02).
+- **D-106 (old number, parked branch `d106-planner-only-idle` at `eaaca75`):** the empty-model-menu change. It moves the loop breaker (m05 loop-break MOVEs 2% to 16% in replay), so it waits on grill Q3. Renumber it when it ships.
+- **RSI second round:** keep watching for `ROLLED_BACK` and `quarantine.jsonl`. Session noise is large, so a single low session isn't a trend.
+- **D-104:** fired once and worked. Keep watching.
+- **D-101 confirmed at INCIDENTs 5 to 7:** sessions that ended `world_incident` logged `reflection: skipped` with `rsi: null`. The gap is sessions that met an INCIDENT but ended another way (RSI fixes above).
+- **#194 Stage 2:** re-measured 11-29 (precision 0, recall 0 over 3,668 turns; issuecomment-7252297126). Stays gated; re-measure after the next shadow-model change.
+- **INCIDENT watcher:** running since 13:08Z (12 h timeout). Restart it by about 01:00Z on 11-30, and after every INCIDENT.
 - **Credentials:** renew unit tokens around 12-17 (they expire 12-24). Mint a fresh admin JWT before any gate check.
 - **Still missing:** off-Orin backups of `mind/` and `shared/`.
 
@@ -129,7 +134,41 @@
 - **RSI after D-103: every member's first candidate was promoted.** By 04:20Z all 7 had run a candidate through the 3-session canary to `PROMOTED`, with 0 rollbacks and 0 quarantines, and each then registered a second candidate. The gate promotes when the canary mean is within 0.08 of the baseline, and the promoted mean becomes the new baseline, so in principle each promotion could ratchet fitness down by up to 0.08. This round it didn't: every promoted baseline is at or above the old one (for example m03 0.5435 to 0.6345, m06 0.51 to 0.59, maint 0.6399 to 0.6399), and m04 has since promoted a second (0.4566 to 0.4725). Session-to-session noise is large, though: m03's three promoted samples were 0.5371, 0.7189 and 0.6476. Watch later rounds for a downward trend.
 - **Noema#986, read caching (comment 7250591813):** LOOK, INSPECT and WAIT results are cached in `seen_idempotency` with their full observation, and reads go through the same trim and `save()` as mutations. 15% of the fleet's commands since 11-28 09:07Z were reads (876 INSPECT, 176 LOOK), mostly m05 and m01. Not caching read results would shrink the stored world. Owners' call.
 - **Noema#983, position reverts (comment 7250692579):** in 51 of 1,617 accepted MOVEs (3.2%), the next result had the Player back in the origin room. 9 of the 10 "There is no exit" refusals since 11-28 follow one. Also noted: room.frontier-gate lists `north` twice (Transit Ring and Outer Works), and `move north` always takes the first.
-- **No agent wipes** since 22:37:33Z on 11-28 (checked at 04:18Z).
+- **No agent wipes** since 22:37:33Z on 11-28 (checked at 04:18Z). Corrected at 14:05Z: two more happened minutes later, see the next entry.
+
+## 2026-11-29 14:05Z: D-105 live, D-106 option cap, INCIDENTs 5 to 7, wipes, RSI findings
+
+- **D-105 (#260, `d3e4127`) live on all 7 units.** Canary m04 at 06:02:05Z (stop 0.19 s). Its first session at 06:32Z was accepted with `knob_patch` dwell [2, 1]. Widen 06:34:10Z to about 06:39Z: stops 0.26 to 0.39 s, 0 tracebacks. By 07:40Z every member had an accepted reflection that changed a knob.
+- **D-104 fired live once.** m06 got "That route is restricted." leaving relay-quarter east. The `restricted_exit` line closed that exit until cycle 23532, and the next 7 turns carried `avoided_exits` with no repeat MOVE east.
+- **D-106 (#261, `7e8d12f`): the options list is no longer cut at 40 in observation order.**
+  - **Finding:** in a crowded Civic Exchange the 40 filled with one entry per Player present. m02's usable power CONVERT was past entry 40 on 341 of 346 capped turns (of its last 600), behind per-Player TRADE and SUPPLY entries. m01's AGREEMENT_FORM was past it on all 125 of its capped turns, behind 39 ORG_MEMBER_ADD entries that `refine` then drops.
+  - **Fix:** `_options` keeps every entry that passes its checks, up to a 256 safety bound (most observed 148). The model menu is unchanged (24 at most).
+  - **Replay** (same process, last 300 turns): m02 26 decisions change, 24 of them fallback turns that now send the power CONVERT; m01 5; the others 0.
+  - **Rollout:** canary m02 restarted on `7e8d12f` at 14:05:59Z (stop 1.2 s, no SIGKILL, 0 tracebacks). Its first turns offer CONVERT among its role verbs. Widen after its first full session.
+- **INCIDENTs 5, 6 and 7, all clean gates, all fixed with a guarded `restore`.**
+
+  | INCIDENT | Onset (Z) | What came first | Restored (Z) |
+  |---|---|---|---|
+  | 5 | 08:44:11 | statement timeout, m06 MOVE 08:43:34 | 08:51:41 |
+  | 6 | 12:11:54 | `HTTP_520` on m03's HARVEST settle 12:11:31 | 12:24:21 |
+  | 6 relapse | 12:27:49 | `HTTP_520` on m06 RECHARGE and m01 WAIT 12:26:1x | 12:29:22 |
+  | 7 | about 13:03 | statement timeout, m04 MOVE 13:02:56 | 13:05:31 |
+
+  - `HTTP_520` is a Cloudflare gateway page in front of PostgREST. `rpcFailureCode` turns it into `HTTP_520`, which neither the contention nor the soft set covers, so the world goes to INCIDENT. The refused actions didn't commit (next observations show unchanged budgets).
+  - I pushed `d1f98b9` to our PR Noema#985: a bare `HTTP_5xx` now takes the statement-timeout path (resync, stay ACTIVE, `SETTLEMENT_RETRY`), and 4xx, PostgREST error bodies and network throws still fail closed. Worker suite 3050 passed, `tsc` clean. Evidence comment 7256453281. Deploy stays the user's call.
+  - Baseline: across 467 five-minute buckets outside incident windows, 0.4% contain a statement timeout.
+- **Agent wipes continue (Noema#986, comment 7255318849).** 11-29 04:53:09Z to 04:55:04Z removed all 6, and 06:31:38Z to 06:34:13Z removed 5 of 6. Each time one Player was removed twice in a row right after re-entering. Since 11-28 09:07Z: 93 NOT_IN_WORLD refusals in 8 events. maint was never removed. None since 06:35Z (checked 14:05Z).
+- **#194 shadow re-measure posted** (issuecomment-7252297126): since 11-28 20:05Z, 3,668 scored turns, precision 0 and recall 0 (6 false positives, 89 misses). Stage 2 stays gated.
+- **noema-client#58 merged** (`2dbe953`); our suite passes against it. The venv stays on 0.2.0 until #60 ships too.
+- **RSI findings (no code change yet).**
+  - m03's candidate b33ac13c (inspect_novelty_weight -0.05) rolled back on fitness regression (0.5289 under 0.5401) and is quarantined. Working as designed, but the custodian never reads that knob.
+  - Knob requests often touch a knob the role never reads (m05 moved inspect_novelty_weight 0.709 to 0.509; only the archivist reads it), or ask past a bound (m04 dwell_before_route -1 at its min, `changed {}`, promoted twice).
+  - Rejected reflections: in 46 live probes, 4 (all m06 or m02) put the knob request under a misnamed top-level key (`knobs_deltas`, `knobs`), which `apply_reflection` rejects outright, and 3 more returned no patch.
+  - Trait jumps above MAX_DRIFT (for example m01 sociability 0.63 to 0.9 at v53) are Deep Time epoch reversion (T7/#161): 2.8 days of 0.02-per-epoch steps toward the seed while no reflection wrote a version file.
+  - Baselines at 13:37Z: m01 0.3923, m02 0.644, m03 0.5794, m04 0.5455, m05 0.6238, m06 0.5936, maint 0.6064.
+- **Ops fixes.**
+  - At 12:16Z the engine's own admin-login mail never arrived; its fallback sent Supabase's generic "Your sign-in link" mail, whose `token` consumes as `token_hash`. `admin_login.py` (Mac, `~/.config/noema-orin/`) now accepts both templates and tries each new link until one consumes (the newer of two was refused 401 at 12:17Z). Verified at 13:13Z.
+  - The incident probe now ignores WORLD_INCIDENT refusals older than the fleet's newest accepted command. Before, a restore was re-reported for up to 3 minutes (false alarm at 13:06Z).
 
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
