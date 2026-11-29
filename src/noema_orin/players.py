@@ -428,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
         elif ratchet.can_propose() and dossier["turns"] >= 5 and not stop.is_set():
             # A stopping unit exits instead: reflect() can wait 60 s on the cloud, as long as systemd's stop timeout.
             patch = reflect(adapter, persona, adapter.recent, dossier=dossier, knobs=knobs)
-            patch, reflection_fix = normalize_patch(patch)  # D-108
+            patch, reflection_fix = normalize_patch(patch, role=role)  # D-108; D-111 drops knobs the role never reads
             reflection = "no_patch"  # no reply, an empty answer, or no JSON object in it
             if isinstance(patch, dict):
                 reflection = "rejected"  # the patch failed the knob, registration or persona checks

@@ -561,3 +561,33 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The difference by source, including a source first seen this session and the first session of a process.
   - `players.main()` end to end for two full sessions: in each, decisions minus loop breaks equals its turn lines, and `memories_recalled` equals the sum of its turn lines' `memories_used`.
   - All 4 fail on `cd03ef1`; there the second session counts 10 decisions for 5 turns. The end-to-end test passed 3 of 3 runs. Orin 473 OK; Mac 473 OK, 108 skipped.
+
+## D-111: a reflection is shown, and may change, only the knobs its role reads (2026-11-29)
+- **Finding.** The reflect request listed all 9 knobs for every role, in the system text and in `current_knobs`. Several of them are read by only one role's code. Across every `knob_patch` since D-105 there were 43 knob requests:
+  - 28 moved a knob, 12 asked past a bound (or less than half a step) and moved nothing, and 3 asked for no change;
+  - 7 of the 28 moved a knob the role never reads. All 7 were m05 (speaker) asking `inspect_novelty_weight`, which only the archivist's INSPECT rule reads. It went 0.709 down to 0.259 and back up to 0.559, and no code on m05's path reads it, so none of it changed m05's play.
+  - The model had no way to know. On the live knob files `current_knobs` was 701 or 702 characters for every member, against a 6,000-character limit for the whole request (D-105).
+- **Change.**
+  - `rsi.ROLE_KNOBS` names each role's knobs, from the code that reads them:
+    - founder: dwell, floor;
+    - quartermaster: dwell, floor, harvest batch, scar avoidance, battery reserve, shop margin;
+    - custodian: dwell, floor, harvest batch, tool repair floor, battery reserve;
+    - archivist: dwell, floor, inspect novelty;
+    - speaker: dwell, floor, outreach cooldown;
+    - surveyor: dwell, floor, harvest batch;
+    - maintenance: harvest batch only. It may not MOVE, RECHARGE or USE_ITEM, so the dwell router and the survival gate read their knobs for it but can't act on them.
+  - `reflect()` names only those knobs in the system text and sends only those in `current_knobs`.
+  - `normalize_patch(patch, role=)` drops a request for a known knob the role doesn't read and names it under `reflection_fix.unread_knobs`. The rest of the patch stands, and a patch left with no knob request carries no `knob_deltas`.
+  - An unknown knob name is left for the knob check, which still refuses the patch (D-108). A role missing from the map is shown every knob, as before.
+- **Effect.**
+  - The model is asked only about knobs that change its member's play. `current_knobs` shrinks to 92 characters (maintenance) through 464 (quartermaster), which leaves more of the 6,000 for the dossier.
+  - Unread knobs keep the values they have now (m05's `inspect_novelty_weight` stays at 0.559, read by nothing). Reflections can no longer move them, and a quarantine signature now covers only the knobs the role reads.
+  - This doesn't stop requests past a bound (12 of 43). Those already move nothing, and `knob_patch.changed` shows it.
+- **Tests.** `tests/test_role_knobs.py` (14):
+  - The map covers every role in `roles.py` with known knobs, and only the archivist has `inspect_novelty_weight`.
+  - The speaker is shown its 3 knobs with bounds and step, maintenance its 1, and an unknown role all 9.
+  - Unread requests are dropped and named, including after the D-108 rename, an unknown name still fails closed, and the archivist keeps its inspect knob.
+  - `players.main()` end to end (D-108 harness, custodian): an outreach-cooldown request is dropped and named while a harvest-batch request in the same patch moves 6 to 7. A shop-margin request alone leaves no `knob_patch` and no `knob_deltas` in the candidate.
+  - 12 fail on `8d6c1ff` on the Orin (the 2 end-to-end tests are skipped on the Mac, so 10 there).
+  - Two older tests changed to match: the D-105 bounds test now uses the quartermaster, which reads both knobs it checks, and the RFC-0141 prompt test checks `tool_repair_floor` on the custodian.
+  - Orin 487 OK; Mac 487 OK, 110 skipped.

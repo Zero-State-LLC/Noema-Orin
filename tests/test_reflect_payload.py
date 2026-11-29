@@ -85,7 +85,8 @@ class ReflectPayloadIsWhole(unittest.TestCase):
         self.assertEqual(payload["session_actions"], recent)
 
     def test_knobs_carry_bounds_and_step(self):
-        sent = self._sent(_persona(), [], _long_session_dossier(), _knobs())
+        # D-111: the quartermaster reads both of these knobs; a speaker is no longer shown them.
+        sent = self._sent({**_persona(), "role": "quartermaster"}, [], _long_session_dossier(), _knobs())
         knobs = json.loads(sent["user"])["current_knobs"]
         self.assertEqual(knobs["harvest_batch_target"], {"value": 8, "min": 3, "max": 8, "max_step": 1})
         self.assertEqual(knobs["scar_avoidance_weight"], {"value": 0.7, "min": 0.0, "max": 1.0, "max_step": 0.15})

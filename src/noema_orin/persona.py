@@ -107,11 +107,14 @@ KNOB_KEY_RENAMES = {"knobs_deltas": "knob_deltas"}
 KNOB_KEY_DROPS = frozenset({"knobs"})
 
 
-def normalize_patch(patch: object) -> tuple[object, dict]:
+def normalize_patch(patch: object, role: str | None = None) -> tuple[object, dict]:
     """D-108: repair a misnamed knob key, so the persona part of the patch isn't lost with it. Returns (patch, fix).
 
     `fix` names what was renamed or dropped, and is empty when nothing was. A patch that already has `knob_deltas`
     keeps the misnamed key, which apply_reflection then refuses as before. Identity keys are never touched.
+
+    D-111: with a `role`, a request for a known knob the role's code never reads is dropped and named under
+    `unread_knobs`; the rest of the patch stands. An unknown name is left for the knob check, which still fails closed.
     """
     if type(patch) is not dict:
         return patch, {}
@@ -125,6 +128,19 @@ def normalize_patch(patch: object) -> tuple[object, dict]:
         if wrong in out and "knob_deltas" not in out:
             out.pop(wrong)
             fix.setdefault("dropped", []).append(wrong)
+    deltas = out.get("knob_deltas")
+    if role is not None and type(deltas) is dict:
+        from .rsi import KNOB_SPECS, role_knobs
+
+        reads = set(role_knobs(role))
+        unread = sorted(str(k) for k in deltas if k in KNOB_SPECS and k not in reads)
+        if unread:
+            kept = {k: v for k, v in deltas.items() if k not in unread}
+            if kept:
+                out["knob_deltas"] = kept
+            else:
+                out.pop("knob_deltas")
+            fix["unread_knobs"] = unread
     return out, fix
 
 
