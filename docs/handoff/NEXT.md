@@ -1,10 +1,10 @@
-# NEXT (2026-11-29 15:10Z, latest entry at the 11-29 15:10Z heading, above the 11-25 entries)
+# NEXT (2026-11-29 16:10Z, latest entry at the 11-29 16:10Z heading, above the 11-25 entries)
 
-## State (2026-11-29 15:10Z)
-- **Live code:** all 7 units run `922e8e0` (D-106 and D-107): m06 since 14:31:18Z (canary), the rest since the 15:05Z to 15:09Z widen.
+## State (2026-11-29 16:10Z)
+- **Live code:** m02 runs `62e7ad6` (D-108 and D-109) since 16:05:00Z (canary). The other 6 units run `922e8e0` (D-106 and D-107) since the 15:05Z to 15:09Z widen (m06 since 14:31Z).
 - **Private Worker:** `noema-orin-memory` version `1cfbaba3` (D-103), deployed from the Mac at 11-29 01:07Z. It was last deployed on 11-25.
-- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles), D-105 (whole reflect payload, whole knob steps), D-106 (options list not cut at 40), D-107 (no RSI sample from a session that met a world stop).
-- **RSI:** reflections and candidates run on every member. One rollback so far (m03, quarantined). Baselines at 13:37Z: m01 0.3923, m02 0.644, m03 0.5794, m04 0.5455, m05 0.6238, m06 0.5936, maint 0.6064.
+- **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles), D-105 (whole reflect payload, whole knob steps), D-106 (options list not cut at 40), D-107 (no RSI sample from a session that met a world stop), and on m02 only D-108 (misnamed knob key repaired, rejected reflections say why) and D-109 (no power CONVERT without 3 cargo).
+- **RSI:** reflections and candidates run on every member. Three rollbacks, each quarantined: m03 07:11Z (fitness), m04 14:43Z (fitness) and m02 15:13Z (rejection rate, the D-109 cause). Baselines at 16:07Z: m01 0.3991, m02 0.5994, m03 0.5808, m04 0.5331, m05 0.5996, m06 0.5338, maint 0.6351.
 - **World:** ACTIVE since 13:05:31Z. Seven INCIDENTs since 11-27, all with clean gates and all recovered with a guarded `restore`; three on 11-29 (08:44Z, 12:11Z with a relapse at 12:27Z, 13:03Z). See the 14:05Z entry and Noema#985. Agent wipes on 11-29 at 04:53Z (all 6) and 06:31Z (5 of 6); none since 06:35Z.
 - **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787).
 - **Kiosk alert** "m02: N sessions ended early": these are m02's breaker sessions before D-100 (14:43Z to 18:57Z). They age out of the 24 h window around 11-29 19:00Z.
@@ -39,11 +39,11 @@
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices
+- **D-108/D-109 widen:** after m02's first full session on `62e7ad6` (about 16:36Z), check 0 tracebacks and no power CONVERT sent with fewer than 3 cargo, then widen to the other 6 units.
 - **D-106 follow-up:** over a day, measure m02's CONVERT sends and energy, and m01's AGREEMENT_FORM sends, against the 11-29 sessions before the canary.
 - **D-107 check at the next INCIDENT:** sessions that ended `duration_elapsed` or `circuit_breaker` with a WORLD_INCIDENT refusal show `rsi: null` and `reflection: skipped`, and the RSI baselines don't move.
-- **RSI fixes (next D-108 candidates):**
-  - Send each role only the knobs it reads, and treat a patch whose `changed` is empty as no candidate.
-  - Accept `knobs_deltas` and `knobs` as the knob key, or name the key in the prompt (4 of 46 live probes misnamed it, all m06 or m02).
+- **D-108 check:** the next rejected reflection carries `reflection_detail`, and a misnamed key shows as `reflection_fix` on an accepted one.
+- **RSI fixes still open:** send each role only the knobs it reads, and treat a patch whose `changed` is empty as no candidate (m04 asked `dwell_before_route` -1 at its minimum 4 times, m02 `energy_reserve_floor` +1 at its maximum).
 - **D-106 (old number, parked branch `d106-planner-only-idle` at `eaaca75`):** the empty-model-menu change. It moves the loop breaker (m05 loop-break MOVEs 2% to 16% in replay), so it waits on grill Q3. Renumber it when it ships.
 - **RSI second round:** keep watching for `ROLLED_BACK` and `quarantine.jsonl`. Session noise is large, so a single low session isn't a trend.
 - **D-104:** fired once and worked. Keep watching.
@@ -181,6 +181,24 @@
   - On 11-29 the tempo alarm path was not in play: `player_tempo` was unpinned in the gates.
 - **Reflection probe recount.** Across 46 live probes, 39 had the expected keys, 4 used a misnamed knob key (3 `knobs_deltas` on m06, 1 `knobs` on m02) and 3 returned no patch. The knob-key alias is still a candidate fix.
 - **World.** ACTIVE since 13:05:31Z. Watcher `7133897ir9` running.
+
+## 2026-11-29 16:10Z: D-108 and D-109 shipped, m02 canary; three RSI rollbacks explained
+- **D-108 (#265, `c56fdb5`): a misnamed knob key no longer costs the whole reflection, and a rejected one says why.**
+  - From the D-105 restarts to 15:46Z, 41 reflections were asked for: 34 accepted, 6 rejected (m06 5, m02 1) and 1 got no patch.
+  - Replaying m06's 5 rejected sessions through the live `/reflect` and the same checks gave 79 accepted of 82, so the outcome varies by call. All 3 refusals used a top-level `knobs` key.
+  - Over 136 probes on 11-29, the knob key was misnamed 7 times: `knobs_deltas` 3 and `knobs` 4.
+  - Now `knobs_deltas` is renamed and `knobs` dropped, so the persona part survives. The session line carries `reflection_fix`, and on a rejection `reflection_detail` (the check and the key names, never values). Tests: 12, 11 red on `843b1cf`.
+- **D-109 (#266, `62e7ad6`): no power CONVERT the hold can't feed.**
+  - D-106 put power CONVERT on m02's menu at every generator turn. Of 35 sends from 14:06Z to 15:54Z, 11 were refused BUDGET_EXCEEDED with 0 to 2 cargo in the hold.
+  - Six of them fell in one canary session, whose rejection rate of 0.2333 (limit 0.15) rolled back and quarantined m02's candidate at 15:13Z, although that session scored 0.6703 against a 0.6374 baseline.
+  - The engine needs 2 SILICA_CELL or 3 occupied cargo. `_convert_has_material` now checks `16 - storage >= 3` when no equipment is worn.
+  - Replayed over m02's 34 power CONVERTs with an outcome: main keeps all 34; the fix keeps the 23 that converted and drops all 11 refused for cargo. Tests: 5, 2 red on `c56fdb5`. Orin 469 OK.
+- **Rollout.** Orin suite 469 OK on `62e7ad6`, install verified. Canary m02 at 16:05:00Z (stop 0.2 s, no SIGKILL, 0 tracebacks). Widen after its first full session.
+- **m04's rollback (14:43Z) traces to the leak D-107 closes.** D-106 doesn't change m04's decisions (0 of 300 in replay).
+  - Its candidate before INCIDENT 7 scored 0.5071 and 0.4677. Its third sample was a 4-turn circuit_breaker session during INCIDENT 7 (a WORLD_INCIDENT refusal) that scored 0.6625. That promoted it at a mean of 0.5458.
+  - The next baseline, mean(0.4677, 0.6625, 0.5064) = 0.5455, set the regression bar at 0.4655. m04's next candidate averaged 0.457, within its usual 0.43 to 0.51, and was rolled back and quarantined.
+  - Under D-107 the 0.6625 sample would not exist, so the bar would have been lower.
+- **Kiosk.** The dashboard kiosk is a system unit (`systemctl is-active noema-dashboard-kiosk`, not `--user`). It is active and on screen. Its alert bar lists the m02 and m04 rollbacks above.
 
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
