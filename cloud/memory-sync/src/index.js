@@ -1,6 +1,7 @@
-// Private backup sink for Orin Controller-local memory (D-013, #36).
+// Private backup sink for Orin Controller-local memory (D-013, #36), plus the Orin's Workers AI routes.
 // POST /sync with Bearer SYNC_TOKEN and {member, facts, relations, rooms, exits, offers, persona}.
-// GET /stats returns row counts only, still authenticated. No other routes.
+// GET /stats, /metrics and /usage return counts only. POST /reflect (D-015) and /chat (D-016) run Workers AI.
+// Every route needs the bearer.
 
 const LIMIT = 2000;
 
@@ -83,6 +84,10 @@ export default {
         max_tokens: maxTokens,
         temperature: decide ? 0.3 : 0.4,
       };
+      // D-103: gemma-4 thinks by default. On a full reflect dossier its reasoning took all 1024 tokens and left no
+      // answer (finish_reason "length", empty content), so every reflection since 11-26 came back empty. The Orin
+      // asks for no thinking with `thinking: false`; a caller that doesn't ask keeps the model's default.
+      if (!decide && body.thinking === false) input.chat_template_kwargs = { enable_thinking: false };
       let out, cheapError;
       try {
         out = await env.AI.run(model, input);
@@ -103,7 +108,8 @@ export default {
           "cheap_calls = cheap_calls + ? WHERE day = ?",
         ).bind(Number(usage.prompt_tokens) || 0, Number(usage.completion_tokens) || 0, model === strong ? 0 : 1, day).run();
       }
-      return Response.json({ model, text: String(text || ""), shape: Object.keys(out || {}), cheap_error: cheapError, usage });
+      const finish = out?.choices?.[0]?.finish_reason ?? null;
+      return Response.json({ model, text: String(text || ""), shape: Object.keys(out || {}), finish, cheap_error: cheapError, usage });
     }
 
     if (request.method !== "POST" || url.pathname !== "/sync") return new Response("not found", { status: 404 });
