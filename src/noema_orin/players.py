@@ -241,12 +241,13 @@ def main(argv: list[str] | None = None) -> int:
 
     from .agenda import AgendaManager
     from .orin_adapter import from_env, reflect
-    from .persona import apply_reflection, load_or_seed, prompt_block, rollback_to_version
+    from .persona import apply_reflection, load_or_seed, normalize_patch, patch_problem, prompt_block, rollback_to_version
     from .rsi import (
         RsiRatchet,
         apply_knob_deltas,
         atomic_write_json,
         build_session_dossier,
+        knob_problem,
         load_agenda,
         load_or_init_knobs,
         maybe_revert_persona_on_epoch,
@@ -404,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
         # D-103: why no reflection was accepted. "rejected" used to cover all of these, which hid three days in which
         # the model returned nothing at all.
         reflection = "not_due"  # a canary in flight, a rollback, RSI paused, or fewer than 5 turns
+        reflection_fix: dict = {}  # D-108: a misnamed knob key renamed or dropped
+        reflection_detail: dict = {}  # D-108: which check refused the patch, by key name only
         if rsi_verdict is None:
             pass
         elif rsi_verdict["verdict"] == "ROLLED_BACK":
@@ -415,12 +418,17 @@ def main(argv: list[str] | None = None) -> int:
         elif ratchet.can_propose() and dossier["turns"] >= 5 and not stop.is_set():
             # A stopping unit exits instead: reflect() can wait 60 s on the cloud, as long as systemd's stop timeout.
             patch = reflect(adapter, persona, adapter.recent, dossier=dossier, knobs=knobs)
+            patch, reflection_fix = normalize_patch(patch)  # D-108
             reflection = "no_patch"  # no reply, an empty answer, or no JSON object in it
             if isinstance(patch, dict):
                 reflection = "rejected"  # the patch failed the knob, registration or persona checks
                 cand_knobs, knobs_ok = apply_knob_deltas(knobs, patch.get("knob_deltas"))
+                if not knobs_ok:
+                    reflection_detail = knob_problem(patch.get("knob_deltas")) or {"gate": "knobs"}
                 if knobs_ok:
                     reg_ok, _sig = ratchet.register_candidate(patch, persona["version"] + 1)
+                    if not reg_ok:
+                        reflection_detail = {"gate": "register", "why": str(_sig)}
                     if reg_ok:
                         valid_seqs = set(dossier.get("valid_sequences") or []) or None
                         persona, accepted = apply_reflection(mind, persona, patch, valid_sequences=valid_seqs)
@@ -432,20 +440,24 @@ def main(argv: list[str] | None = None) -> int:
                             knobs = cand_knobs
                             atomic_write_json(mind / "policy_knobs.json", knobs)
                         else:
+                            reflection_detail = patch_problem(patch) or {"gate": "persona"}
                             ratchet.state["candidate"] = None
                             ratchet.save()
         adapter.policy_knobs = dict(knobs)
         adapter.persona_traits = dict(persona.get("traits") or {})
         adapter.turn_log = []
         adapter.set_brief(system_brief())
+        label = "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else reflection
         print(json.dumps({"member": ns.member, "role": role, "actions": len(report),
                           "stop_reason": line.get("stop_reason"), "stop_detail": stop_detail(report),
                           "rejections": rej, "decisions": dict(adapter.stats),
                           "persona_version": persona["version"], "memories_recalled": adapter.stats_mem,
                           "health": adapter.health.summary(), "memory_compacted": compacted,
-                          "reflection": "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else reflection,
+                          "reflection": label,
                           "rsi": rsi_verdict,
                           **({"knob_patch": knob_patch} if knob_patch is not None else {}),
+                          **({"reflection_fix": reflection_fix} if reflection_fix else {}),
+                          **({"reflection_detail": reflection_detail} if reflection_detail and label == "rejected" else {}),
                           **({"consequence": consequence} if consequence is not None else {})},
                          default=str), flush=True)
         stop.wait(ns.cooldown)
