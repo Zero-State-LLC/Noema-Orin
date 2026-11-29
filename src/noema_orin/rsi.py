@@ -262,11 +262,12 @@ def build_session_dossier(
     role_hits = sum(1 for t in turn_log if str(t.get("action") or "").upper() in role_verbs)
     idle_hits = sum(1 for t in turn_log if str(t.get("action") or "").upper() in {"LOOK", "WAIT", "INSPECT", "MOVE"})
     rej_map = (rejections or {}).get("by_verb_code") if isinstance(rejections, dict) else {}
-    # D-086: a world outage or a settlement race is not the persona's fault (same set as D-083).
-    from .transitions import NOT_ABOUT_ACTION
+    # D-086: a world outage or a settlement race is not the persona's fault (same set as D-083). D-112: nor is a store
+    # failure on the settle (statement timeout, bare HTTP 5xx), which is how every INCIDENT since 11-27 began.
+    from .transitions import world_code
 
     def _world(label: str) -> bool:
-        return str(label).rsplit(":", 1)[-1].upper() in NOT_ABOUT_ACTION
+        return world_code(str(label).rsplit(":", 1)[-1])
 
     counts = {k: int(v) for k, v in (rej_map or {}).items() if isinstance(v, (int, float))}
     world_total = sum(v for k, v in counts.items() if _world(k))

@@ -595,3 +595,25 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Amendment (2026-11-29 19:50Z, live replay and rollout).**
   - Before the widen, m05's latest full session (31 turns) was replayed through the live `/reflect` 8 times on each code, nothing written. On `8d6c1ff` all 8 patches asked `inspect_novelty_weight` (+0.1 to +0.15, or -0.1), which no speaker code reads, and would have moved it. On `c465a3c` all 8 asked `dwell_before_route` -1, which the speaker reads (2 to 1), and none needed dropping.
   - Canary m02 at 19:27:35Z (stop 0.34 s). Widen to m03, m04, m05, m01, maint and m06 from 19:41:07Z to 19:45:25Z (stops 0.14 to 0.40 s, no SIGKILL). All 7 units active and taking turns, 0 tracebacks.
+
+## D-112: a store failure on the settle is the world's, not the action's (2026-11-29)
+- **Finding.** When the world store fails a player's settle, the engine passes its text through as the refusal code: Postgres `canceling statement due to statement timeout` (SQLSTATE 57014), or a bare gateway `HTTP_5xx`. Every one of the 10 INCIDENTs from 11-27 to 11-29 began with one (Noema#985). Our code counted them as refusals of the action, because `NOT_ABOUT_ACTION` holds only fixed codes:
+  - Across every session line on the Orin, 30 sessions carried one (27 timeouts, 3 `HTTP_520`). 17 of them were scored by the RSI ratchet, and the refusal raised each one's `rejection_rate`: fitness was 0.0078 to 0.0417 lower than without it.
+  - 3 of the 17 went over the 15% hard-fail line only because of it: m05 twice (1 timeout in 6 turns) and maint once (2 refusals in 10 turns, 1 a timeout). All 3 were BASELINE sessions from before D-107 that ended on the INCIDENT, so nothing was rolled back for them. A canary session like them would have been, had it met no world stop.
+  - 4 of the 17 met no world stop, so D-107 doesn't cover them.
+  - `about_action` passed the 24 outcome rows with these codes in the transition logs to the consequence model, which learned them as refusals of WAIT, MOVE and HARVEST. In a test, 100 such rows took the model's refusal estimate for a WAIT from 0.125 to 0.9352.
+- **Change.**
+  - `transitions.store_failure(code)` is true for the timeout text, `57014` and `HTTP_5xx` (exactly three digits). This is the set Noema#985's `isTransientStoreSettlementFail` uses.
+  - `transitions.world_code(code)` is `NOT_ABOUT_ACTION` or a store failure. `about_action` and the dossier's world-failure split both use it.
+  - `SETTLEMENT_RETRY`, Noema#985's answer to a store failure (on its branch, not on engine main or in production), joins `NOT_ABOUT_ACTION`, so it is ready when that ships.
+- **Effect.**
+  - A store failure counts in the dossier's `world_failure_count`, not its `rejection_count`. `rejections_by_code` still shows it.
+  - The 17 scored sessions replayed with the change: fitness 0.0078 to 0.0417 higher, and the 3 hard fails gone. (Under D-107 the 13 that met a world stop are no longer scored at all; the 4 that didn't are the ones this changes from now on.)
+  - The consequence model and the shadow scorer skip these outcomes, as they skip `WORLD_INCIDENT` and `STALE_HEAD`.
+  - The session line's `rejections` and D-107's world-stop rule are unchanged.
+- **Tests.** `tests/test_store_failures.py` (8):
+  - The engine's set is a store failure, including a prefixed timeout text and lower-case `http_503`. `BUDGET_EXCEEDED`, `STALE_HEAD`, `HTTP_404`, `HTTP_5`, `HTTP_5000`, empty, `None` and the integer 57014 are not.
+  - `SETTLEMENT_RETRY` is a world code in the dossier.
+  - The dossier: m05's 6-turn session with one timeout now has rejection rate 0, and `rejections_by_code` keeps the timeout. An `HTTP_520` is a world failure next to a real `BUDGET_EXCEEDED`. m02's 32-turn session (3 FORBIDDEN, 1 timeout, 1 STALE_HEAD) counts 3 rejections.
+  - `about_action` and the consequence model ignore both store codes and still learn `BUDGET_EXCEEDED` and `HTTP_404`.
+  - All 8 fail on `f914c0f`, each by assertion. Orin 495 OK; Mac 495 OK, 110 skipped.
