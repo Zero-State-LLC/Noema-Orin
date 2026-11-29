@@ -1295,11 +1295,19 @@ def _requires_met(aff: dict, resources: dict) -> bool:
     return True
 
 
+OPTIONS_SAFETY_CAP = 256  # D-106: bounds a pathological observation only; the most seen after the role filter is 148
+
+
 def _options(canonical: dict, allowed: frozenset) -> list[dict]:
-    """Available advertised affordances this role may use, as a short indexed menu.
+    """Available advertised affordances this role may use, as an indexed list.
 
     `action` is the operation the server executes (ORG_INVITE -> ORG_MEMBER_ADD) and
     `raw` is kept so the proposal is built by the client's own affordance mapper.
+
+    D-106: no 40-entry cap here any more. Capped in observation order, the per-Player TRADE, SUPPLY and
+    ORG_MEMBER_ADD entries of a crowded Civic Exchange filled the 40 and cut CONVERT (m02) and AGREEMENT_FORM (m01)
+    for the planner, the role fallback and the D-100 and D-102 lookups. The model's own menu is still capped at 24
+    entries in `_ask`, after the planner-only verbs are hidden.
     """
     resources = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
     out = []
@@ -1319,7 +1327,7 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
         out.append({"i": len(out), "action": shown if shown in allowed else op, "label": str(aff.get("label") or "")[:60],
                     "target_id": aff.get("target_id") or aff.get("target"), "target_label": aff.get("target_label"),
                     "arguments": {k: aff[k] for k in ("org_id",) if k in aff}, "raw": aff})
-        if len(out) >= 40:
+        if len(out) >= OPTIONS_SAFETY_CAP:
             break
     return out
 
