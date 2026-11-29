@@ -561,6 +561,7 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The difference by source, including a source first seen this session and the first session of a process.
   - `players.main()` end to end for two full sessions: in each, decisions minus loop breaks equals its turn lines, and `memories_recalled` equals the sum of its turn lines' `memories_used`.
   - All 4 fail on `cd03ef1`; there the second session counts 10 decisions for 5 turns. The end-to-end test passed 3 of 3 runs. Orin 473 OK; Mac 473 OK, 108 skipped.
+- **Amendment (2026-11-29 19:50Z, rollout).** Canary m06 on `8d6c1ff` at 18:31:22Z (stop 0.37 s). Its first two session lines on the new code each matched their own turn lines: 32 decisions = 31 turn lines + 1 loop break, `memories_recalled` 155 = the turn lines' 155; then 22 = 21 + 1, 105 = 105. The rest of the fleet took it with D-111 in `c465a3c` (see D-111's amendment).
 
 ## D-111: a reflection is shown, and may change, only the knobs its role reads (2026-11-29)
 - **Finding.** The reflect request listed all 9 knobs for every role, in the system text and in `current_knobs`. Several of them are read by only one role's code. Across every `knob_patch` since D-105 there were 43 knob requests:
@@ -591,3 +592,6 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - 12 fail on `8d6c1ff` on the Orin (the 2 end-to-end tests are skipped on the Mac, so 10 there).
   - Two older tests changed to match: the D-105 bounds test now uses the quartermaster, which reads both knobs it checks, and the RFC-0141 prompt test checks `tool_repair_floor` on the custodian.
   - Orin 487 OK; Mac 487 OK, 110 skipped.
+- **Amendment (2026-11-29 19:50Z, live replay and rollout).**
+  - Before the widen, m05's latest full session (31 turns) was replayed through the live `/reflect` 8 times on each code, nothing written. On `8d6c1ff` all 8 patches asked `inspect_novelty_weight` (+0.1 to +0.15, or -0.1), which no speaker code reads, and would have moved it. On `c465a3c` all 8 asked `dwell_before_route` -1, which the speaker reads (2 to 1), and none needed dropping.
+  - Canary m02 at 19:27:35Z (stop 0.34 s). Widen to m03, m04, m05, m01, maint and m06 from 19:41:07Z to 19:45:25Z (stops 0.14 to 0.40 s, no SIGKILL). All 7 units active and taking turns, 0 tracebacks.
