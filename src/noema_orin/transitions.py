@@ -48,7 +48,27 @@ NOT_ABOUT_ACTION = frozenset({
     "INCIDENT", "PAUSED", "NOT_ACTIVE", "STALE_HEAD",
     # D-086: the session is not in the world (ENTER_WORLD failed, usually during an INCIDENT); any verb fails.
     "NOT_IN_WORLD",
+    # D-112: Noema#985's answer to a store failure on the settle, instead of an INCIDENT (not deployed on 11-29).
+    "SETTLEMENT_RETRY",
 })
+# D-112: a store failure on the settle. The engine passes the store's text through as the code (Postgres
+# `canceling statement due to statement timeout`, SQLSTATE 57014) or a bare gateway `HTTP_5xx`, and Noema#985 names
+# the same set (`isTransientStoreSettlementFail`). Every one of the 10 INCIDENTs from 11-27 to 11-29 began this way.
+STORE_FAILURE_TEXT = "canceling statement due to statement timeout"
+_HTTP_5XX_RE = re.compile(r"^HTTP_5\d\d$", re.IGNORECASE)
+
+
+def store_failure(code: Any) -> bool:
+    """D-112: whether a refusal code is a store failure on the settle, which says nothing about the action."""
+    if not isinstance(code, str):
+        return False
+    c = code.strip()
+    return c == "57014" or STORE_FAILURE_TEXT in c.lower() or bool(_HTTP_5XX_RE.match(c))
+
+
+def world_code(code: Any) -> bool:
+    """A refusal code that is the world's or the connection's, not the action's (NOT_ABOUT_ACTION or a store failure)."""
+    return str(code or "").upper() in NOT_ABOUT_ACTION or store_failure(code)
 
 
 def outcome_of(result: Any) -> dict:
@@ -103,7 +123,7 @@ def about_action(outcome: Any) -> bool:
     """False when a recorded failure was the world's or the connection's, not the action's."""
     if not isinstance(outcome, Mapping) or outcome.get("ok") is not False:
         return True
-    return not ({str(outcome.get(k) or "").upper() for k in ("code", "failure")} & NOT_ABOUT_ACTION)
+    return not any(world_code(outcome.get(k)) for k in ("code", "failure"))
 
 
 def _scrub(value: Any, dropped: list[int]) -> Any:
