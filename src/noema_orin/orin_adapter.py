@@ -1340,7 +1340,51 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
                     "arguments": {k: aff[k] for k in ("org_id",) if k in aff}, "raw": aff})
         if len(out) >= OPTIONS_SAFETY_CAP:
             break
-    return out
+    return _deepest_harvests(out, canonical)
+
+
+def _harvest_bucket(entity: dict):
+    """Grade class a hold harvest of this node would get (engine lots.ts harvestGrade: a missing condition counts as
+    100, below 50 is WORN, 85 or more can be REFINED with a plasma cutter, else SOUND). None if unreadable."""
+    cond = entity.get("condition")
+    cond = 100 if cond is None else cond
+    if not isinstance(cond, (int, float)) or isinstance(cond, bool):
+        return None
+    return "WORN" if cond < 50 else ("FINE" if cond >= 85 else "SOUND")
+
+
+def _deepest_harvests(options: list[dict], canonical: dict) -> list[dict]:
+    """D-113: of equivalent pack HARVESTs, keep only the deepest node.
+
+    A hold harvest credits a lot of the room's archetype at a grade set by the node's condition, for energy 2 and
+    compute 1 whichever node it names, and is refused "There is not enough left to take that much." when the node holds
+    less than the amount. So nodes with the same stock_resource and grade class differ only in stock. At Civic
+    Exchange the Exchange Fabricator (max_stock 9, observed mean 2.24) sat beside a salvage cache holding thousands:
+    accepted harvests that named the Fabricator took a mean of 1.47 units where the cache would have given 2.23, and
+    47 were refused "not enough left"; the cache drew none. Treasury harvests (acting_for), nodes with no visible stock
+    and unreadable grades are left alone, and only offered harvests compete, so a menu with a HARVEST keeps one.
+    """
+    loc = canonical.get("location") or {}
+    ents = {e.get("entity_id"): e for e in (loc.get("entities") or canonical.get("entities") or []) if isinstance(e, dict)}
+    best: dict[tuple, object] = {}
+    keyed: dict[int, tuple] = {}
+    for n, opt in enumerate(options):
+        raw = opt.get("raw") or {}
+        if str(raw.get("operation") or raw.get("action") or "").upper() != "HARVEST" or raw.get("acting_for"):
+            continue
+        ent = ents.get(opt.get("target_id"))
+        stock = ent.get("stock_amount") if isinstance(ent, dict) else None
+        if not isinstance(stock, (int, float)) or isinstance(stock, bool) or not ent.get("stock_resource"):
+            continue
+        bucket = _harvest_bucket(ent)
+        if bucket is None:
+            continue
+        key = (ent.get("stock_resource"), bucket)
+        keyed[n] = key
+        if key not in best or stock > ents[best[key]]["stock_amount"]:
+            best[key] = opt.get("target_id")
+    kept = [o for n, o in enumerate(options) if n not in keyed or o.get("target_id") == best[keyed[n]]]
+    return options if len(kept) == len(options) else [{**o, "i": i} for i, o in enumerate(kept)]
 
 
 def _proposal(opt: dict, default_args: dict, memory=None, *, world_map=None, canonical: dict | None = None):
