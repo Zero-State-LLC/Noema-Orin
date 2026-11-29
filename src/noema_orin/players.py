@@ -383,6 +383,9 @@ def main(argv: list[str] | None = None) -> int:
         # many turns ran before the restart, and one noisy sample can roll back a canary (3-session window).
         rsi_verdict = None if cut_short or world_ended else ratchet.evaluate_session(dossier, persona, knobs)
         accepted = False
+        # D-103: why no reflection was accepted. "rejected" used to cover all of these, which hid three days in which
+        # the model returned nothing at all.
+        reflection = "not_due"  # a canary in flight, a rollback, RSI paused, or fewer than 5 turns
         if rsi_verdict is None:
             pass
         elif rsi_verdict["verdict"] == "ROLLED_BACK":
@@ -394,7 +397,9 @@ def main(argv: list[str] | None = None) -> int:
         elif ratchet.can_propose() and dossier["turns"] >= 5 and not stop.is_set():
             # A stopping unit exits instead: reflect() can wait 60 s on the cloud, as long as systemd's stop timeout.
             patch = reflect(adapter, persona, adapter.recent, dossier=dossier, knobs=knobs)
+            reflection = "no_patch"  # no reply, an empty answer, or no JSON object in it
             if isinstance(patch, dict):
+                reflection = "rejected"  # the patch failed the knob, registration or persona checks
                 cand_knobs, knobs_ok = apply_knob_deltas(knobs, patch.get("knob_deltas"))
                 if knobs_ok:
                     reg_ok, _sig = ratchet.register_candidate(patch, persona["version"] + 1)
@@ -416,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
                           "rejections": rej, "decisions": dict(adapter.stats),
                           "persona_version": persona["version"], "memories_recalled": adapter.stats_mem,
                           "health": adapter.health.summary(), "memory_compacted": compacted,
-                          "reflection": "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else "rejected",
+                          "reflection": "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else reflection,
                           "rsi": rsi_verdict,
                           **({"consequence": consequence} if consequence is not None else {})},
                          default=str), flush=True)

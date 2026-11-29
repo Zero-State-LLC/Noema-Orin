@@ -1463,12 +1463,16 @@ def reflect(
 
 
 def _cloud_reflect(system: str, user: str) -> dict | None:
-    """Reflection on Workers AI via the private memory Worker (D-015). None when unset or unreachable."""
-    return _cloud_call("/reflect", system, user, timeout=60)
+    """Reflection on Workers AI via the private memory Worker (D-015). None when unset or unreachable.
+
+    D-103: asks for no thinking. With thinking on, gemma-4's reasoning used all 1024 tokens on a full dossier and
+    returned no answer, so no reflection was accepted from 11-26 to 11-29.
+    """
+    return _cloud_call("/reflect", system, user, timeout=60, thinking=False)
 
 
 def _cloud_call(path: str, system: str, user: str, *, max_tokens: int | None = None, timeout: float = 60,
-                tier: str | None = None) -> dict | None:
+                tier: str | None = None, thinking: bool | None = None) -> dict | None:
     """POST to the private Worker; parse the first JSON object from the model text."""
     url, token = os.environ.get("MEMORY_SYNC_URL"), os.environ.get("MEMORY_SYNC_TOKEN")
     if not url or not token:
@@ -1478,6 +1482,8 @@ def _cloud_call(path: str, system: str, user: str, *, max_tokens: int | None = N
         body["max_tokens"] = max_tokens
     if tier:
         body["tier"] = tier
+    if thinking is not None:
+        body["thinking"] = thinking
     req = urllib.request.Request(url.rstrip("/") + path, method="POST",
                                  data=json.dumps(body).encode(),
                                  headers={"authorization": f"Bearer {token}", "content-type": "application/json",
