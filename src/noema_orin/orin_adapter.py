@@ -1216,14 +1216,18 @@ def _convert_has_material(aff: dict, canonical: dict) -> bool:
 
     Reads the observation's `material_lots`. The engine first squares the lots with the hold (`reconcileMaterialLots`:
     a shortfall is credited as SALVAGE_COMPOSITE, an excess trimmed), so the silica it can spend is at most the
-    silica listed. Only compute mode is checked: power also burns 3 untyped cargo, which a cargo rig makes hard to
-    count from free storage, and no power CONVERT has been refused. Unknown modes or an unreadable lot list keep the
-    CONVERT on offer.
+    silica listed. Unknown modes or an unreadable lot list keep the CONVERT on offer.
+
+    D-109: power takes 2 SILICA_CELL, else needs 3 cargo in the hold (occupied cargo: capacity - free storage - carried
+    item bulk - trade reservations). D-106 put the power CONVERT on m02's menu every turn at a generator, and 11 of its
+    35 sends from 14:06Z to 15:54Z on 11-29 were refused for cargo, with 0 to 2 in the hold. With no equipment the
+    capacity is 16 and no item bulk is carried, so the hold is 16 - storage. With equipment (a cargo rig adds 8) or no
+    storage reading, power stays on offer. Trade reservations aren't observed; they can only make the engine refuse more.
     """
     mode = str(aff.get("convert_mode") or next(
         (w for w in str(aff.get("cmd") or "").split() if w in ("power", "compute")), "")).lower()
     lots = canonical.get("material_lots")
-    if mode != "compute" or not isinstance(lots, list):
+    if mode not in ("power", "compute") or not isinstance(lots, list):
         return True
     silica = 0
     for lot in lots:
@@ -1231,7 +1235,14 @@ def _convert_has_material(aff: dict, canonical: dict) -> bool:
             return True
         if lot.get("material") == "SILICA_CELL":
             silica += int(lot["amount"])
-    return silica >= 2
+    if silica >= 2:
+        return True
+    if mode == "compute":
+        return False
+    storage = (canonical.get("resources") or {}).get("storage")
+    if canonical.get("equipment") or not isinstance(storage, (int, float)):
+        return True
+    return 16 - int(storage) >= 3
 
 
 _GRADE_RANK = {"WORN": 0, "SOUND": 1, "REFINED": 2}  # engine lots.ts GRADE_RANK
