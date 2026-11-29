@@ -383,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         # many turns ran before the restart, and one noisy sample can roll back a canary (3-session window).
         rsi_verdict = None if cut_short or world_ended else ratchet.evaluate_session(dossier, persona, knobs)
         accepted = False
+        knob_patch = None  # D-105: what an accepted patch asked of the knobs, and what actually changed
         # D-103: why no reflection was accepted. "rejected" used to cover all of these, which hid three days in which
         # the model returned nothing at all.
         reflection = "not_due"  # a canary in flight, a rollback, RSI paused, or fewer than 5 turns
@@ -407,6 +408,10 @@ def main(argv: list[str] | None = None) -> int:
                         valid_seqs = set(dossier.get("valid_sequences") or []) or None
                         persona, accepted = apply_reflection(mind, persona, patch, valid_sequences=valid_seqs)
                         if accepted:
+                            if patch.get("knob_deltas"):
+                                knob_patch = {"asked": patch["knob_deltas"],
+                                              "changed": {k: [knobs.get(k), v] for k, v in cand_knobs.items()
+                                                          if knobs.get(k) != v}}
                             knobs = cand_knobs
                             atomic_write_json(mind / "policy_knobs.json", knobs)
                         else:
@@ -423,6 +428,7 @@ def main(argv: list[str] | None = None) -> int:
                           "health": adapter.health.summary(), "memory_compacted": compacted,
                           "reflection": "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else reflection,
                           "rsi": rsi_verdict,
+                          **({"knob_patch": knob_patch} if knob_patch is not None else {}),
                           **({"consequence": consequence} if consequence is not None else {})},
                          default=str), flush=True)
         stop.wait(ns.cooldown)
