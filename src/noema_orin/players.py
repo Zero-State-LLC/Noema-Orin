@@ -35,6 +35,15 @@ def world_stop_met(rejections) -> bool:
                for k, v in by_code.items())
 
 
+def session_decisions(now: dict, at_start: dict) -> dict:
+    """D-110: this session's decisions by source, from the adapter's running counts now and at the session's start.
+
+    `adapter.stats` lives for the whole process, so the session line used to carry the running total: m04's process
+    from log line 8889 printed sums of 37, 76, 110 and 140 for sessions of 31, 31, 27 and 24 turns.
+    """
+    return {k: int(v) - int(at_start.get(k, 0)) for k, v in now.items()}
+
+
 def build_policy(role: str):
     from noema_client.policy import ClientPolicy
 
@@ -328,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"member": ns.member, "role": role, "status": "NO_CREDENTIAL"}), flush=True)
             return 3
         loop_breaks_before = int(adapter.stats.get("loop_break", 0))
+        stats_at_start, memories_at_start = dict(adapter.stats), int(adapter.stats_mem)  # D-110
         if adapter.transition_log is not None:
             adapter.transition_log.new_session()  # never pair turns across a reconnect or session boundary
         close_shadow_session(adapter, None)  # turns left by a dropped session: learn budgets from them, score nothing
@@ -450,8 +460,9 @@ def main(argv: list[str] | None = None) -> int:
         label = "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else reflection
         print(json.dumps({"member": ns.member, "role": role, "actions": len(report),
                           "stop_reason": line.get("stop_reason"), "stop_detail": stop_detail(report),
-                          "rejections": rej, "decisions": dict(adapter.stats),
-                          "persona_version": persona["version"], "memories_recalled": adapter.stats_mem,
+                          "rejections": rej, "decisions": session_decisions(adapter.stats, stats_at_start),
+                          "persona_version": persona["version"],
+                          "memories_recalled": int(adapter.stats_mem) - memories_at_start,
                           "health": adapter.health.summary(), "memory_compacted": compacted,
                           "reflection": label,
                           "rsi": rsi_verdict,

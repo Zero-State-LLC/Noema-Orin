@@ -547,3 +547,17 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
     - 1 was still pending;
     - 1 was refused BUDGET_EXCEEDED at 16:10:22Z with 8 cargo showing. It followed a HARVEST whose gain the engine reverted: the next observation showed free storage back at 15 (the Noema#983 pattern). The agent saw a hold the engine didn't have, and no menu check can see that.
   - For comparison, in the hour before the canary, on the old code, 7 of m02's 9 power CONVERTs were refused, all with free storage 15 or 16.
+
+## D-110: the session line counts one session's decisions and memories, not the process's (2026-11-29)
+- **Finding.** The session line's `decisions` was `dict(adapter.stats)` and its `memories_recalled` was `adapter.stats_mem`. Both are created once per process and never reset, so each session line carried the running total since the unit started.
+  - m04's process from log line 8889 printed decision sums of 37, 76, 110 and 140 for sessions of 31, 31, 27 and 24 turn lines, and `memories_recalled` of 145, 300, 430 and 550.
+  - m02's process from line 9162 printed 28, 61, 92 and 123.
+  - Only the first session line of each process was right. `decisions.reenter` kept the same value across sessions: m01's last 14 lines read 1, 4, 4, 4, 4, 4, 4, 4, 2, 2, 3, 3, 0, 0, so one removal looked like a re-entry in every later session of that process.
+- **Change.** `players.main()` snapshots both counters when a session starts, and the session line carries the difference (`session_decisions`).
+  - `health` stays a running total, because `metrics.py` already turns it into per-session cost by differencing against `cost_marks`.
+  - A loop-break turn still counts twice in `decisions`: under the source that first chose it, and again under `loop_break`. The turn lines' `turn` numbering and the speaker's social cooldown are built on that sum, so it stays. A session's decisions add up to its turn lines plus its loop breaks.
+- **Effect.** Each session line now describes its own session, so `decisions` and `memories_recalled` can be compared across sessions and against the turn lines. Nothing reads these two fields in code: the dashboard and metrics read `health` and the turn lines.
+- **Tests.** `tests/test_session_counts.py` (4):
+  - The difference by source, including a source first seen this session and the first session of a process.
+  - `players.main()` end to end for two full sessions: in each, decisions minus loop breaks equals its turn lines, and `memories_recalled` equals the sum of its turn lines' `memories_used`.
+  - All 4 fail on `cd03ef1`; there the second session counts 10 decisions for 5 turns. The end-to-end test passed 3 of 3 runs. Orin 473 OK; Mac 473 OK, 108 skipped.
