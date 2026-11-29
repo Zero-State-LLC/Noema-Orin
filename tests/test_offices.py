@@ -12,6 +12,13 @@ HANDLES = {"founder": "Aphelia-Founder", "speaker": "Cantor-Speaker", "custodian
            "archivist": "Vellum-Archivist"}
 
 
+def _tmpdir(test: unittest.TestCase) -> str:
+    """A temp dir removed when `test` ends. `tempfile.mkdtemp()` here left a `shared/map.db` dir in /tmp per run."""
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    return tmp.name
+
+
 def canon(offices):
     return {"organizations": [{"org_id": HOME, "my_role": "founder", "created_cycle": 1, "offices": offices}]}
 
@@ -201,6 +208,9 @@ class QuartermasterAndIdleTests(unittest.TestCase):
         self.assertNotIn("TRADE_PROPOSE", role_for("quartermaster")["allow"])
         self.assertIn("TRADE", self._qm()._hidden_verbs())
 
+    def _tmpdir(self) -> str:
+        return _tmpdir(self)
+
     def _seated(self, storage=10, custodian_here=True):
         a = self._qm()
         a.recent, a.role_handles = [], {"custodian": "Rivet-Custodian"}
@@ -288,7 +298,7 @@ class QuartermasterAndIdleTests(unittest.TestCase):
         from noema_orin.memory import WorldMap
 
         a, c = self._seated(custodian_here=False)
-        a.world_map = WorldMap(Path(tempfile.mkdtemp()))
+        a.world_map = WorldMap(Path(self._tmpdir()))
         a.cohort_ids = {"player.Cantor-Speaker"}
         a.world_map.locate("player.Cantor-Speaker", "room.x", energy, free, 1)
         c["affordances"].append({"action": "SUPPLY", "verb": "COMMIT", "operation": "SUPPLY", "available": True,
@@ -310,7 +320,7 @@ class QuartermasterAndIdleTests(unittest.TestCase):
         from noema_orin.memory import WorldMap
 
         a, c = self._seated()
-        a.world_map = WorldMap(Path(tempfile.mkdtemp()))
+        a.world_map = WorldMap(Path(self._tmpdir()))
         a.world_map.locate("player.Rivet-Custodian", "room.x", 9, 4, 1)  # 12 aboard
         self.assertEqual(a._plan({"canonical": c}, _options(c, a.allowed)).action, "HARVEST")
 
@@ -485,7 +495,7 @@ class RouteVerbTests(unittest.TestCase):
 
         self.assertEqual(_route_verbs({"REPAIR", "CONSTRUCT"}), {"REPAIR"})
         self.assertEqual(_route_verbs({"CONSTRUCT"}), {"CONSTRUCT"})
-        m = WorldMap(Path(tempfile.mkdtemp()))
+        m = WorldMap(Path(_tmpdir(self)))
         m.observe("room.a", "A", 1, ["room.b", "room.c"], [])
         m.observe("room.b", "B", 2, ["room.a"], ["REPAIR"])
         m.observe("room.c", "C", 9, ["room.a"], ["CONSTRUCT"])
