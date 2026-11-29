@@ -313,7 +313,7 @@ class OrinAdapter:
         # D-059: notices are planner-only (posted when a new fact exists).
         # D-085: the model picks an index, never words, so a social option it picks always goes out textless
         # and the engine refuses it. Social verbs with text come only from the planner (notice, digest).
-        hidden = set(self._hidden_verbs()) | TEXT_VERBS
+        hidden = self._planner_only()
         options = [{**o, "i": i} for i, o in enumerate(o for o in options if o["action"] not in hidden)]
         if not options:
             return None
@@ -418,6 +418,11 @@ class OrinAdapter:
             | ({"MESSAGE"} if "ORG_CREATE" in verbs else set())
             | ({"ORG_OFFICE_ACT"} if "MESSAGE" in verbs and "ORG_CREATE" not in verbs else set())
         )
+
+    def _planner_only(self) -> set[str]:
+        """Verbs the model never picks: the planner-only verbs and the text verbs (D-085). `_ask` hides them, so they
+        are not role work the model can do (D-106)."""
+        return set(self._hidden_verbs()) | TEXT_VERBS
 
     def _role_fallback(self, context, options):
         """Scripted choice that still honours the role: unique verbs first, then MOVE, then anything allowed."""
@@ -608,10 +613,13 @@ class OrinAdapter:
         elif proposal is not None:
             source = "planner"
             self.stats["planner"] += 1
-        elif not has_role_verb(options, self.verbs | set(self.supply or ())):
+        elif not has_role_verb(options, (self.verbs - self._planner_only()) | set(self.supply or ())):
             # D-042: nothing in role on offer; the model can only pick LOOK/WAIT/MOVE/INSPECT. Script it.
             # D-044: walk toward the role's goal room first (the dwell gate made idle WAITs loop in place);
             # WAIT only when there is no route or the move is unaffordable.
+            # D-106: a planner-only verb (the notice once posted, the founder's welcome, TRADE with any Player) is not
+            # role work the model can do: `_ask` hides it. Counting it sent 22% of fleet turns to a model menu with
+            # nothing on it, `_ask` returned without asking, and the generic adapter re-INSPECTed one entity.
             from noema_client.types import ActionProposal
 
             from .planner import route
