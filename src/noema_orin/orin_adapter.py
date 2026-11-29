@@ -48,6 +48,8 @@ class OrinAdapter:
         self.policy_knobs: dict[str, float | int] = {}
         self.persona_traits: dict[str, float] = {}
         self.mind_dir = None
+        self.restricted_exits: dict[tuple[str, str], int] = {}  # D-104: (room, direction) -> last cycle it stays closed
+        self._last_move: tuple[str, str] | None = None
         self.turn_log: list[dict] = []
         self.deep_time_seen: dict[str, int] = {"scars": 0, "lore": 0, "culture": 0, "inherited": 0}
         self._attested_targets: set[str] = set()
@@ -385,6 +387,29 @@ class OrinAdapter:
         goal = self.world_map.least_recent(sorted(r for r in exits if r)) if self.world_map is not None else None
         return ActionProposal(action="MOVE", target_id=exits.get(goal) or sorted(exits.values())[0])
 
+    def _restricted_exits(self, canonical: dict) -> set[str]:
+        """D-104: exits out of this room to leave alone. The engine refuses a MOVE "That route is restricted." while
+        an access DENY covers the exit, yet keeps its MOVE affordance `available`, so route() picked the same exit
+        again: m06 sent 14 such MOVEs in a row. Close the exit from the refusal for ACCESS_DURATION_CYCLES, the
+        longest an ACCESS_POLICY restriction already in force can still last."""
+        closed = getattr(self, "restricted_exits", None)
+        if closed is None:
+            closed = self.restricted_exits = {}
+        last, self._last_move = getattr(self, "_last_move", None), None
+        here = (canonical.get("location") or {}).get("room_id")
+        cycle = canonical.get("cycle")
+        if not isinstance(cycle, int):
+            cycle = getattr(self, "last_cycle", None)
+        if (last and here and last[0] == here and isinstance(cycle, int)
+                and RESTRICTED_ROUTE in str(canonical.get("last_consequence") or "").lower()):
+            closed[last] = cycle + ACCESS_DURATION_CYCLES
+            print(json.dumps({"restricted_exit": {"room": here, "direction": last[1], "until_cycle": closed[last]}}),
+                  flush=True)
+        if isinstance(cycle, int):
+            for key in [k for k, until in closed.items() if cycle > until]:
+                del closed[key]
+        return {direction for room, direction in closed if room == here}
+
     def _hidden_verbs(self) -> set[str]:
         """Planner-only verbs: neither the model nor the fallback may pick them (D-051, S11, D-059, D-067, RFC-0141 §2)."""
         verbs = getattr(self, "verbs", ())
@@ -551,9 +576,15 @@ class OrinAdapter:
         from .nvtx_trace import nvtx_range
         from .planner import has_role_verb
 
-        self.self_id = (context.get("canonical") or {}).get("self") or getattr(self, "self_id", None)
+        raw_canonical = context.get("canonical") or {}
+        self.self_id = raw_canonical.get("self") or getattr(self, "self_id", None)
         if self.on_turn is not None:
             self.cohort_ids = self.on_turn(self.self_id)
+        avoided = self._restricted_exits(raw_canonical)
+        if avoided:
+            # D-104: the engine refused a MOVE out of this room as restricted and still advertises the exit. Every
+            # route, loop break, menu and fallback below reads exits from this observation, so close them in it.
+            context = {**context, "canonical": _without_exits(raw_canonical, avoided)}
         options = self._menu(context)
         source = "model"
         reenter = _needs_reentry(context.get("canonical") or {})
@@ -649,6 +680,7 @@ class OrinAdapter:
         if prop_args.get("phase"):
             rec_entry["phase"] = str(prop_args["phase"])
         self.recent = (self.recent + [rec_entry])[-40:]
+        self._last_move = _move_origin(raw_canonical, proposal)
         track = (getattr(proposal, "arguments", None) or {}).get("track")
         subject = (getattr(proposal, "arguments", None) or {}).get("subject_ref")
         if (str(getattr(proposal, "action", "") or "").upper() == "RECONSTRUCT_PUBLISH" and subject
@@ -726,7 +758,7 @@ class OrinAdapter:
                 "unequipped_broken_tools": count_unequipped_broken_tools(canonical),
                 "consequence": canonical.get("last_consequence"),
             })
-        shadow = self._shadow_consequence(canonical, proposal)
+        shadow = self._shadow_consequence(raw_canonical, proposal)
         turn_line = {"turn": sum(self.stats.values()), "source": source,
                           "action": getattr(proposal, "action", None),
                           "target": getattr(proposal, "target_id", None),
@@ -743,6 +775,8 @@ class OrinAdapter:
                           "offered_role": sorted({o["action"] for o in options} & self.verbs)}
         if source == "planner" and self.last_playbook_state:
             turn_line["step"] = self.last_playbook_state  # D-092: which playbook rule chose a planner turn
+        if avoided:
+            turn_line["avoided_exits"] = sorted(avoided)  # D-104
         if shadow is not None:
             turn_line["consequence"] = shadow  # C3 (#198): INFERRED estimate for the chosen action; telemetry only
         print(json.dumps(turn_line), flush=True)
@@ -756,7 +790,7 @@ class OrinAdapter:
         if transition_log is not None:
             # D-078: opt-in, Controller-local. Logs the proposal as returned; must never stall a turn.
             try:
-                transition_log.append(canonical=canonical, proposal=proposal, source=source)
+                transition_log.append(canonical=raw_canonical, proposal=proposal, source=source)  # as observed (D-104)
             except Exception as exc:
                 print(json.dumps({"transition_log_error": type(exc).__name__}), flush=True)
         return proposal
@@ -1089,6 +1123,37 @@ def _needs_reentry(canonical: dict) -> bool:
     """D-098: the last command was refused NOT_IN_WORLD ("Enter the world first.", world-actions.ts), so this Player
     is not in the world and every verb but ENTER_WORLD will be refused the same way."""
     return str(canonical.get("last_consequence") or "").strip().lower().startswith("enter the world first")
+
+
+ACCESS_DURATION_CYCLES = 4  # D-104: engine pressure.ts; an ACCESS_POLICY restriction lasts this many cycles
+RESTRICTED_ROUTE = "that route is restricted"  # D-104: engine MOVE_REJECTED text for an exit under an access DENY
+
+
+def _move_origin(canonical: dict, proposal) -> tuple[str, str] | None:
+    """D-104: (room, direction) a MOVE proposal leaves by, so the next observation can show it was refused."""
+    if str(getattr(proposal, "action", "") or "").upper() != "MOVE":
+        return None
+    loc = canonical.get("location") or {}
+    target = getattr(proposal, "target_id", None) or (getattr(proposal, "arguments", None) or {}).get("direction")
+    if not target or not loc.get("room_id"):
+        return None
+    by_room = {e.get("to_room_id"): e.get("direction") for e in loc.get("exits") or [] if isinstance(e, dict)}
+    direction = by_room.get(str(target)) or str(target)  # the engine also takes the destination room id
+    return str(loc["room_id"]), str(direction)
+
+
+def _without_exits(canonical: dict, directions: set[str]) -> dict:
+    """D-104: a copy of the observation with these exits closed: gone from location.exits, and their MOVE
+    affordances marked unavailable. The input is not changed."""
+    loc = canonical.get("location") or {}
+    exits = [e for e in loc.get("exits") or [] if not (isinstance(e, dict) and e.get("direction") in directions)]
+    affordances = [
+        {**a, "available": False, "reason": "route restricted"}
+        if isinstance(a, dict) and str(a.get("action") or a.get("verb") or "").upper() == "MOVE"
+        and (a.get("target_id") or a.get("target") or a.get("direction")) in directions else a
+        for a in canonical.get("affordances") or []
+    ]
+    return {**canonical, "location": {**loc, "exits": exits}, "affordances": affordances}
 
 
 def _depleted(canonical: dict) -> bool:
