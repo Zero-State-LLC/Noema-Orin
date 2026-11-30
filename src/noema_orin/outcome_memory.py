@@ -33,6 +33,7 @@ _FIELDS = frozenset({
     "world", "world_id", "genesis_id", "genesis_hash", "item_id", "poster_id", "shop_listings",
     "listing_id", "fills_remaining", "stall_id", "reconstruction_confidence", "exits", "to_room_id",
     "completed", "fulfilled", "progress", "capacity", "used", "free",
+    "profile", "protocol", "protocol_version", "controller_id",
 })
 
 
@@ -103,6 +104,8 @@ def _snapshot(value: Any) -> dict:
         if isinstance(v, (list, tuple)):
             return [clean(item, depth + 1) for item in v] if len(v) <= 24 else None
         if isinstance(v, str):
+            if key in {"profile", "protocol", "protocol_version", "controller_id"}:
+                return v if len(v) <= 256 else None
             if key == "world":
                 return v if len(v) <= 160 else None
             return _identifier(v)
@@ -115,7 +118,8 @@ def _snapshot(value: Any) -> dict:
     # Keep essential scalar/room context if a structural list exhausts the budget.
     if len(json.dumps(result)) > MAX_SNAPSHOT_BYTES:
         result = {k: result[k] for k in ("sequence", "cycle", "self", "world", "world_id", "genesis_id",
-                                        "genesis_hash", "resources", "location") if k in result}
+                                        "genesis_hash", "profile", "protocol", "protocol_version",
+                                        "controller_id", "resources", "location") if k in result}
         if isinstance(result.get("location"), dict):
             result["location"] = {"room_id": result["location"].get("room_id")}
         result["snapshot_truncated"] = True
@@ -305,7 +309,22 @@ class OutcomeJournal:
         self._save()
         return eid
 
-    def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None, *, on_evidence=None) -> dict:
+    def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None, *,
+                  on_evidence=None, observation_validator=None) -> dict:
+        """Reconcile exact receipts, validating raw scope before lossy projection.
+
+        The optional strict consumer must return True or the row stays unknown.
+        It is applied before markers, goals, callbacks or processed checkpoints.
+        Legacy consumers retain their existing observation-identity checks.
+        """
+        def valid_observation(observation):
+            if observation_validator is None:
+                return True
+            try:
+                return observation_validator(observation) is True
+            except (ValueError, TypeError):
+                return False
+
         counts = {k: 0 for k in ("accepted", "rejected", "unknown", "duplicate", "mismatch", "markers", "after_missing")}
         confirmed_tracks = []
         turns = report if isinstance(report, (list, tuple)) else _get(report, "turns", [])
@@ -321,6 +340,10 @@ class OutcomeJournal:
                 if not aligned:
                     counts["mismatch"] += 1
             if not aligned or result is None:
+                counts["unknown"] += row["status"] == "unknown"
+                continue
+            if not valid_observation(row["before"]):
+                counts["mismatch"] += 1
                 counts["unknown"] += row["status"] == "unknown"
                 continue
             duplicate = row["id"] in self.processed
@@ -342,6 +365,12 @@ class OutcomeJournal:
             after = None
             if isinstance(observation, Mapping):
                 raw_after = observation.get("canonical", observation)
+                # Preserve contradictory namespace and identity evidence: neither
+                # snapshot allowlisting nor SDK aliases may erase it first.
+                if not valid_observation(raw_after):
+                    counts["mismatch"] += 1
+                    counts["unknown"] += row["status"] == "unknown"
+                    continue
                 if isinstance(raw_after, Mapping):
                     raw_after = dict(raw_after)
                     if isinstance(raw_after.get("world_name"), str):
@@ -355,6 +384,10 @@ class OutcomeJournal:
                 # A later pre-action observation can corroborate an independently
                 # accepted receipt, never establish acceptance on its own.
                 after = self.rows[index + 1]["before"]
+                if not valid_observation(after):
+                    counts["mismatch"] += 1
+                    counts["unknown"] += row["status"] == "unknown"
+                    continue
             if after is not None and observation_identity_conflicts(row["before"], after):
                 # Matching proposal bytes do not excuse contradictory canonical identity.
                 # Keep the receipt unresolved and make no durable fact or progress write.

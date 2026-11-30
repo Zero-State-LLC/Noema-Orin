@@ -237,10 +237,18 @@ class OrinAdapter:
                         "before_condition": original, "after_condition": current}
             contributions += int(self.shared_projects.record_outcome(project["project_id"], role, evidence))
 
-        counts = self.outcome_journal.reconcile(report, self.memory, self.agenda_manager, on_evidence=consume)
+        def validate_observation(observation):
+            PersistenceScope.from_canonical(observation, **self._phase2_inputs, expected=scope)
+            return True
+
+        counts = self.outcome_journal.reconcile(report, self.memory, self.agenda_manager,
+                                               on_evidence=consume,
+                                               observation_validator=validate_observation)
         self.agenda_manager.save(self.mind_dir, held_tracks=self.held_tracks,
                                  build_room=getattr(self, "build_room", None))
-        if self.transition_log is not None:
+        if self.transition_log is not None and not counts["mismatch"]:
+            # A conflicting raw receipt must not become an accepted training label.
+            # Keep this cumulative report unlabelled until it is consistently scoped.
             self.transition_log.record_outcomes(report)
         return {**counts, "project_contributions": contributions}
 

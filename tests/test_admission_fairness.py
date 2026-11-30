@@ -161,7 +161,8 @@ class AdmissionFairness(unittest.TestCase):
         a.db.set_authorizer(deny_commit)
         self.assertEqual(admit(a, "inference", "a", "r").reason, "storage_error")
         self.assertFalse(a.db.in_transaction)
-        a.db.set_authorizer(None)
+        # Passing None only disables the authorizer on Python 3.11+.
+        a.db.set_authorizer(lambda *args: sqlite3.SQLITE_OK)
         self.assertEqual(a.telemetry()["rows"], 0)
         a.db.execute("CREATE TRIGGER deny_insert BEFORE INSERT ON orin_admission_v1 BEGIN SELECT RAISE(ABORT, 'failure'); END")
         def deny_rollback(action, first, second, database, trigger):
@@ -172,7 +173,8 @@ class AdmissionFairness(unittest.TestCase):
         self.assertEqual(admit(a, "inference", "a", "r").reason, "storage_error")
         self.assertTrue(a.db.in_transaction)
         self.assertEqual(admit(a, "inference", "b", "r").reason, "storage_busy")
-        a.db.set_authorizer(None)
+        # Passing None only disables the authorizer on Python 3.11+.
+        a.db.set_authorizer(lambda *args: sqlite3.SQLITE_OK)
         a.db.rollback()
         self.assertEqual(a.telemetry()["rows"], 0)
 
