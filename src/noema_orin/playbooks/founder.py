@@ -20,7 +20,8 @@ def run_founder_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     if eq is not None:
         return eq
     home_id = home_org(ctx.canonical)
-    gov_prop = plan_founder_governance_and_commemorate(ctx.canonical, home_id, ad.memory, ctx.options)
+    gov_prop = plan_founder_governance_and_commemorate(
+        ctx.canonical, home_id, ad.memory, ctx.options, pending=getattr(ad, "_pending", None))
     if gov_prop is not None and hasattr(gov_prop, "action"):
         ad.dwell = 0
         return PlaybookResult("GOVERNANCE_OR_COMMEMORATE", gov_prop)

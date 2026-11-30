@@ -138,6 +138,15 @@ def _markers(canonical: dict, proposal: Any, metadata: dict) -> list[list]:
     return rows
 
 
+def _one_shot_keys(markers: list, track: str | None = None) -> set[str]:
+    # Scheduling keys are not completion facts. Exclude corroborating state
+    # fingerprints: a subject's changing state does not identify another action.
+    keys = {_digest([kind, text]) for text, kind, _ in markers if kind != "subject_state"}
+    if track:
+        keys.add(_digest(["focus", track]))
+    return keys
+
+
 class OutcomeJournal:
     """One ordered client session at a time, with durable, non-retriable unknowns.
 
@@ -207,7 +216,11 @@ class OutcomeJournal:
     def begin_session(self) -> str:
         unknown = [r for r in self.rows if r.get("status") == "unknown"]
         self.counters["abandoned_unknown"] += len(unknown)
-        self.abandoned.extend({"id": r["id"], "identity": r["identity"], "status": "abandoned_unknown"} for r in unknown)
+        self.abandoned.extend({"id": r["id"], "identity": r["identity"], "status": "abandoned_unknown",
+                               "markers": r["markers"], "track": r.get("track"),
+                               "before": {k: r["before"][k] for k in
+                                          ("self", "world", "world_id", "genesis_id", "genesis_hash")
+                                          if k in r["before"]}} for r in unknown)
         excess = max(0, len(self.abandoned) - MAX_PENDING)
         self.counters["evicted_unknown"] += excess
         self.abandoned = self.abandoned[-MAX_PENDING:]
@@ -216,6 +229,28 @@ class OutcomeJournal:
         self.session = uuid.uuid4().hex
         self._save()
         return self.session
+
+    def is_pending(self, canonical: dict, proposal: Any, metadata: dict | None = None) -> bool:
+        """Suppress retained unresolved one-shots, never infer their acceptance.
+
+        Rejections release eligibility. Unknowns retain bounded suppression over
+        session/restart boundaries rather than blindly replaying the mutation.
+        """
+        args = _get(proposal, "arguments") or {}
+        track = (_identifier(str(args.get("track") or "").strip().lower())
+                 if _get(proposal, "action") in ("FOCUS", "COMMIT.FOCUS") else None)
+        keys = _one_shot_keys(_markers(canonical, proposal, metadata or {}), track)
+        if not keys:
+            return False
+        if len(self.rows) >= MAX_PENDING:
+            # Do not return unjournalled one-shot work after exhausting capacity.
+            return True
+        for row in self.rows + self.abandoned:
+            if (row.get("status") in ("unknown", "abandoned_unknown")
+                    and not observation_identity_conflicts(row.get("before") or {}, canonical)
+                    and keys & _one_shot_keys(row.get("markers") or [], row.get("track"))):
+                return True
+        return False
 
     def note(self, canonical: dict, proposal: Any, metadata: dict | None = None) -> str | None:
         if self.session is None:

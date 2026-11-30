@@ -222,6 +222,9 @@ class OrinAdapter:
         if any(o["action"] in self.verbs and o["action"] not in ("CONSTRUCT", "BUILD") for o in menu):
             # S4: role work is affordable here; the model still walked off (m04 MOVE 27/60 beside PUBLISH).
             menu = [{**o, "i": i} for i, o in enumerate(o for o in menu if o["action"] != "MOVE")]
+        menu = [{**o, "i": i} for i, o in enumerate(
+            o for o in menu if o["action"] not in ("FOCUS", "COMMIT.FOCUS")
+            or not self._pending(canonical, _proposal(o, self.default_args, self.memory)))]
         held_tracks = getattr(self, "held_tracks", None)
         desired_tracks = getattr(self, "focus_tracks", None) or None
         return focus(
@@ -231,6 +234,11 @@ class OrinAdapter:
             held_tracks=held_tracks,
             desired_tracks=desired_tracks,
         )
+
+    def _pending(self, canonical: dict, proposal, metadata: dict | None = None) -> bool:
+        journal = getattr(self, "outcome_journal", None)
+        check = getattr(journal, "is_pending", None)
+        return bool(check(canonical, proposal, metadata)) if callable(check) else False
 
     def _welcome(self, canonical: dict, options: list[dict]):
         """S11: the founder greets each non-cohort Player it meets, once, naming the Compact. Planner-only."""
@@ -254,6 +262,8 @@ class OrinAdapter:
                 "recipient_id": pid,
                 "text": f"Welcome to Perihelion Reach. {name} keeps the Reach standing, supplied and remembered; "
                         "ask any of us for a hand."})
+            if self._pending(canonical, proposal, {"welcome": True}):
+                continue
             self._welcome_proposal = proposal  # private provenance, not a completed greeting
             return proposal
         return None
@@ -490,9 +500,7 @@ class OrinAdapter:
 
     def _plan(self, context, options):
         """Remember what is observed, then route if this room offers none of the role's verbs."""
-        from noema_client.types import ActionProposal
-
-        from .planner import facts_from, has_role_verb, route
+        from .planner import facts_from
 
         canonical = context.get("canonical") or {}
         loc = canonical.get("location") or {}
@@ -707,6 +715,11 @@ class OrinAdapter:
             source = "fallback"
             self.stats["fallback"] += 1
             proposal = self._role_fallback(context, options)
+        if self._pending(raw_canonical, proposal, {"welcome": proposal is getattr(self, "_welcome_proposal", None)}):
+            from noema_client.types import ActionProposal
+
+            source, proposal = "pending_wait", ActionProposal(action="WAIT")
+            self.stats["pending_wait"] = self.stats.get("pending_wait", 0) + 1
         key = (getattr(proposal, "action", None), getattr(proposal, "target_id", None))
         if key[0] == "ORG_OFFICE_CREATE" and not _create_allowed(context.get("canonical") or {}, proposal):
             # D-066: hard gate. m01 created 30 Notice offices: each create named an office that already existed.
@@ -719,7 +732,7 @@ class OrinAdapter:
         quiet_monitor = (source == "planner" and key[0] == "WAIT"
                          and getattr(self, "active_charter", None) is not None
                          and getattr(self, "last_playbook_state", None) in ("STEWARD_OBSERVE", "STEWARD_BLOCKED"))
-        if (len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and source != "reenter"
+        if (len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and source not in ("reenter", "pending_wait")
                 and all((r["action"], r.get("target")) == key for r in self.recent[-2:])):
             from noema_client.types import ActionProposal
 

@@ -654,6 +654,7 @@ def plan_founder_governance_and_commemorate(
     home_org_id: str | None,
     memory,
     options: list[dict[str, Any]],
+    *, pending=None,
 ) -> Any | None:
     """Propose governance/lore acts without recording completion (T5/#159).
 
@@ -684,7 +685,7 @@ def plan_founder_governance_and_commemorate(
         ]
         if offices:
             # Selection is not evidence that the governance rule was published.
-            return _proposal(
+            proposal = _proposal(
                 "ORG_GOVERNANCE_RULE",
                 target_id=home_org_id,
                 arguments={
@@ -700,6 +701,8 @@ def plan_founder_governance_and_commemorate(
                     },
                 },
             )
+            if pending is None or not pending(canonical, proposal):
+                return proposal
 
     # 2. COMMEMORATE crystallized lore attractors in the current room, once per attractor.
     if int(res.get("compute") or 0) >= 1 and any(o.get("action") == "COMMEMORATE" for o in options):
@@ -715,7 +718,9 @@ def plan_founder_governance_and_commemorate(
             if not aid or str(lore.get("basin") or "").lower() != "crystallized" or aid in commemorated:
                 continue
             # Persist commemorated only after a confirmed successful submission.
-            return _proposal("COMMEMORATE", target_id=aid, arguments={"attractor_id": aid, "target_id": aid})
+            proposal = _proposal("COMMEMORATE", target_id=aid, arguments={"attractor_id": aid, "target_id": aid})
+            if pending is None or not pending(canonical, proposal):
+                return proposal
     return None
 
 

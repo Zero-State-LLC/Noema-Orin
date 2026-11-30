@@ -27,6 +27,8 @@ Logical states: identified, planned, active, proposed, submitted, settled, outco
 
 Observed facts remain distinguishable from settled-action markers and local inferences. Completion markers retain compatibility only when their semantics are restricted to a successful matching action. Any stronger world claim requires a later canonical observation. Old speculative markers are historical local data, not automatically revalidated or deleted.
 
+Pending one-shot proposals are temporarily ineligible for duplicate selection while receipts are unavailable. This is local scheduling suppression, not completed work or inferred acceptance. Match the semantic recipient, commemorated subject or focus track rather than requiring identical generated text. A known rejection releases eligibility. Retained unresolved one-shot records remain suppressed across normal session boundaries and restart within the journal's explicit retention bound, without replaying the mutation. Known Player/world/genesis contradictions must not suppress work in a different observed scope. Repeatable resource actions are not one-shot work. Apply suppression before planner/model selection where possible, with a final WAIT guard before loop breaking or proposal logging.
+
 ## Migration contract
 
 Dry-run is default. Apply requires an explicit matching identity-binding manifest and operator authorization, validates role/player/world/genesis, writes only charter configuration atomically and records a version. Repeated application is idempotent. Rollback restores prior charter configuration only. Wrong bindings, partial files, unknown versions and interruption fail closed. No weakening of persona role/name immutability. No enrollment or canonical rename.
