@@ -164,7 +164,7 @@ class PendingOneShotTests(unittest.TestCase):
         proposal = ActionProposal(action="COMMEMORATE", target_id="scar.first", arguments={"scar_id": "scar.first"})
         self.journal.note(self.canonical, proposal)
         self.assertTrue(self.pending(proposal))
-        result = SimpleNamespace(proposal=proposal, ok=False, failure=None, reason=None,
+        result = SimpleNamespace(proposal=proposal, ok=False, failure="ACTION_REJECTED", reason=None,
                                  result=SimpleNamespace(observation=None, raw={}, error={"code": "DENIED"}))
         counts = self.journal.reconcile([result], self.adapter.memory)
         self.assertEqual(counts["rejected"], 1)

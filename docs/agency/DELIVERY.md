@@ -1,6 +1,6 @@
 # Persistent agency delivery and continuation
 
-Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Current review-repaired implementation is `5909b196e53ea2c6fbb269322212035cbdef9ffb`, qualified below with 669 tests. Earlier implementation and 650/655/658-test receipts remain historical. All 11 CI checks passed on the prior `a280075` head, not yet this repair. Final published-head CI is checked separately. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
+Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. The 669-test implementation `5909b196e53ea2c6fbb269322212035cbdef9ffb` and its documentation head `7545c6a` are historical qualification checkpoints. All 11 CI checks passed on `7545c6a`, then fresh automated review correctly found an ambiguous-transport lifecycle defect. The repair and exact-source requalification are recorded below. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
 
 ## What this candidate actually delivers
 
@@ -78,6 +78,14 @@ Eleven new tests cover progression to another target, governance-to-lore progres
 - Actual-module evaluator: 48 passed, zero failed, digest `a9a051a784af2fd1037d6bfa59478046db5770f1ebbbe45ef547fa7debb068cf`.
 
 No live install, service restart, charter migration, credential or world change occurred. Normal independent review remains required. Older abandoned records without semantic metadata and bounded retention eviction cannot establish safe mutation replay. This is scheduling suppression, not full recovery of every historically ambiguous result.
+
+## Ambiguous-transport review repair
+
+OBSERVED: fresh review finding 4739304232 at `7545c6a` identified that a submitted one-shot with an unanswered transport result was incorrectly recorded as rejected and processed. At 12:43:23Z, an actual SDK-shaped RETRYABLE_TRANSPORT result (`ok=False`, `settled=None`, no observation or HTTP status) reproduced this by assertion: rejected count 1, processed ID count 1, pending suppression false.
+
+The journal now requires definitive rejection evidence. Transport/protocol/store/settlement ambiguity and HTTP 5xx remain unknown even when generic SDK or masked-response normalization labels them ACTION_REJECTED. They do not write facts, advance goals, increment rejection counters or consume processed IDs. Retained unknowns preserve one-shot suppression through session rollover and restart. A later matching terminal reply in the same ordered report can resolve once. Explicit local invalid proposals and definitive world rejections still release eligibility. This does not replay any mutation or invent a settlement callback. The earlier rejection fixtures now carry explicit terminal/rejection metadata instead of relying on an unclassified false flag.
+
+Exact-source full qualification follows in the next checkpoint. Earlier test/CI receipts do not qualify modified source.
 
 ## A1-A12 traceability
 

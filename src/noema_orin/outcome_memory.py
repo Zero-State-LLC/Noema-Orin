@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .transitions import outcome_of
+from .transitions import outcome_of, store_failure
 
 MAX_PENDING = 64
 MAX_PROCESSED = 256
@@ -38,6 +38,34 @@ _FIELDS = frozenset({
 
 def _get(obj: Any, key: str, default=None):
     return obj.get(key, default) if isinstance(obj, Mapping) else getattr(obj, key, default)
+
+
+def _definitive_rejection(result: Any, command: Any, outcome: dict) -> bool:
+    """A failed send is not proof that the world rejected its mutation.
+
+    Ambiguous transport/store metadata wins over the SDK's generic rejection
+    class and masked-error normalization. Only a terminal or explicit rejection
+    receipt (including a local invalid proposal) releases pending eligibility.
+    """
+    failures = {str(_get(value, "value", value)) for value in
+                (outcome.get("failure"), _get(result, "failure"), _get(command, "failure"))}
+    error = _get(command, "error")
+    codes = {str(outcome.get("code") or "")}
+    if isinstance(error, Mapping):
+        codes.add(str(error.get("code") or ""))
+    status = _get(command, "http_status")
+    if (failures & {"RETRYABLE_TRANSPORT", "PROTOCOL", "SETTLEMENT_FAILURE", "SETTLEMENT_RESYNC"}
+            or any(code in {"RETRYABLE_TRANSPORT", "SETTLEMENT_RETRY", "SETTLEMENT_RESYNC"}
+                   or store_failure(code) for code in codes)
+            or (type(status) is int and status >= 500)):
+        return False
+    raw = _get(command, "raw")
+    body = raw.get("body") if isinstance(raw, Mapping) else None
+    return (_get(command, "settled") is True
+            or bool(failures & {"ACTION_REJECTED", "INVALID_PROPOSAL"})
+            or (isinstance(body, Mapping) and body.get("ok") is False)
+            or (isinstance(_get(command, "observation"), Mapping)
+                and isinstance(error, Mapping) and bool(error.get("code"))))
 
 
 def _digest(value: Any) -> str:
@@ -300,8 +328,10 @@ class OutcomeJournal:
                 counts["duplicate"] += 1
             outcome = outcome_of(result)
             command = _get(result, "result")
-            # An explicit unsettled receipt cannot establish accepted settlement.
-            if command is None or (outcome["ok"] and _get(command, "settled") is False):
+            # Unknown settlement is not a rejection: a response can be lost after
+            # the mutation landed. Do not process it or release one-shot guards.
+            if (command is None or (outcome["ok"] and _get(command, "settled") is False)
+                    or (not outcome["ok"] and not _definitive_rejection(result, command, outcome))):
                 counts["unknown"] += 1
                 continue
             if duplicate and row.get("outcome") is not None and row["outcome"].get("ok") != outcome["ok"]:

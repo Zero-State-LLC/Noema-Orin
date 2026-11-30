@@ -18,7 +18,7 @@ def proposal(action="COMMEMORATE", target="lore.a", **arguments):
 
 def turn(p, ok=True, after=None, masked=False):
     return NS(proposal=p, ok=ok, failure=None, reason=None,
-              result=NS(observation=after, raw={"body": {"ok": False}} if masked else {},
+              result=NS(observation=after, settled=True, raw={"body": {"ok": False}} if masked else {},
                         error={"code": "DENIED"} if masked else None))
 
 

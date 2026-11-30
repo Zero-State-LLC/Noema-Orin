@@ -72,7 +72,13 @@ must not be presented as canonical world evidence or useful-outcome proof.
 Keep OBSERVED, INFERRED, SPECULATIVE and NOT_COMPUTABLE distinct. Missing receipts,
 transport drops, identity mismatch and conflicting records remain unresolved or
 unknown. Do not complete goals, publish historical facts, or promote speculative
-relationship claims merely because a proposal was selected.
+relationship claims merely because a proposal was selected. A failed send also
+must not become a durable rejection or a processed receipt: transport, protocol,
+HTTP 5xx and store/settlement ambiguity preserve pending one-shot suppression
+through session rollover/restart. `test_ambiguous_outcomes.py` exercises actual
+SDK-shaped no-answer results, delayed terminal receipts and definitive rejection
+release. Generic SDK ACTION_REJECTED classification alone cannot override
+explicit transport/store ambiguity.
 
 ## Executable local acceptance
 
