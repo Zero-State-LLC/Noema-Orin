@@ -1,4 +1,13 @@
-# NEXT (2026-11-30 15:11Z, Copilot findings resolved and independent source review clear)
+# NEXT (2026-11-30 16:06Z, source-only authenticated civilization integration)
+
+## Current continuation, supersedes historical checkpoints below
+
+- D-119 / Spec #306 / ticket #307 is implemented on `feat/authenticated-civilization-integration`, explicitly stacked on PR #305 `1c107edcd3e86586644891ffb56305563e77ac7e`, itself dependent on unmerged PR #297. Exact source `0a10186e4fabb1d474ed0bcb724bb0c0aa04295e` adds only a strict official-client helper and tests, not activation.
+- OBSERVED: initial892-test physical source qualification was repeated against repaired SDK `5ee1dc4cc59243e6dc50f4ce21d0c1e759bf3bd6` and documentation-only Orin e688e97:892 pass, zero skips,135.162 s. Foundation48/PhaseII13 digests unchanged. No installation/live command. Full receipts: `docs/agency/civilization/DELIVERY.md`.
+- Source review is clear: all11 CI checks succeed on PR308 e688e97; independent summary7284157428 completed with no findings. SDK review4741806257 is repaired in5ee1dc4,331 full tests/green CI and fresh no-major-issues receipt7284318287. Specs Draft RFC0145 source25ee4ae has green build and independent no-major-issues receipt7284193058, but remains unaccepted. Runtime PR1008 has complete native3272/TypeScript/Python612 acceptance, source CI green; independent review pending.
+- Next work: verify final documentation-only heads without recursively committing CI receipts, then obtain owning contract acceptance/revision and separate compatible landing/release decisions. Preserve every existing recovery/install/canary gate. `--agency-phase2` still exits4 before credentials/client/cognition. No installation, restart, migration, live command, release or deployment occurred. Live effectiveness is NOT_COMPUTABLE.
+
+## Historical checkpoint, 2026-11-30 15:11Z
 
 ## Current continuation, supersedes historical checkpoints below
 
