@@ -79,6 +79,38 @@ and exact wheel METADATA, safe CLI rejection, `AUTH_REQUIRED` for credential-fre
 read-only observation, `ADMIN_REQUIRED` for isolated binding, and an unchanged
 disposable sandbox with socket operations denied. No observation was sent.
 
+## Independent-review hardening
+
+The 22:07 and 22:08 acceptance results above are initial checkpoints, not the
+final verification receipt. Independent review identified two executable-cache
+and metadata-path gaps in the SDK verifier, and an executable-cache and
+write-time output-bound gap in the Orin verifier. These do not establish a
+corrupt installation, but the original checks alone were insufficient proof.
+
+Before repairing Orin acceptance, unchanged source `f9d018c2` reproduced four
+assertion failures: unchecked-hash bytecode executed `stale` instead of verified
+source, an extra installed asset was accepted, and both an external `.dist-info`
+symlink and a symlinked METADATA file were accepted. A separate actual child
+write regression reproduced `UNBOUNDED` output growth before the output repair.
+All original eight tests remain unchanged. The repaired harness selects a fresh
+bytecode-cache lookup namespace at interpreter startup, validates the actual
+metadata directory/file before reading versions, compares exact installed
+package-member sets, and imposes a non-increasable 16 KiB kernel file-size limit
+on each child output sink while it runs. The existing 20-second child timeout
+and post-read size checks remain. This helper is qualified on macOS and Linux,
+not asserted portable to platforms without those POSIX resource controls.
+
+The unchanged final focused suite passed **12 tests** on both native macOS and
+Linux Python 3.12 with networking disabled. At **22:23:38Z**, the root reran the
+final repaired helper against the same physical candidate and received
+`PASS INACTIVE_INSTALLATION`. Final helper SHA-256:
+`f8a7fe61da08934039e67e395958672a7a2b73e278fe3f11920dd72eb0cd2f9b`.
+The repair changes verification helpers only. No wheel, installed package,
+production service, private state or selection configuration is changed. The
+companion repaired SDK check and unchanged-production receipt, followed by
+complete owning checks and fresh independent review, are recorded on the source
+PRs after the helper hashes are frozen.
+
 ## Production preservation and rollback
 
 Immediately before installation and again at **22:07:59Z**, a restricted helper

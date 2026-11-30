@@ -48,7 +48,7 @@ def check_wheel(wheel, package, package_name):
     """Compare all package members, including data, excluding generated metadata."""
     safe_path(wheel)
     safe_path(package)
-    count = 0
+    expected = set()
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
         require(len(names) == len(set(names)))
@@ -61,11 +61,35 @@ def check_wheel(wheel, package, package_name):
             require((member.external_attr >> 16) & 0o170000 != 0o120000)
             installed = safe_path(package.parent.joinpath(*parts))
             require(installed.is_file() and installed.read_bytes() == archive.read(member))
-            count += 1
-    require(count > 0)
+            expected.add(installed.relative_to(package).as_posix())
+    actual = set()
+    for path in package.rglob('*'):
+        safe_path(path)
+        if path.is_file() and '__pycache__' not in path.relative_to(package).parts:
+            actual.add(path.relative_to(package).as_posix())
+    require(expected and actual == expected)
 
 
-GUARD = '''import sys, socket
+def check_metadata(dist, prefix, wheel):
+    """Validate the actual installed metadata resource before reading its version."""
+    require(isinstance(dist, importlib.metadata.PathDistribution))
+    # PathDistribution's resource path is needed here, not locate_file(''),
+    # which returns site-packages even when the dist-info itself is a symlink.
+    directory = safe_path(Path(dist._path))
+    require(directory.is_dir() and directory.is_relative_to(prefix)
+            and directory.name.endswith('.dist-info'))
+    metadata = safe_path(directory / 'METADATA')
+    require(metadata.is_file())
+    with zipfile.ZipFile(wheel) as archive:
+        require(metadata.read_bytes() == archive.read(directory.name + '/METADATA'))
+
+
+GUARD = '''import sys, socket, resource, signal
+
+# The sink is capped by the kernel while the child runs, not after it exits.
+# Keep write failures catchable and make the hard limit non-increasable.
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (16384, 16384))
 
 def _deny(*args, **kwargs):
     raise RuntimeError('NETWORK_REFUSED')
@@ -91,8 +115,12 @@ def run_child(python, sandbox, code):
     env = {'HOME': str(home), 'XDG_CONFIG_HOME': str(home / 'config'),
            'XDG_CACHE_HOME': str(home / 'cache'), 'TMPDIR': str(sandbox),
            'PATH': str(python.parent), 'LANG': 'C.UTF-8'}
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        result = subprocess.run([str(python), '-I', '-B', '-c', GUARD + '\n' + code],
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, \
+            tempfile.TemporaryDirectory(prefix='fresh-cache-', dir=sandbox) as cache:
+        # -B stops cache writes, not reads. Select an empty lookup namespace
+        # before interpreter startup so unchecked-hash installed caches cannot run.
+        result = subprocess.run([str(python), '-I', '-B', '-X', 'pycache_prefix=' + cache,
+                                 '-c', GUARD + '\n' + code],
                                 cwd=sandbox, env=env, stdout=out, stderr=err,
                                 timeout=20, check=False)
         out.seek(0)
@@ -161,6 +189,7 @@ def verify(candidate_root, orin_sha256, client_sha256):
         wheel = safe_path(root / 'wheels' / filename)
         require(hashlib.sha256(wheel.read_bytes()).hexdigest() == digest)
         dist = importlib.metadata.distribution(distribution)
+        check_metadata(dist, prefix, wheel)
         require(dist.version == version)
         require(safe_path(Path(dist.locate_file(''))).is_relative_to(prefix))
         spec = importlib.util.find_spec(package)

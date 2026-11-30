@@ -122,6 +122,99 @@ class InstallationTests(unittest.TestCase):
                 self.assertEqual(run.call_args.kwargs['timeout'], 20)
                 self.assertNotIn('PYTHONPATH', run.call_args.kwargs['env'])
 
+    def test_output_files_are_capped_during_child_execution(self):
+        import sys
+        with tempfile.TemporaryDirectory() as d:
+            code = '''
+import os
+try:
+    for _ in range(32):
+        os.write(1, b'x' * 4096)
+except OSError:
+    bounded = True
+else:
+    bounded = False
+size = os.fstat(1).st_size
+os.ftruncate(1, 0)
+os.write(2, ('BOUNDED' if bounded and size <= 16384 else 'UNBOUNDED').encode())
+'''
+            result = v.run_child(Path(sys.executable), Path(d), code)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, '')
+            self.assertEqual(result.stderr, 'BOUNDED')
+
+    def test_unchecked_bytecode_cannot_override_verified_source(self):
+        import py_compile
+        import sys
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            module = root / 'installed_canary.py'
+            module.write_text("VALUE = 'stale'\n")
+            py_compile.compile(str(module), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+            module.write_text("VALUE = 'verified'\n")
+            result = v.run_child(Path(sys.executable), root,
+                f"sys.path.insert(0, {str(root)!r}); import installed_canary; print(installed_canary.VALUE)")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, 'verified\n')
+
+    def test_extra_installed_package_member_refuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            package = root / 'noema_orin'
+            package.mkdir()
+            (package / '__init__.py').write_bytes(b'original')
+            (package / 'unexpected.json').write_bytes(b'not in the wheel')
+            wheel = root / 'test.whl'
+            with zipfile.ZipFile(wheel, 'w') as archive:
+                archive.writestr('noema_orin/__init__.py', b'original')
+            with self.assertRaises(v.Refused):
+                v.check_wheel(wheel, package, 'noema_orin')
+
+    def test_actual_metadata_directory_and_file_cannot_escape_prefix(self):
+        import hashlib
+        import importlib.metadata
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        for linked_directory in (True, False):
+            with self.subTest(linked_directory=linked_directory), tempfile.TemporaryDirectory() as d:
+                root = Path(d).resolve()
+                prefix = root / '.venv'
+                site = prefix / 'lib/site-packages'
+                package = site / 'noema_orin'
+                package.mkdir(parents=True)
+                origin = package / '__init__.py'
+                origin.write_bytes(b'original')
+                (prefix / 'bin').mkdir()
+                (prefix / 'bin/python').write_bytes(b'not executed')
+                outside = root / 'outside.dist-info'
+                outside.mkdir()
+                metadata_bytes = b'Name: noema-orin\nVersion: 0.0.1\n'
+                (outside / 'METADATA').write_bytes(metadata_bytes)
+                metadata = site / 'noema_orin-0.0.1.dist-info'
+                if linked_directory:
+                    metadata.symlink_to(outside, target_is_directory=True)
+                else:
+                    metadata.mkdir()
+                    (metadata / 'METADATA').symlink_to(outside / 'METADATA')
+                (root / 'wheels').mkdir()
+                wheel = root / 'wheels/test.whl'
+                with zipfile.ZipFile(wheel, 'w') as archive:
+                    archive.writestr('noema_orin/__init__.py', b'original')
+                    archive.writestr('noema_orin-0.0.1.dist-info/METADATA', metadata_bytes)
+                record = ('noema-orin', 'noema_orin', '0.0.1', wheel.name,
+                          hashlib.sha256(wheel.read_bytes()).hexdigest())
+                dist = importlib.metadata.PathDistribution(metadata)
+                with patch.object(v, 'sys', SimpleNamespace(prefix=str(prefix), flags=SimpleNamespace(isolated=1))), \
+                        patch.object(v, 'WHEELS', (record,)), \
+                        patch.object(v.importlib.metadata, 'distribution', return_value=dist), \
+                        patch.object(v.importlib.util, 'find_spec', return_value=SimpleNamespace(origin=str(origin))), \
+                        patch.object(v, 'run_child', return_value=subprocess.CompletedProcess([], 0, '', '')), \
+                        patch.object(v, 'cli_checks'):
+                    with self.assertRaises(v.Refused):
+                        v.verify(str(root), v.ORIN_SHA256, v.CLIENT_SHA256)
+
     def test_subprocess_fake_installed_module(self):
         import sys
         with tempfile.TemporaryDirectory() as d:
