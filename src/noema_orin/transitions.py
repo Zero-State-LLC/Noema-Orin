@@ -145,7 +145,9 @@ def _open_private(path: Path, flags: int) -> int:
 
 
 class TransitionLog:
-    def __init__(self, mind: Path, *, max_bytes: int = DEFAULT_MAX_MB * 1024 * 1024, keep: int = DEFAULT_KEEP) -> None:
+    def __init__(self, mind: Path, *, max_bytes: int = DEFAULT_MAX_MB * 1024 * 1024, keep: int = DEFAULT_KEEP, scope=None) -> None:
+        from .scope import require_scope
+        self.scope = require_scope(scope) if scope is not None else None
         self.mind = Path(mind)
         self.path = self.mind / LIVE_NAME
         self.max_bytes = max(1, int(max_bytes))
@@ -155,7 +157,7 @@ class TransitionLog:
         self._actions: list[str] = []  # this session's logged actions, in turn order
 
     @classmethod
-    def from_env(cls, mind: Path, env: Mapping[str, str] | None = None) -> "TransitionLog | None":
+    def from_env(cls, mind: Path, env: Mapping[str, str] | None = None, *, scope=None) -> "TransitionLog | None":
         env = os.environ if env is None else env
         if str(env.get("NOEMA_TRANSITION_LOG", "0")).strip() != "1":
             return None
@@ -164,7 +166,7 @@ class TransitionLog:
             keep = int(env.get("NOEMA_TRANSITION_LOG_KEEP", DEFAULT_KEEP))
         except (TypeError, ValueError):
             max_mb, keep = DEFAULT_MAX_MB, DEFAULT_KEEP
-        return cls(mind, max_bytes=int(max_mb * 1024 * 1024), keep=keep)
+        return cls(mind, max_bytes=int(max_mb * 1024 * 1024), keep=keep, scope=scope)
 
     def new_session(self) -> str:
         """Start a new run of consecutive turns. Rows are only ever paired within one session."""
@@ -174,6 +176,25 @@ class TransitionLog:
         return self.session
 
     def append(self, *, canonical: Mapping[str, Any], proposal: Any, source: str) -> None:
+        if self.scope is not None:
+            from .scope import PersistenceScope
+            try:
+                observed = PersistenceScope.from_canonical(
+                    canonical, profile=self.scope.profile, protocol=self.scope.protocol,
+                    controller_id=self.scope.controller_id, expected=self.scope)
+                if ("protocol_version" in canonical
+                        and canonical["protocol_version"] != self.scope.protocol):
+                    return
+            except (ValueError, TypeError):
+                return
+            # These local namespace labels are private training metadata, not
+            # authenticated server claims. Identity normalization uses only
+            # identities that were present and validated in this observation.
+            canonical = dict(canonical)
+            canonical.update(world_id=observed.world_id, genesis_id=observed.genesis_id,
+                             self=observed.player_id, profile=self.scope.profile,
+                             protocol_version=self.scope.protocol,
+                             controller_id=self.scope.controller_id)
         if self.session is None:
             self.new_session()
         dropped = [0]

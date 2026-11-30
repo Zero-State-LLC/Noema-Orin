@@ -14,7 +14,7 @@ from noema_orin.admission import SQLiteAdmission
 # Supply the existing connection. This constructor creates only its v1 table.
 gate = SQLiteAdmission(scoped_world_map.db, scope=verified_shared_scope_key,
                        capacities={"inference": 1, "repair:observed-target": 1},
-                       lease_seconds=60)
+                       lease_seconds=90)
 
 # Stable request ID across retries, stable real Controller owner identity.
 result = gate.acquire("inference", owner_key, request_id,
@@ -30,7 +30,7 @@ finally:
     gate.release(result.lease)
 ```
 
-The admission layer never starts or waits for a network request. The caller checks stop again immediately before starting one and retains its existing cooperative network cancellation. Pick a lease duration greater than the request's hard lifetime, including cleanup overhead. Expiry is dead-owner recovery, not cancellation of in-flight external work. There is no lease renewal.
+The admission layer never starts or waits for a network request. The caller checks stop again immediately before starting one. Expiry is dead-owner recovery, not cancellation of in-flight external work. There is no lease renewal. The current adapter's 90-second lease exceeds its 55 seconds of nominal sequential socket timeout caps (15 local + 20 cloud + 20 fallback), but socket timeouts are **not** a hard total wall-clock deadline against a slow trickling peer. A slow or hung in-flight request can outlast the lease. Do not claim complete in-flight cancellation or strict physical concurrency beyond that expiry. This limitation remains a separate activation/qualification gate.
 
 `AdmissionResult` exposes `granted`, fixed `reason`, and a private `Lease` only on success. `release(lease)` is fenced by scope, resource, owner, request ID and random token. A stale release cannot release a successor even when owner/request ID are reused. `cancel(resource, owner, request_id)` affects waiting rows only, never an active lease. Neither API is an authorization boundary against arbitrary SQL writers.
 
@@ -64,6 +64,14 @@ Durations use a monotonic clock shared by processes on one OS boot. Clock regres
 
 Caller transactions are never committed or rolled back by admission. Admission's own failed writes roll back. If SQLite itself denies rollback, no grant is returned and the still-open transaction makes subsequent acquisitions fail closed until the caller repairs/rolls back that connection. Raw SQL errors and IDs are not surfaced in public telemetry.
 
+## Actual adapter wiring
+
+The root-owned source integration wraps `OrinAdapter._chat` around one `_chat_unadmitted` body. `_bind_phase2` constructs `SQLiteAdmission` on the existing scoped `WorldMap.db`, with inference capacity 1 and lease 90 seconds. Pressure starts unknown (`None`) at configuration/binding and must be supplied explicitly. Missing verified scope, missing gate, invalid/unknown/saturated pressure, a set stop flag or failed SQLite admission raises `RuntimeError` before any model backend starts. The existing callers can then abstain or take their safe deterministic path, never an ungated local/cloud inference retry.
+
+One nonblocking per-adapter instance lock rejects reentrant/concurrent use of the same adapter. A stable queued request UUID is retained across that adapter's denied retries until success. Every admitted body releases its exact fenced lease in `finally`, including a backend exception. Local-first, cloud and local fallback all execute inside that single admitted body. Stop is checked before admission and between backend attempts. The Phase II-disabled legacy path still calls `_chat_unadmitted` directly. These source APIs do not unblock the separately gated Phase II CLI or authorize a live run.
+
+Admission capacity is scoped by world, genesis, profile and protocol, with physically separate map namespaces. Controllers within that scope contend, while different worlds/profiles are deliberately independent. This is **not global physical GPU arbitration** across namespaces, profiles, inference and other GPU users. It does not establish fleet headroom. The caller's observed pressure and separate hardware qualification remain necessary. Do not infer a global GPU limit from a passing per-scope capacity test.
+
 ## Telemetry and qualification
 
 `telemetry()` returns scoped active/queued/row counts, process-instance result-reason counts and total acquire latency. It never emits scopes, resource targets, owner/request IDs, lease tokens or SQL exception text. Result counts include admissions as well as blocked reasons. Unavailable database counts are `None` with `NOT_COMPUTABLE`, not invented zero load. These are aggregate local observations, not canonical evidence or a whole-fleet effectiveness claim.
@@ -74,4 +82,6 @@ TDD receipt on 2026-11-30: initial missing-implementation assertion RED, nine be
 PYTHONPATH=src python3 -m unittest discover -s tests -p test_admission_fairness.py -v
 ```
 
-Observed 17 tests passing in 0.426 seconds at 13:36:48Z. Tests use temporary existing-style SQLite files with multiple actual connections, eight thread contenders and four spawned OS processes. Coverage includes capacity, FIFO retries, bounded priority aging, queue full/expiry, dead-owner expiry, exact fenced release, no owner flooding/renewal, scope separation, configured repair targets, unknown pressure, invalid policy, real Event stop, fake clock deadlines/regression/stall, lock timeout restoration, caller-transaction isolation and actual SQLite trigger/COMMIT/ROLLBACK denial. Runtime integration and full-suite qualification belong to the coordinator. No live operations, commits or pushes were performed by this lane.
+Observed 17 tests passing in 0.426 seconds at 13:36:48Z. Tests use temporary existing-style SQLite files with multiple actual connections, eight thread contenders and four spawned OS processes. Coverage includes capacity, FIFO retries, bounded priority aging, queue full/expiry, dead-owner expiry, exact fenced release, no owner flooding/renewal, scope separation, configured repair targets, unknown pressure, invalid policy, real Event stop, fake clock deadlines/regression/stall, lock timeout restoration, caller-transaction isolation and actual SQLite trigger/COMMIT/ROLLBACK denial.
+
+Root runtime integration was separately qualified after the concrete boundary assertion RED at 13:43:14Z. On 2026-11-30 at 13:47:02Z, `test_inference_admission_runtime.py` passed all **13** tests with the existing official-client interpreter `/Users/appliedalchemylabs/.jcode/scratch/nc-check/.venv/bin/python` in 0.356 seconds. The SDK-absent profile passed its boundary test and explicitly skipped 12 SDK integration cases in 0.035 seconds. Real two-adapter connections contend on one scoped map. Tests cover no denied backend bypass, stable retries, one active lease across all backend fallbacks, exception/success release, same-adapter reentrancy, pre-start and between-backend stop, unknown pressure, caller-transaction denial, independent world/profile namespaces and legacy compatibility. Fixture `urlopen` is blocked. These tests do not qualify slow-peer hard deadlines or interruption of an already-running socket. Full-suite qualification belongs to the coordinator. No live operations, commits or pushes were performed by this lane.

@@ -66,6 +66,11 @@ class OrinAdapter:
         self.phase2_state = "disabled"
         self.persistence_scope = None
         self.stop = None
+        self.resource_pressure = None
+        self.inference_admission = None
+        self._inference_request_id = None
+        import threading
+        self._inference_lock = threading.Lock()
 
     def configure_phase2(self, *, root, mind, controller_id: str, profile: str,
                          protocol: str, expected_player: str | None = None) -> None:
@@ -78,8 +83,13 @@ class OrinAdapter:
         self._phase2_inputs = {"controller_id": controller_id, "profile": profile, "protocol": protocol}
         self._phase2_player = expected_player
         self._phase2_sequences = {}
+        self._phase2_session_scope = None
         self.phase2_state = "missing_scope_evidence"
         self._detach_phase2()
+
+    def begin_phase2_session(self) -> None:
+        """Pin an already-bound report owner before a new client session."""
+        self._phase2_session_scope = self.persistence_scope
 
     def _detach_phase2(self) -> None:
         for key in ("memory", "world_map"):
@@ -145,6 +155,12 @@ class OrinAdapter:
             mind = scope.private_path(self._phase2_root)
             self.memory = Memory.scoped(self._phase2_root, scope=scope)
             self.world_map = WorldMap.scoped(self._phase2_root, scope=scope)
+            from .admission import SQLiteAdmission
+            shared_key = scope.shared_path(self._phase2_root).parent.name
+            self.inference_admission = SQLiteAdmission(self.world_map.db, scope=shared_key,
+                                                       capacities={"inference": 1}, lease_seconds=90)
+            self._inference_request_id = None
+            self.resource_pressure = None
             self.mind_dir = mind
             self.agenda_manager = AgendaManager.from_disk(mind)
             self.agenda_manager.bind(canonical)
@@ -154,7 +170,7 @@ class OrinAdapter:
             self.build_room = saved.get("build_room")
             self.outcome_journal = OutcomeJournal(mind)
             self.outcome_journal.begin_session()
-            self.transition_log = TransitionLog.from_env(mind)
+            self.transition_log = TransitionLog.from_env(mind, scope=scope)
             if self.transition_log is not None:
                 self.transition_log.new_session()
             attach_shadow(self, mind)
@@ -228,7 +244,44 @@ class OrinAdapter:
 
         self.system = SYSTEM_PROMPT + " Role: " + brief
 
-    def _chat(
+    def _check_phase2_stop(self) -> None:
+        if not getattr(self, "phase2_enabled", False):
+            return
+        from .admission import SQLiteAdmission
+        stop = getattr(self, "stop", None)
+        if stop is None or SQLiteAdmission._stopped(stop):
+            raise RuntimeError("inference_stopped")
+
+    def _chat(self, system: str, user: str, num_predict: int = 400,
+              tier: str | None = None, *, response_format: dict | None = None) -> dict:
+        """Admit the complete backend chain once. A denial never falls through."""
+        if not getattr(self, "phase2_enabled", False):
+            return self._chat_unadmitted(system, user, num_predict=num_predict,
+                                         tier=tier, response_format=response_format)
+        import uuid
+        self._check_phase2_stop()
+        gate = getattr(self, "inference_admission", None)
+        scope = getattr(self, "persistence_scope", None)
+        if gate is None or scope is None or not self._inference_lock.acquire(blocking=False):
+            raise RuntimeError("inference_unavailable")
+        result = None
+        try:
+            if self._inference_request_id is None:
+                self._inference_request_id = uuid.uuid4().hex
+            result = gate.acquire("inference", scope.controller_id, self._inference_request_id,
+                                  pressure=self.resource_pressure, stop=self.stop, wait_seconds=0)
+            if not result.granted:
+                raise RuntimeError("inference_" + result.reason)
+            self._check_phase2_stop()
+            return self._chat_unadmitted(system, user, num_predict=num_predict,
+                                         tier=tier, response_format=response_format)
+        finally:
+            if result is not None and result.granted:
+                gate.release(result.lease)
+                self._inference_request_id = None
+            self._inference_lock.release()
+
+    def _chat_unadmitted(
         self,
         system: str,
         user: str,
@@ -251,6 +304,7 @@ class OrinAdapter:
         self._last_local_s1 = False
         self._last_local = False
 
+        self._check_phase2_stop()
         if mode == "local_first" and tier != "escalate":
             local_url = os.environ.get("NOEMA_LOCAL_LLM_BASE", self.base_url)
             local_model = os.environ.get("NOEMA_LOCAL_LLM_MODEL", self.model)
@@ -268,6 +322,7 @@ class OrinAdapter:
                 self._last_local_s1 = True
                 return local_out
 
+        self._check_phase2_stop()
         cloud = None
         if self.breaker.allow_remote(now):
             cloud = _cloud_call("/chat", system, user, max_tokens=max(num_predict, 80), timeout=20, tier=tier)
@@ -279,6 +334,7 @@ class OrinAdapter:
         if cloud is not None:
             self.stats_cloud = getattr(self, "stats_cloud", 0) + 1
             return cloud
+        self._check_phase2_stop()
         if os.environ.get("NOEMA_DECIDE_LOCAL_FALLBACK", "1") != "1":
             return {}
         # D-090: the last resort is llama-server's OpenAI route, with or without a JSON schema. The Ollama
@@ -602,6 +658,85 @@ class OrinAdapter:
         if self.active_charter is not None:
             self.charter_state = "active"
 
+    def _publish_phase2_status(self, canonical: dict | None = None) -> bool:
+        """Publish only bounded aggregates from the explicitly selected current scope."""
+        if not getattr(self, "phase2_enabled", False):
+            return True
+        from .dashboard.agency import project_phase2, summarize_phase2_agenda
+        from .rsi import atomic_write_json
+        from .scope import PersistenceScope
+        path = self._phase2_base_mind / "agency-status.json"
+        raw = {}
+        try:
+            valid = (canonical is not None and self.persistence_scope is not None
+                     and self.active_charter is not None
+                     and self.phase2_state not in ("session_scope_changed", "missing_scope_evidence")
+                     and PersistenceScope.from_canonical(canonical, **self._phase2_inputs) == self.persistence_scope)
+            if valid and self.agenda_manager is not None:
+                raw = summarize_phase2_agenda({"steps": [step.to_dict() for step in self.agenda_manager.steps]})
+                from .relationships import evaluate_relationships
+                rows = self.memory.db.execute(
+                    "SELECT player_id,note,sign,sequence FROM relations "
+                    "ORDER BY sequence DESC,player_id,note,sign LIMIT 2048").fetchall()
+                relationships = evaluate_relationships(rows, sequence=canonical.get("sequence"))
+                raw["relationships"] = {"status": "INFERRED", "categories": {
+                    "cooperation": sum(r["category"] == "SUPPORTING_EVIDENCE" for r in relationships),
+                    "conflict": sum(r["category"] in ("CONTESTED_EVIDENCE", "OPPOSING_EVIDENCE") for r in relationships),
+                    "unknown": sum(r["category"] not in ("SUPPORTING_EVIDENCE", "CONTESTED_EVIDENCE", "OPPOSING_EVIDENCE") for r in relationships)}}
+                gate = getattr(self, "inference_admission", None)
+                if gate is not None:
+                    stats = gate.telemetry()
+                    if stats["status"] == "OBSERVED":
+                        raw["admission"] = {"status": "queued" if stats["queued"] else "admitted" if stats["active"] else "idle",
+                                            "waiting_count": stats["queued"], "active_count": stats["active"]}
+            if not raw and not path.exists():
+                return True  # Missing evidence must not initialize a legacy cognition store.
+            if path.is_symlink():
+                raise ValueError("unsafe pulse path")
+            atomic_write_json(path, project_phase2(raw))
+            return True
+        except Exception:
+            self.phase2_state = "telemetry_unavailable"
+            return False
+
+    def _phase2_plan(self, ctx):
+        """Project, persist, then execute at most one current legal goal action."""
+        from noema_client.types import ActionProposal
+        from .playbooks import run_role_playbook
+        from .project_planner import install_projects, project_goal, proposal_matches_goal
+        from .strategy import institutional_projection
+        manager = self.agenda_manager
+        projection = institutional_projection(ctx.canonical, ctx.role_name, ctx.traits, options=ctx.options)
+        self.institutional_assessment = projection["assessment"]
+        install_projects(manager, projection["projects"], int(ctx.seq))
+        selected = project_goal(manager, int(ctx.seq), ctx.canonical.get("resources"))
+        self._selected_project_goal = selected
+        self.last_playbook_state = "STEWARD_BLOCKED" if projection["projects"] else "STEWARD_OBSERVE"
+        proposal = None
+        if selected is not None:
+            result = run_role_playbook(ctx)
+            if result is not None:
+                if proposal_matches_goal(selected, result.proposal, ctx.options):
+                    proposal = result.proposal
+            else:
+                # Reuse the existing official-client conversion for simple work.
+                # Social/contract/equipment arguments still require their grounded playbook.
+                for option in ctx.options:
+                    if option.get("action") not in ("REPAIR", "RESTORE", "REMEDIATE", "INSPECT", "ATTEST"):
+                        continue
+                    candidate = _proposal(option, self.default_args, self.memory,
+                                          world_map=self.world_map, canonical=ctx.canonical)
+                    if proposal_matches_goal(selected, candidate, ctx.options):
+                        proposal = candidate
+                        break
+            if proposal is not None:
+                self.last_playbook_state = "PROJECT_WORK:" + selected.goal_kind
+        manager.save(self.mind_dir, held_tracks=self.held_tracks,
+                     build_room=getattr(self, "build_room", None), updated_seq=int(ctx.seq))
+        if not self._publish_phase2_status(ctx.canonical):
+            return None
+        return proposal if proposal is not None else ActionProposal(action="WAIT")
+
     def _plan(self, context, options):
         """Remember what is observed, then route if this room offers none of the role's verbs."""
         from .planner import facts_from
@@ -669,7 +804,8 @@ class OrinAdapter:
             # Legacy agendas remain usable with the current SDK, which has no genesis.
             # Explicitly activated or previously bound goals require fresh identity.
             mgr.bind(canonical)
-        refreshed = mgr is not None and seq is not None and mgr.needs_refresh(sum(self.stats.values()), int(seq))
+        refreshed = mgr is not None and seq is not None and mgr.needs_refresh(
+            sum(self.stats.values()), int(seq), observed_budgets=canonical.get("resources"))
         if refreshed:
             mgr.refresh(
                 role=role_name,
@@ -701,6 +837,8 @@ class OrinAdapter:
             knobs=knobs_now,
             traits=traits_now,
         )
+        if getattr(self, "phase2_enabled", False):
+            return self._phase2_plan(ctx)
         res = run_role_playbook(ctx)
         self.last_playbook_state = res.state if res is not None else None
         return res.proposal if res is not None else None
@@ -734,19 +872,51 @@ class OrinAdapter:
         from .nvtx_trace import nvtx_range
         from .planner import has_role_verb
 
+        if getattr(self, "phase2_enabled", False) and getattr(self, "stop", None) is not None:
+            try:
+                self._check_phase2_stop()
+            except RuntimeError:
+                self.phase2_state = "stopped"
+                return None
         raw_canonical = context.get("canonical") or {}
+        if getattr(self, "phase2_enabled", False) and getattr(self, "_phase2_session_scope", None) is not None:
+            from .scope import PersistenceScope
+
+            try:
+                observed_scope = PersistenceScope.from_canonical(raw_canonical, **self._phase2_inputs)
+                if observed_scope != self._phase2_session_scope:
+                    raise ValueError("scope changed during report")
+                sequence = raw_canonical.get("sequence")
+                if (isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0
+                        or sequence < self._phase2_sequences.get(observed_scope, -1)):
+                    raise ValueError("missing or regressing report observation")
+            except (ValueError, TypeError):
+                # Keep the original report's stores for final reconciliation. Opening
+                # a new namespace here could pair old replies with new proposals.
+                self.active_charter = None
+                self.phase2_state = "session_scope_changed"
+                self._publish_phase2_status()
+                return None
         if not self._bind_phase2(raw_canonical):
             self.stats["scope_wait"] = self.stats.get("scope_wait", 0) + 1
             self.last_playbook_state = "SCOPE_BLOCKED"
+            self._publish_phase2_status()
             return None
         self.self_id = raw_canonical.get("self") or getattr(self, "self_id", None)
+        if getattr(self, "phase2_enabled", False):
+            self._phase2_session_scope = self.persistence_scope
         role_name = str(getattr(getattr(self, "health", None), "role", "") or "").rsplit("-", 1)[-1]
         self._update_charter(raw_canonical, role_name)
         if getattr(self, "phase2_enabled", False) and getattr(self, "active_charter", None) is None:
             self.phase2_state = "charter_approval_required"
+            self._publish_phase2_status()
             return None
         if self.on_turn is not None:
             self.cohort_ids = self.on_turn(self.self_id)
+        if getattr(self, "phase2_enabled", False) and _needs_reentry(raw_canonical):
+            self.phase2_state = "world_entry_required"
+            self._publish_phase2_status()
+            return None
         avoided = self._restricted_exits(raw_canonical)
         if avoided:
             # D-104: the engine refused a MOVE out of this room as restricted and still advertises the exit. Every
@@ -770,6 +940,11 @@ class OrinAdapter:
                     # grounded plan with unconstrained activity or a wandering loop.
                     self.last_playbook_state = "STEWARD_BLOCKED"
                     proposal = ActionProposal(action="WAIT")
+        if getattr(self, "phase2_enabled", False) and proposal is None:
+            # A missing grounded plan or failed public pulse is abstention, not
+            # permission to replace it with model activity or legacy wandering.
+            self.last_playbook_state = "STEWARD_BLOCKED"
+            return None
         if reenter:
             # D-098: the engine deleted this Player mid-session (a TOOBIG save drops admin-minted agents, Noema#986)
             # and refuses every verb with "Enter the world first." until it re-enters; the client never does.
@@ -842,8 +1017,10 @@ class OrinAdapter:
                        and _wait_refuels((context.get("canonical") or {}).get("resources") or {}))
         quiet_monitor = (source == "planner" and key[0] == "WAIT"
                          and getattr(self, "active_charter", None) is not None
-                         and getattr(self, "last_playbook_state", None) in ("STEWARD_OBSERVE", "STEWARD_BLOCKED"))
-        if (len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and source not in ("reenter", "pending_wait")
+                         and (getattr(self, "phase2_enabled", False) or
+                              getattr(self, "last_playbook_state", None) in ("STEWARD_OBSERVE", "STEWARD_BLOCKED")))
+        if (not getattr(self, "phase2_enabled", False)
+                and len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and source not in ("reenter", "pending_wait")
                 and all((r["action"], r.get("target")) == key for r in self.recent[-2:])):
             from noema_client.types import ActionProposal
 
@@ -952,7 +1129,8 @@ class OrinAdapter:
         journal = getattr(self, "outcome_journal", None)
         if journal is not None:
             manager = getattr(self, "agenda_manager", None)
-            step = manager.active_step(int(raw_canonical.get("sequence") or 0)) if manager is not None and hasattr(manager, "active_step") else None
+            step = manager.active_step(int(raw_canonical.get("sequence") or 0),
+                                       observed_budgets=raw_canonical.get("resources")) if manager is not None and hasattr(manager, "active_step") else None
             receipt_id = journal.note(raw_canonical, proposal, metadata={
                 "welcome": proposal is getattr(self, "_welcome_proposal", None),
                 "goal_id": getattr(step, "step_id", None),
