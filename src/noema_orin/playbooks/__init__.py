@@ -47,6 +47,11 @@ def run_role_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     if energy is not None:
         return energy
     role = _infer_role(ctx)
+    charter = getattr(ctx.adapter, "active_charter", None)
+    if role == "founder" and charter is not None and charter.role == "founder":
+        from .steward import run_steward_playbook
+
+        return run_steward_playbook(ctx)
     runner = ROLE_PLAYBOOKS.get(role)
     if runner is not None:
         res = runner(ctx)

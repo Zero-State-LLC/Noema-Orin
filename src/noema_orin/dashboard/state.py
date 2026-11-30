@@ -24,6 +24,7 @@ from ..rsi import KNOB_SPECS, load_agenda
 from ..shop_planner import ROLE_LOADOUTS
 from ..token_watch import check as check_tokens
 from .controls import ALLOWED_UNITS
+from .agency import agency_summary
 
 RESIDENT_MEMBERS = ("m01", "m02", "m03", "m04", "m05", "m06")
 _SAFE_OVERRIDE_KEYS = ("NOEMA_INFERENCE_MODE", "NOEMA_GROUNDED_VOICE")
@@ -412,10 +413,8 @@ class DashboardStateReader:
             for tr in log_sum["recent_turns"][-6:]:
                 recent_feed.append({"member": member, "role": role, "handle": pid.replace("player.", "", 1), **tr})
 
-            active_step = next(
-                (s for s in (agenda.get("steps") or []) if isinstance(s, dict) and s.get("status") in ("active", "pending")),
-                None,
-            )
+            agency = agency_summary(mind, role=role)
+            active_step = next((s for s in agency['goals'] if s['status'] in ('active', 'pending')), None)
 
             hw_embed_n = 0
             mdb = _ro_connect(mind / "memory.db")
@@ -444,10 +443,11 @@ class DashboardStateReader:
                     "last_target": last_turn.get("target"),
                     "last_source": last_turn.get("source"),
                     "last_tier": last_turn.get("tier"),
-                    "held_tracks": list(agenda.get("held_tracks") or []),
+                    "held_tracks": [t for t in (agenda.get("held_tracks") or []) if type(t) is str and t in {v for spec in ROLES.values() for v in spec.get('focus_tracks', ())}],
                     "desired_tracks": list((ROLES.get(role) or {}).get("focus_tracks") or ()),
                     "active_step": active_step,
-                    "agenda_epoch": int(agenda.get("epoch") or 0),
+                    "agency": agency,
+                    "agenda_epoch": agency['epoch'],
                     "loadout_want": loadout_want,
                     "loadout_held": loadout_held,
                     "min_tool_condition": min_cond,
@@ -464,7 +464,7 @@ class DashboardStateReader:
                     "rsi_status": rsi_status,
                     "rsi_baseline": rsi_state.get("baseline_fitness"),
                     "rsi_paused": bool(rsi_state.get("paused", False)),
-                    "knobs": knobs,
+                    "knobs": {k: v for k, v in knobs.items() if k in KNOB_SPECS and type(v) in (int, float)},
                 }
             )
 
@@ -502,7 +502,7 @@ class DashboardStateReader:
         }
 
     def agent_detail(self, member: str, *, query: str = "") -> dict[str, Any]:
-        """Deep read-only inspection of one agent's private mind (persona lineage, agenda, memory, RSI)."""
+        """Read-only numeric telemetry. Private intent, memories and relations stay private."""
         if member not in RESIDENT_MEMBERS:
             raise ValueError("unknown member")
         mind = self.root / member / "mind"
@@ -520,54 +520,34 @@ class DashboardStateReader:
                 except ValueError:
                     continue
 
-        facts: list[dict] = []
-        relations: list[dict] = []
+        fact_count = relation_count = 0
         embed_count = 0
         db = _ro_connect(mind / "memory.db")
         if db is not None:
             with contextlib.closing(db):
                 if _table_exists(db, "facts"):
-                    q = " ".join(c if c.isalnum() else " " for c in query).strip()
-                    if q and _table_exists(db, "facts_fts"):
-                        terms = [t for t in q.split() if len(t) > 2][:8]
-                        if terms:
-                            facts = [
-                                dict(r)
-                                for r in db.execute(
-                                    "SELECT f.kind, f.room, f.text, f.source_sequence, f.stale "
-                                    "FROM facts_fts JOIN facts f ON f.id = facts_fts.rowid "
-                                    "WHERE facts_fts MATCH ? ORDER BY rank LIMIT 30",
-                                    (" OR ".join(terms),),
-                                ).fetchall()
-                            ]
-                    else:
-                        facts = [
-                            dict(r)
-                            for r in db.execute(
-                                "SELECT kind, room, text, source_sequence, stale FROM facts "
-                                "WHERE stale=0 ORDER BY coalesce(source_sequence,0) DESC, id DESC LIMIT 30"
-                            ).fetchall()
-                        ]
+                    fact_count = int(db.execute("SELECT count(*) FROM facts WHERE stale=0").fetchone()[0])
                 if _table_exists(db, "relations"):
-                    relations = [
-                        dict(r)
-                        for r in db.execute(
-                            "SELECT player_id, note, sign, sequence FROM relations ORDER BY rowid DESC LIMIT 30"
-                        ).fetchall()
-                    ]
+                    relation_count = int(db.execute("SELECT count(*) FROM relations").fetchone()[0])
                 if _table_exists(db, "fact_embeddings"):
                     embed_count = int(db.execute("SELECT count(*) FROM fact_embeddings").fetchone()[0])
 
+        role = self._roles_map().get(member, 'unknown')
+        agency = agency_summary(mind, role=role)
         return {
+            "agency": agency,
             "member": member,
-            "persona": persona,
+            "persona": {"name": persona.get('name', member), "role": role, "version": persona.get('version', 0)},
             "persona_versions": versions,
-            "knobs": knobs,
-            "agenda": agenda,
-            "rsi_state": rsi_state,
-            "quarantine": quarantine,
-            "facts": facts,
-            "relations": relations,
+            "knobs": {k: v for k, v in knobs.items() if k in KNOB_SPECS and type(v) in (int, float)},
+            "agenda": {"steps": agency['goals']},
+            "rsi_state": {k: v for k, v in rsi_state.items() if k in ('baseline_fitness', 'promotions', 'rollbacks') and type(v) in (int, float)},
+            "quarantine": [],
+            "quarantine_count": len(quarantine),
+            "facts": [],
+            "fact_count": fact_count,
+            "relations": [],
+            "relation_count": relation_count,
             "embedding_count": embed_count,
         }
 

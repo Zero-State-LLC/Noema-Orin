@@ -299,6 +299,9 @@ def main(argv: list[str] | None = None) -> int:
     from .memory import Memory, WorldMap
 
     adapter.memory, adapter.world_map = Memory(mind, embedder=default_embedder()), WorldMap(ns.root)
+    from .outcome_memory import OutcomeJournal
+
+    adapter.outcome_journal = OutcomeJournal(mind)
     from .transitions import TransitionLog
 
     adapter.transition_log = TransitionLog.from_env(mind)  # D-078: None unless NOEMA_TRANSITION_LOG=1
@@ -340,6 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         stats_at_start, memories_at_start = dict(adapter.stats), int(adapter.stats_mem)  # D-110
         if adapter.transition_log is not None:
             adapter.transition_log.new_session()  # never pair turns across a reconnect or session boundary
+        adapter.outcome_journal.begin_session()  # abandoned receipts stay unknown, never replayed
         close_shadow_session(adapter, None)  # turns left by a dropped session: learn budgets from them, score nothing
         paced.begin()
         try:
@@ -373,6 +377,16 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 print(json.dumps({"member": ns.member, "transition_log_error": type(exc).__name__}), flush=True)
         consequence = close_shadow_session(adapter, report)  # C3: score this session, then fold it into the model
+        outcomes = None
+        try:
+            outcomes = adapter.outcome_journal.reconcile(report, adapter.memory, adapter.agenda_manager)
+            for track in outcomes.pop("confirmed_tracks", []):
+                held = [t for t in adapter.held_tracks if t != track]
+                adapter.held_tracks = (held + [track])[-2:]
+                adapter.held_track = adapter.held_tracks[-1]
+        except Exception as exc:
+            # Preserve unknown settlement on local write/read failure. Never infer success.
+            print(json.dumps({"member": ns.member, "outcome_error": type(exc).__name__}), flush=True)
         try:
             compacted = adapter.memory.compact() if adapter.memory is not None else 0
         except Exception:  # compaction must never end a session loop
@@ -471,6 +485,7 @@ def main(argv: list[str] | None = None) -> int:
                           **({"knob_patch": knob_patch} if knob_patch is not None else {}),
                           **({"reflection_fix": reflection_fix} if reflection_fix else {}),
                           **({"reflection_detail": reflection_detail} if reflection_detail and label == "rejected" else {}),
+                          **({"outcomes": outcomes} if outcomes is not None else {}),
                           **({"consequence": consequence} if consequence is not None else {})},
                          default=str), flush=True)
         stop.wait(ns.cooldown)

@@ -1,0 +1,125 @@
+# Reproducible persistent-agency fixture evaluation
+
+Status: measured local acceptance, 2026-11-30. This evaluates actual Controller-local modules with synthetic observations and result envelopes. It does not evaluate a model, connect to NOEMA, run a fleet Controller, activate a charter or establish live effectiveness. Companion contracts: [SPEC.md](SPEC.md), [BASELINE.md](BASELINE.md), [OPERATIONS.md](OPERATIONS.md), [CHARTERS.md](CHARTERS.md).
+
+## Reproduce
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -p test_agency_evaluation.py -q
+python3 scripts/evaluate-agency.py
+python3 scripts/evaluate-agency.py --measure
+```
+
+The default report is deterministic for the same evaluated module bytes. `--measure` adds nondeterministic wall time and peak traced Python allocation. The evaluator accepts no fleet-root, credential, endpoint, model or live-apply argument. Temporary directories are removed after evaluation. No package installation, network request, service action or world mutation is performed. Exit zero means all expected fixture behaviors were observed, not production health. A mismatched expectation produces a failed case and exit one. Unexpected Python faults remain test failures, not silently converted passes.
+
+## Actual module coverage
+
+The evaluator imports and executes `AgendaManager`/`AgendaStep`, `OutcomeJournal`, real SQLite `Memory`, `get_charter`, `evaluate_strategy` and `dashboard.agency.agency_summary` (`scripts/evaluate-agency.py:24-29`). It does not reimplement their completion or result classification rules. `SimpleNamespace` result/proposal envelopes substitute for network/client transport, not for Controller behavior. Each case writes a new temporary mind, saves/reloads the real agenda, reconciles actual journal results into real memory/agenda and reads the actual redacted dashboard projection (`scripts/evaluate-agency.py:77-126`).
+
+Six roles are each evaluated under eight cases, 48 total:
+
+| Role | Synthetic eligible consequence | Positive expectation |
+|---|---|---|
+| founder | New matching posted contract, room, poster and org | Accepted matching action plus observed new contract can complete POST_CONTRACT |
+| quartermaster | New listing at matching stall with fills remaining | Accepted TRADE plus new listing can complete RESTOCK_STALL |
+| custodian | Matching infrastructure condition rises 20 to 60 | Accepted REPAIR plus condition delta can complete REPAIR_INFRA |
+| archivist | Matching scar reconstruction confidence rises .1 to .5 | Accepted RECONSTRUCT plus confidence delta can complete INSPECT_SCAR |
+| speaker | BOARD acceptance with no qualified useful-communication consequence shape | Receipt is accepted, HERALD_DIGEST completion stays NOT_COMPUTABLE |
+| surveyor | INSPECT reveals a new exit at the matching room | Accepted INSPECT plus new exit evidence can complete SURVEY_FRONTIER |
+
+| Scenario | Expected observed behavior |
+|---|---|
+| accepted | One accepted receipt. Five supported role goals complete, speaker remains unknown |
+| refused | One rejected receipt, no completion |
+| masked | Client-style ok envelope with body ok=false is rejected, no completion |
+| missing | Missing report remains one unknown, no acceptance/completion |
+| mismatch | Argument mismatch cannot consume another proposal's receipt, one unknown |
+| duplicate | Repeated cumulative result yields one accepted receipt and one duplicate, no second completion |
+| restart | New journal session retains old unresolved proposal as unknown, does not reattribute late receipt |
+| expiry | Receipt may be accepted while the expired goal is blocked, never completed |
+
+Every case additionally checks stable goal identity across two real save/load boundaries and the public dashboard's private-sentinel exclusion. `useful_outcomes` remains NOT_COMPUTABLE even for accepted receipts. Maintenance is explicitly excluded with unchanged operator policy, not silently counted as a seventh resident. The suite also suppresses the actual `AgendaManager.mark_progress` method to prove a completion regression causes failed evaluation cases, rather than returning hardcoded success.
+
+## Measured local result
+
+At 2026-11-30 12:00:36Z on the operator Mac, `PYTHONPATH=src python3 -m unittest discover -s tests -p test_agency_evaluation.py -q` returned **6 tests OK in 1.594 s**. The immediately following measured evaluator returned **48 cases passed, 0 failed**, elapsed **277.654 ms**, peak traced Python allocation **944,462 bytes**. Evaluated module digest: `e8654de7c10eb341788aa85aa38802e354da35c8e3d3007740aff80fb89741fc`.
+
+A later acceptance checkpoint at 12:02:46Z reran the six tests: **6 OK in 1.650 s**, evaluator **48 passed / 0 failed**, with then-current module digest `c290f88523bab0ca9cd7189a93458a639201eb0f3091189d54db3e10f7cd83f8`. The shared implementation changed between checkpoints, so the differing digest is expected and must not be hidden. Neither checkpoint claims the final integrated revision is installed.
+
+A final integrated source checkpoint at 12:11:06Z used commit `b047d7074426f4fa2452b119c6af4e6b7020efe7`: **48 passed / 0 failed**, module digest `a0242f14581aa68057c2bb866cccd2f89ff00681bcc6332b38cce7a6aeb8c164`, measured **358.620 ms** and **949,986 peak traced Python bytes** on the Mac. The full official-client suite on these source bytes passed **650 tests in 70.226 s, one skip**. The no-client run passed **650 tests in 13.083 s, 139 explicit skips**. This verifies the integrated local candidate, not an installed fleet or a healthy-world experiment.
+
+That digest covers the six evaluated module files, not the installed fleet package, dependencies, this evaluator's own semantics or a world pin. Record the checked git revision and script bytes when archiving a later result. Measurements include fixture directory creation, atomic JSON persistence and SQLite work. They are not inference latency, process RSS, GPU memory, Orin capacity, sustained throughput or a before/after improvement. Tracemalloc omits allocations outside traced Python memory.
+
+Tests were written first. At 11:59:51Z, before the evaluator existed, the six-test run failed with one CLI assertion failure and five missing-file errors. The completed acceptance suite includes real behavior mutation detection, deterministic repetition, missing/restart/mismatch nonacceptance, speaker uncertainty, duplicate idempotence, CLI exit behavior and JSON/sentinel checks. No assertion-red claim is made for the five preimplementation import errors.
+
+## Complementary-role integration
+
+`PYTHONPATH=src:<official-client-0.2.0-source> python3 -m unittest discover -s tests -p test_civic_coordination.py -v` passed five tests at 12:16Z. The no-client profile passed two tests with three explicit SDK skips. These fixtures connect actual WorldMap discovery, independent agenda selection/persistence, final-guard lease contention, exact receipt reconciliation, observed repair delta and grounded communication deduplication. They also verify quiet stewardship does not fabricate a contract. They do not add live-world benefit evidence to the 48-case evaluator.
+
+## Bounded physical resource observation, faulted runtime
+
+One read-only SSH call sampled 2026-11-30 12:00:49Z and 12:00:51Z, separated by two seconds. It did not read env files, prompts, memories, journal payloads or command lines. This is the existing faulted runtime, **not the new agency implementation**. The preexisting handoff records frozen sequence 106984 and engine TOOBIG; this call did not independently query canonical progress or attribute a root cause.
+
+| Aggregate | 12:00:49Z | 12:00:51Z | Permitted inference |
+|---|---:|---:|---|
+| MemTotal, kB | 7,661,320 | 7,661,320 | Physical host memory total in these samples |
+| MemAvailable, kB | 2,269,688 | 2,256,732 | Availability during fault/restarts, not representative healthy workload |
+| SwapTotal / SwapFree, kB | 16,777,212 / 15,898,364 | unchanged | Allocated swap exists, no swap-pressure cause established |
+| pswpin / pswpout | 511,325 / 2,590,192 | unchanged | Zero sampled interval page-counter increase, not zero historical swapping |
+| pgmajfault | 232,307 | unchanged | Zero sampled major-fault increase over two seconds |
+| llama-server MemoryCurrent, bytes | 2,783,326,208 | unchanged | Shared service cgroup accounting, not model-only allocation |
+| embed-server MemoryCurrent, bytes | 56,987,648 | unchanged | Service cgroup accounting |
+| dashboard MemoryCurrent, bytes | 48,762,880 | unchanged | Service cgroup accounting |
+
+Resident restart counters m01-m06 were 159/132/111/97/88/78 in the first sample and 159/132/111/98/88/78 in the second. Maintenance counter was 55 in both. m01/m02/maint were auto-restarting both times, m03 transitioned running to auto-restart, m04 auto-restart to running, m05/m06 remained running. This demonstrates process churn, not successful actions or source deployment. Missing MemoryCurrent for restarting units is unavailable, not zero.
+
+Exact read-only measurement command:
+
+```bash
+ssh -o BatchMode=yes -o ConnectTimeout=8 orin \
+ 'for sample in 1 2; do date -u +%FT%TZ; grep -E "MemTotal:|MemAvailable:|SwapTotal:|SwapFree:" /proc/meminfo; grep -E "^(pswpin|pswpout|pgmajfault) " /proc/vmstat; systemctl --user show noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06 noema-maint-patrol noema-llama-server noema-embed-server noema-dashboard -p Id -p ActiveState -p SubState -p MemoryCurrent -p NRestarts; if [ "$sample" = 1 ]; then sleep 2; fi; done' < /dev/null
+```
+
+## What remains unqualified
+
+- Full live effectiveness and current accepted goal-completion rates: **NOT_COMPUTABLE**, no deployment authorized and world recovery separately gated.
+- Charter runtime activation: **BLOCKED by missing genesis evidence** in pinned hosted canonical observations. Local binding files and fixture genesis values do not repair this. See OPERATIONS.
+- Strategy quality: all six real strategy functions are invoked, but deterministic need categories do not prove intelligent choices or institutional benefit.
+- SUPPLY_PEER/HERALD_DIGEST useful outcomes, independent observation-to-benefit attribution, long-run welfare and causal before/after effects: **NOT_COMPUTABLE** with these fixtures.
+- Optional real-client transport, model selection, private-memory recall quality, policy admission, long-running queueing, crash-at-every-write behavior and whole-fleet deployment acceptance remain separate suite/runbook responsibilities. This 48-case evaluator does not replace them.
+
+## Hardened source checkpoint, November 30 at 12:25Z
+
+OBSERVED source `480680b138ea28d03dcbd4aec07b6829c2fbdb25`, published in Orin#297:
+
+- Physical Orin isolated-source suite: 658 tests in 96.701 s, OK, no skips. No package installation, migration or service changes.
+- Mac official-client profile: 658 tests in 68.731 s, OK, one explicit skip. Repository REVIEW acceptance separately passed both profiles: 658 tests with one and 142 explicit skips.
+- Six-role actual-module evaluation: 48 passed, zero failed. Module digest `1465d26f5ef09924389a5b4a440524d5804fb1a472f85c74717d486df92036c5`.
+- Measured Mac evaluator run: 303.603 ms, 950,432 peak traced Python bytes. This is neither model throughput nor fleet RSS.
+- The suite includes five complementary-role integration cases and three identity-consistency regressions. Known contradictory Player/world/genesis attribution stays unknown rather than creating local completion facts.
+
+Historical 650/655-test checkpoints above remain intact. No live effectiveness comparison, activation qualification or independent adversarial approval is inferred from this receipt. Normal source review and separately authorized deployment remain gates.
+
+## Pending-one-shot review repair, November 30 at 12:37Z
+
+OBSERVED source `5909b196e53ea2c6fbb269322212035cbdef9ffb` addresses automated finding 4739168720 without restoring speculative facts. Eleven regression tests cover semantic pending suppression and progression, rejection release, retained unknown restart, scope contradictions, capacity and non-wandering WAIT. Physical isolated Orin: 669 tests OK, no skips, 97.504 s. Repository REVIEW acceptance: 669 official-client tests OK, one skip, 71.303 s; 669 no-client tests OK, 153 skips, 12.968 s. Actual-module evaluator remains 48 passed, zero failed, with new module digest `a9a051a784af2fd1037d6bfa59478046db5770f1ebbbe45ef547fa7debb068cf`. The earlier digest and timing above describe the earlier bytes, not this repair. No new live performance or usefulness claim is made.
+
+## Unknown-transport review repair, November 30 at 12:50Z
+
+OBSERVED source `3d8860f7a8b4a7026b4cacd2b0de185a6e2bd767` addresses automated finding 4739304232. An actual SDK-shaped unanswered RETRYABLE_TRANSPORT result reproduced the incorrect rejection by assertion RED at 12:43:23Z. Ten new regressions verify unknown/no-proof results, command-only classification, masked store/HTTP ambiguity, retained one-shot suppression after restart, delayed terminal acceptance and definitive rejection release. Unknown results cannot create facts/progress or consume processed receipt IDs.
+
+- Physical Orin isolated-source suite: **679 tests in 97.207 s, OK, no skips**.
+- Repository REVIEW: **679 official-client tests in 71.735 s, OK, one skip**, then **679 no-client tests in 15.776 s, OK, 154 explicit skips**.
+- Evaluator: **48 passed, zero failed**, module digest `200a5871fd720eee22b3b2665913ebd96aa12dc145a44361116f3f530148c3c4`.
+
+The evaluator's eight scenarios and 48 cases are unchanged. The ten ambiguity regressions belong to the full suite, not ten additional evaluator cases. No new inference/resource benchmark, live installation or healthy-world effectiveness claim is made. Earlier measured timings and digests remain historical.
+
+## Receipt-bound goal review repair, November 30 at 13:05Z
+
+OBSERVED source `b69f24f4eaa04e62d1eb3f089a5c7eac2b84fd3c` addresses finding 4739459150 after assertion RED against `bf3c403`. Six new regressions cover original-goal retention beyond runnable history, save/reload coalescing, delayed exact-once completion, ordinary terminal recency, unknown/refused/unsettled/restart/scope controls, real adapter persistence and full-session overflow without eviction of current receipt references.
+
+- Physical isolated Orin: **685 tests in 98.450 s, OK, no skips**.
+- Repository REVIEW: **685 official-client tests in 71.630 s, OK, one skip**, then **685 no-client tests in 15.784 s, OK, 156 explicit skips**.
+- Actual-module evaluator: **48 passed, zero failed**, module digest `004902c3d22f5403467df32da3aa078bdb5583174eac16a5c1c47eab697733c3`.
+
+The six retention tests are full-suite regressions, not new evaluator scenarios. No live package install, state migration, service restart, mutating world action or new inference/resource benchmark was performed. All earlier receipts remain historical.

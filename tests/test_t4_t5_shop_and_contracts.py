@@ -207,13 +207,21 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
                 self.assertEqual(act1, "ORG_GOVERNANCE_RULE")
                 self.assertEqual(args1["rule"]["admission_mode"], "OPEN_CHARTER")
 
-                # Second call skips already-published rule and commemorates crystallized lore
+                # This is only another proposal, not an observed publication.
                 p2 = plan_founder_governance_and_commemorate(
                     canon_gov, "org.compact.1", mem, [{"action": "COMMEMORATE", "target_id": "lore.9"}]
                 )
                 act2 = p2.action if hasattr(p2, "action") else p2["action"]
                 self.assertEqual(act2, "COMMEMORATE")
-                # Third call is idempotent (already commemorated)
+                # An unsent proposal remains eligible and creates no completion fact.
+                self.assertIsNone(mem.db.execute("SELECT 1 FROM facts WHERE kind='commemorated'").fetchone())
+                self.assertEqual(
+                    plan_founder_governance_and_commemorate(
+                        canon_gov, "org.compact.1", mem, [{"action": "COMMEMORATE", "target_id": "lore.9"}]
+                    ), p2
+                )
+                # The outcome layer may record the marker only after success.
+                mem.remember("lore.9", kind="commemorated", room="room.civic-exchange", sequence=41)
                 self.assertIsNone(
                     plan_founder_governance_and_commemorate(
                         canon_gov, "org.compact.1", mem, [{"action": "COMMEMORATE", "target_id": "lore.9"}]

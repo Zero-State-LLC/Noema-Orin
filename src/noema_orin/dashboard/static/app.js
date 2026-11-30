@@ -269,6 +269,7 @@ function buildCard(a) {
   room.append(roomName, rates);
   const actLine = el("div", { class: "card-action" });
   // C4 (#199): shadow-mode accuracy of the consequence model. Read-only, hidden when the member has none.
+  const agency = el("div", { class: "card-action card-agency", title: "Controller-local telemetry, not canonical world evidence. Accepted receipts do not measure useful outcomes." });
   const shadow = el("div", { class: "card-action card-shadow", title: "Consequence model, shadow mode, last 24h. INFERRED estimates; they do not change what the agent does." });
   shadow.hidden = true;
 
@@ -284,8 +285,8 @@ function buildCard(a) {
     controlUnit(a.unit, "restart");
   };
   foot.append(tracks, rstBtn);
-  card.append(top, health, room, actLine, shadow, budgets, foot);
-  return { card, handle, roleLine, badges, pct, sparkLine, since, roomName, rates, actLine, shadow, meters, tracks, badgeKey: "", trackKey: "" };
+  card.append(top, health, room, actLine, agency, shadow, budgets, foot);
+  return { card, handle, roleLine, badges, pct, sparkLine, since, roomName, rates, actLine, agency, shadow, meters, tracks, badgeKey: "", trackKey: "" };
 }
 
 function updateCard(c, a, pulsed) {
@@ -323,6 +324,9 @@ function updateCard(c, a, pulsed) {
   setText(c.rates, `24h ROLE ${Math.round((a.role_action_rate || 0) * 100)}% · STALE ${Math.round((a.stale_head_rate || 0) * 100)}%`);
   const stepTxt = a.active_step ? ` · goal:${a.active_step.goal_kind}` : "";
   setText(c.actLine, `${a.last_action || "—"} ${a.last_target || ""} [${a.last_source || "—"}]${stepTxt}`);
+  const ag = a.agency || {};
+  const goals = (ag.goals || []).map((g) => `${g.goal_kind}:${g.status} evidence ${g.evidence_count || 0}`).join(", ");
+  setText(c.agency, `AGENCY TELEMETRY · ${ag.agenda_state || "unknown"} · pending ${ag.pending_count || 0} blocked ${ag.blocked_count || 0}\n${goals || "no observed goals"}\nsettlement ${ag.settlement || "unknown"} · unresolved ${ag.pending_unknown_count || 0} · verified seq ${ag.last_verified_sequence ?? "N/C"}\ncharter ${(ag.charter || {}).status || "not_configured"} · useful outcomes NOT_COMPUTABLE`);
   const cq = a.consequence;
   const hasShadow = !!cq && typeof cq === "object";
   if (c.shadow.hidden === hasShadow) c.shadow.hidden = !hasShadow;
@@ -586,9 +590,7 @@ async function openDrawer(member, query = "") {
     const pBox = document.getElementById("drawer-persona");
     clear(pBox);
     pBox.append(
-      el("div", {}, `Voice: ${p.voice || "—"}`),
-      el("div", {}, `Quirk: ${p.quirk || "—"}`),
-      el("div", { style: "margin-bottom:6px;color:var(--ink-2)" }, `Value: ${p.value || "—"}`),
+      el("div", {}, "Private persona intent is not exposed by controller telemetry."),
     );
     for (const [k, v] of Object.entries(p.traits || {})) {
       const r = el("div", { class: "trait-row" });
@@ -602,9 +604,9 @@ async function openDrawer(member, query = "") {
     const aBox = document.getElementById("drawer-agenda");
     clear(aBox);
     const rs = d.rsi_state || {};
-    aBox.append(el("div", { style: "margin-bottom:4px" }, `Baseline fitness: ${rs.baseline_fitness ?? "—"} · Promotions: ${rs.promotions || 0} · Rollbacks: ${rs.rollbacks || 0} · Quarantine: ${(d.quarantine || []).length}`));
+    aBox.append(el("div", { style: "margin-bottom:4px" }, `Baseline fitness: ${rs.baseline_fitness ?? "—"} · Promotions: ${rs.promotions || 0} · Rollbacks: ${rs.rollbacks || 0} · Quarantine: ${d.quarantine_count || 0}`));
     for (const s of ((d.agenda || {}).steps || [])) {
-      aBox.append(el("div", { style: "color:var(--machine)" }, `[${s.status}] ${s.goal_kind} -> ${s.target_room || "any"} ${s.target_id || ""}`));
+      aBox.append(el("div", { style: "color:var(--machine)" }, `[${s.status}] ${s.goal_kind} · evidence ${s.evidence_count || 0}`));
     }
 
     const kBox = document.getElementById("drawer-knobs");
@@ -630,9 +632,7 @@ async function openDrawer(member, query = "") {
 
     const mBox = document.getElementById("drawer-memory");
     clear(mBox);
-    for (const f of (d.facts || []).slice(0, 15)) {
-      mBox.append(el("div", { class: "list-item" }, `[${f.kind} seq:${f.source_sequence || 0}] ${f.text}`));
-    }
+    mBox.append(el("div", { class: "list-item" }, "Private memories and relations are not exposed. Controller telemetry only."));
   } catch (err) {
     toast(err.message);
   }

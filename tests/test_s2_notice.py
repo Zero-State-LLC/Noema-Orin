@@ -26,7 +26,11 @@ class NoticeTests(unittest.TestCase):
             m.remember("Relay Quarter relay is failing.", kind="consequence", room="room.r", sequence=10)
             m.remember("Notice posted for Reach Compact.", kind="consequence", room="room.c", sequence=11)
             m.remember("You wait.", kind="consequence", room="room.c", sequence=12)
-            self.assertIn("relay is failing", grounded_notice(m))
+            text = grounded_notice(m)
+            self.assertIn("relay is failing", text)
+            self.assertEqual(grounded_notice(m), text, "an unsent notice is not a completed publication")
+            from noema_orin.outcome_memory import communication_key
+            m.remember(communication_key(text), kind="noticed", room=None, sequence=13)
             self.assertIsNone(grounded_notice(m))
             m.close()
 

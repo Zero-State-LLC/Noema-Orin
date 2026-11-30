@@ -36,13 +36,13 @@ def run_archivist_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
                 continue
             sid = str(scar["scar_id"])
             if (scar.get("fossilized") or float(scar.get("strength") or 0.0) >= 0.85) and sid not in commemorated:
-                if ad.memory is not None:
-                    ad.memory.remember(sid, kind="commemorated", room=ctx.room_id, sequence=ctx.seq)
+                # A fossil is observed, but commemorating it is still only proposed.
+                proposal = ActionProposal(action="COMMEMORATE", target_id=sid, arguments={"scar_id": sid, "target_id": sid})
+                pending = getattr(ad, "_pending", None)
+                if callable(pending) and pending(canonical, proposal):
+                    continue
                 ad.dwell = 0
-                return PlaybookResult(
-                    "COMMEMORATE_FOSSIL",
-                    ActionProposal(action="COMMEMORATE", target_id=sid, arguments={"scar_id": sid, "target_id": sid}),
-                )
+                return PlaybookResult("COMMEMORATE_FOSSIL", proposal)
 
     att = (canonical.get("resources") or {}).get("attention")
     if isinstance(att, (int, float)) and att < 2:

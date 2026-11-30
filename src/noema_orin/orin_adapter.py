@@ -60,6 +60,8 @@ class OrinAdapter:
         self.transition_log = None
         self.consequence_model = None
         self.consequence_scorer = None
+        self.outcome_journal = None
+        self._welcome_proposal = None
 
     def _shadow_consequence(self, canonical: dict, proposal):
         """C3 (#198): shadow-mode estimate for the chosen action. Read-only: it never alters the proposal,
@@ -220,6 +222,9 @@ class OrinAdapter:
         if any(o["action"] in self.verbs and o["action"] not in ("CONSTRUCT", "BUILD") for o in menu):
             # S4: role work is affordable here; the model still walked off (m04 MOVE 27/60 beside PUBLISH).
             menu = [{**o, "i": i} for i, o in enumerate(o for o in menu if o["action"] != "MOVE")]
+        menu = [{**o, "i": i} for i, o in enumerate(
+            o for o in menu if o["action"] not in ("FOCUS", "COMMIT.FOCUS")
+            or not self._pending(canonical, _proposal(o, self.default_args, self.memory)))]
         held_tracks = getattr(self, "held_tracks", None)
         desired_tracks = getattr(self, "focus_tracks", None) or None
         return focus(
@@ -229,6 +234,11 @@ class OrinAdapter:
             held_tracks=held_tracks,
             desired_tracks=desired_tracks,
         )
+
+    def _pending(self, canonical: dict, proposal, metadata: dict | None = None) -> bool:
+        journal = getattr(self, "outcome_journal", None)
+        check = getattr(journal, "is_pending", None)
+        return bool(check(canonical, proposal, metadata)) if callable(check) else False
 
     def _welcome(self, canonical: dict, options: list[dict]):
         """S11: the founder greets each non-cohort Player it meets, once, naming the Compact. Planner-only."""
@@ -248,11 +258,14 @@ class OrinAdapter:
                 continue  # operator tier, not a recruit
             name = next((x.get("name") for x in canonical.get("organizations") or []
                          if isinstance(x, dict) and x.get("org_id") == org), None) or "the Reach Compact"
-            self.memory.remember(pid, kind="welcomed", room=None, sequence=None)
-            return ActionProposal(action="MESSAGE", target_id=pid, arguments={
+            proposal = ActionProposal(action="MESSAGE", target_id=pid, arguments={
                 "recipient_id": pid,
                 "text": f"Welcome to Perihelion Reach. {name} keeps the Reach standing, supplied and remembered; "
                         "ask any of us for a hand."})
+            if self._pending(canonical, proposal, {"welcome": True}):
+                continue
+            self._welcome_proposal = proposal  # private provenance, not a completed greeting
+            return proposal
         return None
 
     def _fuel_for_build(self, canonical: dict, options: list[dict]):
@@ -460,11 +473,34 @@ class OrinAdapter:
             return ActionProposal(action="WAIT")
         return last
 
+    def _update_charter(self, canonical: dict, role: str) -> None:
+        """Only current canonical identity can enable a local behavioral charter.
+
+        The pinned hosted client currently omits genesis evidence. Configuration
+        alone must not fill that gap or silently authorize a different identity.
+        """
+        from .charters import load_active_charter
+
+        self.active_charter = None
+        self.charter_state = "inactive"
+        mind = getattr(self, "mind_dir", None)
+        if mind is None:
+            return
+        world = canonical.get("world_id") or canonical.get("world")
+        genesis = canonical.get("genesis_id")
+        player = canonical.get("self")
+        if not isinstance(genesis, str) or not genesis:
+            self.charter_state = "missing_genesis_evidence"
+            return
+        if not all(isinstance(value, str) and value for value in (player, world)):
+            return
+        self.active_charter = load_active_charter(mind, role, player, world, genesis)
+        if self.active_charter is not None:
+            self.charter_state = "active"
+
     def _plan(self, context, options):
         """Remember what is observed, then route if this room offers none of the role's verbs."""
-        from noema_client.types import ActionProposal
-
-        from .planner import facts_from, has_role_verb, route
+        from .planner import facts_from
 
         canonical = context.get("canonical") or {}
         loc = canonical.get("location") or {}
@@ -524,7 +560,13 @@ class OrinAdapter:
         knobs_now = getattr(self, "policy_knobs", None) or {}
         traits_now = getattr(self, "persona_traits", None) or {}
         mgr = getattr(self, "agenda_manager", None)
-        if mgr is not None and seq is not None and mgr.needs_refresh(sum(self.stats.values()), int(seq)):
+        charter = getattr(self, "active_charter", None)
+        if mgr is not None and hasattr(mgr, "bind") and (charter is not None or getattr(mgr, "binding", None)):
+            # Legacy agendas remain usable with the current SDK, which has no genesis.
+            # Explicitly activated or previously bound goals require fresh identity.
+            mgr.bind(canonical)
+        refreshed = mgr is not None and seq is not None and mgr.needs_refresh(sum(self.stats.values()), int(seq))
+        if refreshed:
             mgr.refresh(
                 role=role_name,
                 canonical=canonical,
@@ -534,6 +576,17 @@ class OrinAdapter:
                 turn_count=sum(self.stats.values()),
                 me=getattr(self, "self_id", None),
             )
+        if charter is not None and mgr is not None:
+            from .strategy import apply_strategy, evaluate_strategy
+
+            summary = evaluate_strategy(canonical, charter, traits_now)
+            previous = getattr(mgr, "strategy", None) or {}
+            if refreshed or summary["event_fingerprint"] != previous.get("event_fingerprint"):
+                apply_strategy(mgr, summary, canonical)
+                mgr.set_strategy(summary)
+                if getattr(self, "mind_dir", None) is not None:
+                    mgr.save(self.mind_dir, held_tracks=getattr(self, "held_tracks", []),
+                             build_room=getattr(self, "build_room", None), updated_seq=int(seq or 0))
         ctx = PlaybookContext(
             adapter=self,
             canonical=canonical,
@@ -570,7 +623,8 @@ class OrinAdapter:
             if txt.startswith("You heard a report from "):
                 who = txt.removeprefix("You heard a report from ").rstrip(".")
                 if who and who != "an unknown source":
-                    self.memory.note_player(who, txt[:180], sign=1, sequence=seq)
+                    # Hearing from a source establishes contact, not its reliability.
+                    self.memory.note_player(who, txt[:180], sign=0, sequence=seq)
 
     def decide(self, context):
         from .nvtx_trace import nvtx_range
@@ -578,6 +632,8 @@ class OrinAdapter:
 
         raw_canonical = context.get("canonical") or {}
         self.self_id = raw_canonical.get("self") or getattr(self, "self_id", None)
+        role_name = str(getattr(getattr(self, "health", None), "role", "") or "").rsplit("-", 1)[-1]
+        self._update_charter(raw_canonical, role_name)
         if self.on_turn is not None:
             self.cohort_ids = self.on_turn(self.self_id)
         avoided = self._restricted_exits(raw_canonical)
@@ -596,6 +652,13 @@ class OrinAdapter:
             except Exception as exc:  # memory must never stall a turn
                 print(json.dumps({"memory_error": type(exc).__name__}), flush=True)
                 proposal = None
+                if getattr(self, "active_charter", None) is not None:
+                    from noema_client.types import ActionProposal
+
+                    # An opted-in strategic controller must not replace a failed
+                    # grounded plan with unconstrained activity or a wandering loop.
+                    self.last_playbook_state = "STEWARD_BLOCKED"
+                    proposal = ActionProposal(action="WAIT")
         if reenter:
             # D-098: the engine deleted this Player mid-session (a TOOBIG save drops admin-minted agents, Noema#986)
             # and refuses every verb with "Enter the world first." until it re-enters; the client never does.
@@ -652,6 +715,11 @@ class OrinAdapter:
             source = "fallback"
             self.stats["fallback"] += 1
             proposal = self._role_fallback(context, options)
+        if self._pending(raw_canonical, proposal, {"welcome": proposal is getattr(self, "_welcome_proposal", None)}):
+            from noema_client.types import ActionProposal
+
+            source, proposal = "pending_wait", ActionProposal(action="WAIT")
+            self.stats["pending_wait"] = self.stats.get("pending_wait", 0) + 1
         key = (getattr(proposal, "action", None), getattr(proposal, "target_id", None))
         if key[0] == "ORG_OFFICE_CREATE" and not _create_allowed(context.get("canonical") or {}, proposal):
             # D-066: hard gate. m01 created 30 Notice offices: each create named an office that already existed.
@@ -661,7 +729,10 @@ class OrinAdapter:
             key = ("WAIT", None)
         refuel_wait = (source == "planner" and key[0] == "WAIT"
                        and _wait_refuels((context.get("canonical") or {}).get("resources") or {}))
-        if (len(self.recent) >= 2 and not refuel_wait and source != "reenter"
+        quiet_monitor = (source == "planner" and key[0] == "WAIT"
+                         and getattr(self, "active_charter", None) is not None
+                         and getattr(self, "last_playbook_state", None) in ("STEWARD_OBSERVE", "STEWARD_BLOCKED"))
+        if (len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and source not in ("reenter", "pending_wait")
                 and all((r["action"], r.get("target")) == key for r in self.recent[-2:])):
             from noema_client.types import ActionProposal
 
@@ -672,6 +743,23 @@ class OrinAdapter:
             else:
                 proposal = self._loop_break_move(context) if key[0] != "MOVE" else ActionProposal(
                     action="LOOK" if _can_afford_look(context.get("canonical") or {}) else "WAIT")
+        canonical = context.get("canonical") or {}
+        action = str(getattr(proposal, "action", "") or "").upper()
+        target = getattr(proposal, "target_id", None)
+        if (self.world_map is not None and hasattr(self.world_map, "claim_target")
+                and action in ("REPAIR", "RESTORE", "REMEDIATE", "CONTRACT_FULFILL", "INVESTIGATE")
+                and target and self.self_id):
+            # Advisory claims coordinate Controllers only. A lost claim is not permission
+            # to duplicate work. Resolve before recent/telemetry/journal capture the proposal.
+            from .memory import claim_scope
+
+            scope = claim_scope(canonical)
+            claimed = self.world_map.claim_target(str(target), str(self.self_id), action,
+                                                  int(canonical.get("sequence") or 0),
+                                                  **({"scope": scope} if scope else {}))
+            if not claimed:
+                from noema_client.types import ActionProposal
+                source, proposal = "claim_wait", ActionProposal(action="WAIT")
         prop_args = getattr(proposal, "arguments", None) or {}
         rec_entry = {
             "action": getattr(proposal, "action", None),
@@ -681,54 +769,11 @@ class OrinAdapter:
             rec_entry["phase"] = str(prop_args["phase"])
         self.recent = (self.recent + [rec_entry])[-40:]
         self._last_move = _move_origin(raw_canonical, proposal)
-        track = (getattr(proposal, "arguments", None) or {}).get("track")
-        subject = (getattr(proposal, "arguments", None) or {}).get("subject_ref")
-        if (str(getattr(proposal, "action", "") or "").upper() == "RECONSTRUCT_PUBLISH" and subject
-                and self.memory is not None):
-            # S12: one public record per subject; also snapshot its observed state fingerprint (T6/#160).
-            self.memory.remember(str(subject), kind="published", room=None, sequence=None)
-            fp = _subject_state_fingerprint(context.get("canonical") or {}, str(subject))
-            if fp:
-                self.memory.remember(fp, kind="subject_state", room=None, sequence=(context.get("canonical") or {}).get("sequence"))
-        if (str(getattr(proposal, "action", "") or "").upper() == "RECONSTRUCT_SUPERSEDE" and subject
-                and self.memory is not None):
-            self.memory.remember("revised:" + str(subject), kind="published", room=None, sequence=None)
-            fp = _subject_state_fingerprint(context.get("canonical") or {}, str(subject))
-            if fp:
-                self.memory.remember(fp, kind="subject_state", room=None, sequence=(context.get("canonical") or {}).get("sequence"))
-        if str(getattr(proposal, "action", "") or "").upper() == "AGREEMENT_FORM" and self.memory is not None:
-            args = getattr(proposal, "arguments", None) or {}
-            party = args.get("player_id") or getattr(proposal, "target_id", None)
-            if party:
-                self.memory.remember(f"agreement:{party}", kind="published", room=None, sequence=None)
-        if str(getattr(proposal, "action", "") or "").upper() in ("FOCUS", "COMMIT.FOCUS") and track:
-            t_norm = str(track).strip().lower()
-            held = list(getattr(self, "held_tracks", None) or [])
-            if t_norm in held:
-                held.remove(t_norm)
-            held.append(t_norm)
-            self.held_tracks = held[-2:]
-            self.held_track = self.held_tracks[-1]  # D-049 + RFC-0144 §1 dual-track cap
+        # D-117: selection records no publication, agreement, greeting or focus success.
+        # The final proposal is journalled below and reconciled with actual client results.
         if str(getattr(proposal, "action", "") or "").upper() in ("MESSAGE", "SHOUT", "BOARD"):
             self._last_social_turn = sum(self.stats.values())
         canonical = (context.get("canonical") or {})
-        act_upper = str(getattr(proposal, "action", "") or "").upper()
-        tgt_id = getattr(proposal, "target_id", None)
-        if (
-            self.world_map is not None
-            and hasattr(self.world_map, "claim_target")
-            and act_upper in ("REPAIR", "RESTORE", "REMEDIATE", "CONTRACT_FULFILL", "INVESTIGATE")
-            and tgt_id
-            and self.self_id
-        ):
-            self.world_map.claim_target(str(tgt_id), str(self.self_id), act_upper, int(canonical.get("sequence") or 0))
-        if getattr(self, "agenda_manager", None) is not None:
-            self.agenda_manager.mark_progress(
-                canonical=canonical,
-                action=act_upper,
-                target_id=str(tgt_id) if tgt_id else None,
-                current_seq=int(canonical.get("sequence") or 0),
-            )
         cyc = canonical.get("cycle")
         if isinstance(cyc, int) and cyc > 0:
             self.last_cycle = cyc
@@ -793,6 +838,24 @@ class OrinAdapter:
                 transition_log.append(canonical=raw_canonical, proposal=proposal, source=source)  # as observed (D-104)
             except Exception as exc:
                 print(json.dumps({"transition_log_error": type(exc).__name__}), flush=True)
+        journal = getattr(self, "outcome_journal", None)
+        if journal is not None:
+            manager = getattr(self, "agenda_manager", None)
+            step = manager.active_step(int(raw_canonical.get("sequence") or 0)) if manager is not None and hasattr(manager, "active_step") else None
+            receipt_id = journal.note(raw_canonical, proposal, metadata={
+                "welcome": proposal is getattr(self, "_welcome_proposal", None),
+                "goal_id": getattr(step, "step_id", None),
+            })
+            if (receipt_id is not None and step is not None
+                    and hasattr(manager, "retain_for_receipt")
+                    and manager.retain_for_receipt(step.step_id)
+                    and getattr(self, "mind_dir", None) is not None):
+                # The client returns receipts only at the session boundary. Goal
+                # refresh/expiry must not discard their original reconciliation key.
+                manager.save(self.mind_dir, held_tracks=getattr(self, "held_tracks", []),
+                             build_room=getattr(self, "build_room", None),
+                             updated_seq=int(raw_canonical.get("sequence") or 0))
+        self._welcome_proposal = None
         return proposal
 
 
@@ -1502,11 +1565,13 @@ def grounded_market_and_contract_digest(
         parts.append("Open contracts: " + ", ".join(c_summaries))
     core = "; ".join(parts)
     dedup_key = f"trade_digest:{core}|seq={obs_seq}"
+    text = f"{org_name} TRADE_NOTICE: {core} (observed at seq {obs_seq})"[:280]
+    from .outcome_memory import communication_key
+
     posted = {t for (t,) in memory.db.execute("SELECT text FROM facts WHERE kind='noticed'").fetchall()}
-    if dedup_key in posted:
+    if dedup_key in posted or communication_key(text) in posted:
         return None
-    memory.remember(dedup_key, kind="noticed", room=None, sequence=obs_seq)
-    return f"{org_name} TRADE_NOTICE: {core} (observed at seq {obs_seq})"[:280]
+    return text
 
 
 def grounded_notice(
@@ -1533,11 +1598,13 @@ def grounded_notice(
         "AND text NOT LIKE 'Reconstruction published%' AND text NOT LIKE 'Welcome to%' "
         "AND text NOT LIKE '%Open ground%' "
         "ORDER BY sequence DESC LIMIT 12").fetchall()
-    row = next((r for r in rows if r[0] not in posted), None)
+    from .outcome_memory import communication_key
+
+    row = next((r for r in rows if r[0] not in posted and communication_key(
+        f"{org_name} notice: {r[0]} (observed at seq {r[1]})"[:280]) not in posted), None)
     if not row:
         return None
     text, seq = row
-    memory.remember(text, kind="noticed", room=None, sequence=seq)
     return f"{org_name} notice: {text} (observed at seq {seq})"[:280]
 
 

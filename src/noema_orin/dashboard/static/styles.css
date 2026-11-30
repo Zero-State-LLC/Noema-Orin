@@ -471,3 +471,6 @@ html.kiosk .metric-chip .v { font-size: 16px; }
 html.kiosk .feed-row { font-size: 13px; }
 html.kiosk .kicker { font-size: 12px; }
 html.kiosk .alert-banner { font-size: 14px; }
+
+/* Agency is read-only controller telemetry, kept within the native ledger card. */
+.card-agency { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; color: var(--ink-2); }

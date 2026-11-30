@@ -120,21 +120,29 @@ class MediumLoopAgendaTests(unittest.TestCase):
                 self.assertEqual(reloaded.epoch, 1)
                 self.assertEqual(reloaded.active_step(current_seq=25).target_id, "entity.relay-9")
 
-                # Completing repair in target_room marks step 0 done and promotes step 1 (CRAFT_FOR_FLEET)
+                # Proposal-time success was obsolete: completion now needs settled success
+                # plus the canonical target condition increase, not just a REPAIR verb.
                 reloaded.mark_progress(
-                    canonical={"location": {"room_id": "room.east"}},
+                    canonical={"sequence": 26, "location": {"room_id": "room.east", "entities": [
+                        {"entity_id": "entity.relay-9", "condition": 80}]}},
                     action="REPAIR",
                     target_id="entity.relay-9",
                     current_seq=26,
+                    outcome={"ok": True},
+                    before={"sequence": 25, "location": {"room_id": "room.east", "entities": [
+                        {"entity_id": "entity.relay-9", "condition": 40}]}},
                 )
                 self.assertEqual(reloaded.steps[0].status, "done")
                 self.assertEqual(reloaded.active_step(current_seq=26).goal_kind, "CRAFT_FOR_FLEET")
-                # Completing step 1 exhausts agenda and triggers refresh
+                # A settled CRAFT with a new canonical item exhausts the agenda.
                 reloaded.mark_progress(
-                    canonical={"location": {"room_id": "room.civic-exchange"}},
+                    canonical={"sequence": 27, "location": {"room_id": "room.civic-exchange"},
+                               "inventory": [{"item_id": "item.welder-1", "archetype": "arc_welder"}]},
                     action="CRAFT",
                     target_id=None,
                     current_seq=27,
+                    outcome={"ok": True},
+                    before={"sequence": 26, "location": {"room_id": "room.civic-exchange"}, "inventory": []},
                 )
                 self.assertIsNone(reloaded.active_step(current_seq=27))
                 self.assertTrue(reloaded.needs_refresh(turn_count=3, current_seq=27))

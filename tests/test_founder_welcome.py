@@ -29,6 +29,8 @@ class FounderWelcomeTests(unittest.TestCase):
         p = a._welcome(c, opts)
         self.assertEqual((p.action, p.target_id), ("MESSAGE", "player.visitor"))
         self.assertIn("Reach Compact", p.arguments["text"])
+        self.assertIsNotNone(a._welcome(c, opts), "unsubmitted greeting is not completed")
+        a.memory.remember("player.visitor", kind="welcomed", room=None, sequence=11)
         self.assertIsNone(a._welcome(c, opts))
 
 

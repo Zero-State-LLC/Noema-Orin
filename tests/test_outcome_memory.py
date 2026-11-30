@@ -1,0 +1,370 @@
+"""Outcome reconciliation is settlement-specific, private and replay safe."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+
+try:
+    from noema_client.types import ActionProposal as SDKProposal, CommandResult, TurnResult
+except ImportError:
+    SDKProposal = None
+
+
+def proposal(action="COMMEMORATE", target="lore.a", **arguments):
+    return NS(action=action, target_id=target, arguments=arguments)
+
+
+def turn(p, ok=True, after=None, masked=False):
+    return NS(proposal=p, ok=ok, failure=None, reason=None,
+              result=NS(observation=after, settled=True, raw={"body": {"ok": False}} if masked else {},
+                        error={"code": "DENIED"} if masked else None))
+
+
+class Memory:
+    def __init__(self):
+        self.rows = set()
+
+    def remember(self, text, **kw):
+        self.rows.add((text, kw["kind"], kw["room"]))
+
+
+class OutcomeTests(unittest.TestCase):
+    def journal(self, mind=None):
+        from noema_orin.outcome_memory import OutcomeJournal
+        self.assertTrue(callable(OutcomeJournal))
+        j = OutcomeJournal(mind)
+        j.begin_session()
+        return j
+
+    def test_contradictory_observed_identity_never_writes_completion_facts(self):
+        for key in ("self", "world", "world_id", "genesis_id", "genesis_hash"):
+            with self.subTest(key=key):
+                journal, memory, pending = self.journal(), Memory(), proposal()
+                journal.note({"sequence": 1, key: "identity.old"}, pending)
+                counts = journal.reconcile([turn(pending, after={"sequence": 2, key: "identity.new"})], memory)
+                self.assertFalse(memory.rows, "a contradictory canonical identity cannot authorize a fact")
+                self.assertEqual(counts["accepted"], 0)
+                self.assertEqual(counts["unknown"], 1)
+                self.assertEqual(journal.rows[0]["status"], "unknown")
+
+    def test_snapshot_budget_retains_observed_identity_conflict_guard(self):
+        journal, memory, pending = self.journal(), Memory(), proposal()
+        before = {"sequence": 1, "self": "player.original", "world": "Original Reach",
+                  "world_id": "world.original", "genesis_id": "genesis.original",
+                  "entities": [{"entity_id": "entity." + str(n),
+                                "inventory": [{"item_id": "item." + "x" * 100 + str(k)} for k in range(24)]}
+                               for n in range(24)]}
+        journal.note(before, pending)
+        self.assertTrue(journal.rows[0]["before"]["snapshot_truncated"])
+        self.assertEqual(journal.rows[0]["before"].get("self"), "player.original")
+        counts = journal.reconcile([turn(pending, after={"sequence": 2, "self": "player.other"})], memory)
+        self.assertFalse(memory.rows)
+        self.assertEqual(counts["unknown"], 1)
+
+    def test_terminal_accepted_and_duplicate(self):
+        j, m, p = self.journal(), Memory(), proposal()
+        j.note({"sequence": 1, "location": {"room_id": "room.a"}}, p)
+        report = NS(turns=[turn(p, after={"sequence": 2})])
+        self.assertEqual(j.reconcile(report, m)["accepted"], 1)
+        self.assertIn(("lore.a", "commemorated", "room.a"), m.rows)
+        self.assertEqual(j.reconcile(report, m)["duplicate"], 1)
+        self.assertEqual(len(m.rows), 1)
+
+    def test_rejected_masked_missing_and_mismatch(self):
+        for mode in ("rejected", "masked", "missing", "mismatch"):
+            with self.subTest(mode=mode):
+                j, m, p = self.journal(), Memory(), proposal(x=1)
+                j.note({}, p)
+                result = turn(proposal(x=2) if mode == "mismatch" else p,
+                              ok=mode != "rejected", masked=mode == "masked")
+                counts = j.reconcile(None if mode == "missing" else NS(turns=[result]), m)
+                self.assertFalse(m.rows)
+                self.assertEqual(counts["rejected"] if mode in ("rejected", "masked") else counts["unknown"], 1)
+
+    def test_restart_never_attributes_previous_session(self):
+        with tempfile.TemporaryDirectory() as d:
+            mind = Path(d)
+            j, p = self.journal(mind), proposal()
+            j.note({}, p)
+            fresh, m = self.journal(mind), Memory()
+            fresh.reconcile(NS(turns=[turn(p)]), m)
+            self.assertFalse(m.rows)
+            self.assertEqual(fresh.telemetry["abandoned_unknown"], 1)
+
+    def test_no_raw_private_payload_and_bounded_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            j = self.journal(Path(d))
+            j.note({"private_prompt": "CANARY", "messages": [{"text": "CANARY"}],
+                    "location": {"room_id": "room.a", "private_prompt": "CANARY"}},
+                   proposal("MESSAGE", "player.a", text="CANARY", token="CANARY"))
+            file = Path(d) / "outcome-journal.json"
+            self.assertNotIn("CANARY", file.read_text())
+            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            self.assertLess(file.stat().st_size, 1000000)
+            json.loads(file.read_text())
+
+    def test_agenda_after_is_not_before_and_unknown_never_accepted(self):
+        calls = []
+        agenda = NS(mark_progress=lambda **kw: calls.append(kw))
+        j, p = self.journal(), proposal("REPAIR", "entity.a")
+        j.note({"sequence": 1}, p)
+        j.reconcile(NS(turns=[turn(p, after={"sequence": 2})]), Memory(), agenda)
+        self.assertEqual(calls[0]["canonical"]["sequence"], 2)
+        self.assertEqual(calls[0]["before"]["sequence"], 1)
+        self.assertTrue(calls[0]["evidence_id"])
+        j = self.journal()
+        j.note({}, p)
+        j.note({"sequence": 3}, proposal("WAIT", None))
+        counts = j.reconcile(None, Memory(), agenda)
+        self.assertEqual(counts["unknown"], 2)
+        self.assertEqual(len(calls), 1)
+
+    def test_list_report_all_markers_and_private_snapshot(self):
+        cases = [
+            (proposal("ORG_GOVERNANCE_RULE", "org.a", rule={"admission_mode": "OPEN_CHARTER"}),
+             ("open_charter:org.a", "governance_rule", None)),
+            (proposal("RECONSTRUCT_PUBLISH", "entity.a", subject_ref="entity.a"),
+             ("entity.a", "published", None)),
+            (proposal("RECONSTRUCT_SUPERSEDE", "entity.a", subject_ref="entity.a"),
+             ("revised:entity.a", "published", None)),
+            (proposal("AGREEMENT_FORM", "player.a"), ("agreement:player.a", "published", None)),
+        ]
+        for p, expected in cases:
+            with self.subTest(action=p.action):
+                j, m = self.journal(), Memory()
+                canonical = {"sequence": 1, "location": {"room_id": "room.a", "entities": [
+                    {"entity_id": "entity.a", "condition": 45, "private_prompt": "CANARY"}]}}
+                j.note(canonical, p)
+                canonical["location"]["room_id"] = "room.changed"
+                self.assertEqual(j.reconcile([turn(p)], m)["accepted"], 1)
+                self.assertIn(expected, m.rows)
+                if p.action.startswith("RECONSTRUCT"):
+                    self.assertIn(("entity.a|cond=40|scars=0|contests=0", "subject_state", None), m.rows)
+                self.assertEqual(j.rows[0]["before"]["location"]["room_id"], "room.a")
+                self.assertNotIn("CANARY", json.dumps(j.rows))
+
+    def test_exact_order_stops_at_first_mismatch_and_skips_opening(self):
+        j, m = self.journal(), Memory()
+        a, b, c = proposal(target="a"), proposal(target="b"), proposal(target="c")
+        for p in (a, b, c):
+            j.note({}, p)
+        report = [NS(proposal=None), turn(a), turn(c), turn(c)]
+        result = j.reconcile(report, m)
+        self.assertEqual((result["accepted"], result["unknown"], result["mismatch"]), (1, 2, 1))
+        self.assertEqual(m.rows, {("a", "commemorated", None)})
+
+    def test_real_memory_deduplicates_crash_before_checkpoint(self):
+        from noema_orin.memory import Memory as RealMemory
+        with tempfile.TemporaryDirectory() as d:
+            mind = Path(d)
+            j, p = self.journal(mind), proposal()
+            j.note({}, p)
+            memory = RealMemory(mind)
+            try:
+                old_save = j._save
+                def fail():
+                    raise OSError("simulated crash")
+                j._save = fail
+                with self.assertRaises(OSError):
+                    j.reconcile([turn(p)], memory)
+                # Simulate state before checkpoint on same live session. Facts are upserts.
+                j.processed.clear()
+                j.rows[0]["status"] = "unknown"
+                j._save = old_save
+                j.reconcile([turn(p)], memory)
+                self.assertEqual(memory.db.execute("SELECT count(*) FROM facts WHERE kind='commemorated'").fetchone()[0], 1)
+                restarted = self.journal(mind)
+                restarted.reconcile([turn(p)], memory)
+                self.assertEqual(memory.db.execute("SELECT count(*) FROM facts WHERE kind='commemorated'").fetchone()[0], 1)
+            finally:
+                memory.close()
+
+    def test_overflow_unknown_is_bounded_and_new_session_can_progress(self):
+        from noema_orin.outcome_memory import MAX_PENDING
+        with tempfile.TemporaryDirectory() as d:
+            j = self.journal(Path(d))
+            p = proposal()
+            for _ in range(MAX_PENDING + 3):
+                j.note({"entities": [{"entity_id": str(i)} for i in range(30)]}, p)
+            self.assertEqual(len(j.rows), MAX_PENDING)
+            self.assertIsNone(j.rows[0]["before"]["entities"])
+            self.assertEqual(j.telemetry["evicted_unknown"], 3)
+            summary = j.reconcile(None, Memory())
+            self.assertEqual(summary["unknown"], MAX_PENDING + 3)
+            self.assertEqual(summary["overflow_unknown"], 3)
+            j.begin_session()
+            j.note({}, p)
+            self.assertEqual(j.reconcile([turn(p)], Memory())["accepted"], 1)
+            self.assertLess((Path(d) / "outcome-journal.json").stat().st_size, 700000)
+
+    def test_real_agenda_repair_uses_terminal_after(self):
+        from noema_orin.agenda import AgendaManager, AgendaStep
+        mgr = AgendaManager(steps=[AgendaStep("REPAIR_INFRA", "room.a", "entity.a", created_seq=1, expires_seq=30)])
+        j, p = self.journal(), proposal("REPAIR", "entity.a")
+        def canonical(seq, condition):
+            return {"sequence": seq, "location": {"room_id": "room.a", "entities": [
+                {"entity_id": "entity.a", "condition": condition}]}}
+        j.note(canonical(1, 20), p)
+        j.reconcile([turn(p, after=canonical(2, 60))], Memory(), mgr)
+        self.assertEqual(mgr.steps[0].status, "done")
+
+    def test_explicit_unsettled_acceptance_stays_unknown(self):
+        j, m, p = self.journal(), Memory(), proposal()
+        j.note({}, p)
+        result = turn(p, after={"sequence": 2})
+        result.result.settled = False
+        self.assertEqual(j.reconcile([result], m)["unknown"], 1)
+        self.assertFalse(m.rows)
+
+    def test_missing_command_and_corrupt_disk_fail_closed(self):
+        j, m, p = self.journal(), Memory(), proposal()
+        j.note({}, p)
+        result = turn(p)
+        result.result = None
+        self.assertEqual(j.reconcile([result], m)["unknown"], 1)
+        self.assertFalse(m.rows)
+        with tempfile.TemporaryDirectory() as d:
+            file = Path(d) / "outcome-journal.json"
+            file.write_text('{"pending":[{}]}')
+            fresh = self.journal(Path(d))
+            self.assertEqual(fresh.telemetry["corrupt"], 1)
+            self.assertEqual(fresh.reconcile([turn(p)], m)["accepted"], 0)
+
+    def test_focus_and_supply_are_receipt_only(self):
+        from noema_orin.memory import Memory as RealMemory
+        with tempfile.TemporaryDirectory() as d:
+            memory = RealMemory(Path(d))
+            self.addCleanup(memory.close)
+            for accepted in (False, True):
+                j = self.journal()
+                focus = proposal("FOCUS", None, track="custodian")
+                supply = proposal("SUPPLY", "player.peer", player_id="player.peer", amount=3)
+                j.note({"sequence": 10}, focus)
+                j.note({"sequence": 11}, supply)
+                counts = j.reconcile([turn(focus, ok=accepted), turn(supply, ok=accepted)], memory)
+                self.assertEqual(counts["confirmed_tracks"], ["custodian"] if accepted else [])
+                self.assertEqual(memory.db.execute("SELECT count(*) FROM relations").fetchone()[0], int(accepted))
+                j.reconcile([turn(focus, ok=accepted), turn(supply, ok=accepted)], memory)
+                self.assertEqual(memory.db.execute("SELECT count(*) FROM relations").fetchone()[0], int(accepted))
+
+    def test_notice_key_is_hash_only_and_written_only_on_settlement(self):
+        from noema_orin.outcome_memory import communication_key
+        text = "PRIVATE notice text with credential-shaped canary"
+        self.assertTrue(callable(communication_key))
+        self.assertNotIn("PRIVATE", communication_key(text))
+        for action, argument in (("BOARD", "text"), ("ORG_OFFICE_ACT", "notice")):
+            for accepted in (False, True):
+                j, m = self.journal(), Memory()
+                p = proposal(action, None, **{argument: text})
+                j.note({}, p)
+                self.assertFalse(m.rows)
+                self.assertNotIn(text, json.dumps(j.rows))
+                j.reconcile([turn(p, ok=accepted)], m)
+                self.assertEqual((communication_key(text), "noticed", None) in m.rows, accepted)
+
+    def test_delayed_after_reconciles_once_against_original_goal(self):
+        calls = []
+        mgr = NS(mark_progress=lambda **kw: calls.append(kw))
+        j, p = self.journal(), proposal("REPAIR", "entity.a")
+        j.note({"sequence": 1}, p, metadata={"goal_id": "original.goal"})
+        j.reconcile([turn(p)], Memory(), mgr)
+        self.assertFalse(calls)
+        result = turn(p, after={"sequence": 2})
+        self.assertEqual(j.reconcile([result], Memory(), mgr)["duplicate"], 1)
+        self.assertEqual(calls[0]["step_id"], "original.goal")
+        j.reconcile([result], Memory(), mgr)
+        self.assertEqual(len(calls), 1)
+
+    def test_late_receipt_completes_only_original_expired_goal(self):
+        from noema_orin.agenda import AgendaManager, AgendaStep
+        original = AgendaStep("REPAIR_INFRA", "room.a", "entity.a", created_seq=1, expires_seq=8)
+        later = AgendaStep("REPAIR_INFRA", "room.a", "entity.a", created_seq=10, expires_seq=50)
+        manager = AgendaManager(steps=[original, later])
+        def canonical(seq, condition):
+            return {"sequence": seq, "location": {"room_id": "room.a", "entities": [
+                {"entity_id": "entity.a", "condition": condition}]}}
+        j, p = self.journal(), proposal("REPAIR", "entity.a")
+        j.note(canonical(2, 20), p, metadata={"goal_id": original.step_id})
+        self.assertIs(manager.active_step(12), later)
+        self.assertEqual(original.blocked_reason, "expired")
+        j.reconcile([turn(p)], Memory(), manager)
+        self.assertNotEqual(original.status, "done")
+        j.reconcile([turn(p, after=canonical(3, 40))], Memory(), manager)
+        self.assertEqual(original.status, "done")
+        self.assertNotEqual(later.status, "done")
+
+    def test_next_before_only_corroborates_an_accepted_receipt(self):
+        for accepted in (None, False, True):
+            calls = []
+            j, p = self.journal(), proposal("REPAIR", "entity.a")
+            j.note({"sequence": 1}, p, metadata={"goal_id": "goal.original"})
+            j.note({"sequence": 2}, proposal("WAIT", None), metadata={"goal_id": "goal.next"})
+            report = None if accepted is None else [turn(p, ok=accepted)]
+            j.reconcile(report, Memory(), NS(mark_progress=lambda **kw: calls.append(kw)))
+            self.assertEqual(len(calls), int(accepted is True))
+            if calls:
+                self.assertEqual(calls[0]["step_id"], "goal.original")
+                self.assertEqual(calls[0]["canonical"]["sequence"], 2)
+
+    def test_explicit_no_original_goal_never_attaches_to_later_goal(self):
+        j, p, calls = self.journal(), proposal("REPAIR", "entity.a"), []
+        j.note({"sequence": 1}, p, metadata={"goal_id": None})
+        j.reconcile([turn(p, after={"sequence": 2})], Memory(), NS(mark_progress=lambda **kw: calls.append(kw)))
+        self.assertFalse(calls)
+
+    def test_welcome_requires_explicit_provenance(self):
+        for welcome in (False, True):
+            j, m, p = self.journal(), Memory(), proposal("MESSAGE", "player.a", text="hello")
+            j.note({}, p, metadata={"welcome": welcome})
+            j.reconcile(NS(turns=[turn(p)]), m)
+            self.assertEqual(bool(m.rows), welcome)
+
+
+@unittest.skipIf(SDKProposal is None, "requires official noema-client")
+class OfficialSDKOutcomeTests(unittest.TestCase):
+    def test_actual_sdk_terminal_command_result_and_context_shape(self):
+        from noema_client.observations import prepare_context, to_observation
+        from noema_client.policy import ClientPolicy
+        from noema_orin.outcome_memory import OutcomeJournal
+        raw = {"sequence": 10, "world_name": "Fixture Reach", "world": "world.fixture", "player_id": "player.self", "budgets": {"energy": 20},
+               "location": {"room_id": "room.a", "entities": [{"entity_id": "entity.a", "condition": 20}]},
+               "access_token": "DO-NOT-KEEP", "messages": [{"text": "DO-NOT-KEEP"}]}
+        canonical = prepare_context(to_observation(raw), [], ClientPolicy())["canonical"]
+        j = OutcomeJournal(None)
+        j.begin_session()
+        p = SDKProposal(action="REPAIR", target_id="entity.a", arguments={"amount": 1},
+                        reason_summary="DO-NOT-KEEP")
+        j.note(canonical, p)
+        after_raw = {**raw, "sequence": 11, "budgets": {"energy": 17},
+                     "location": {"room_id": "room.a", "entities": [{"entity_id": "entity.a", "condition": 40}]}}
+        result = CommandResult(ok=True, observation=after_raw, error=None, settled=True,
+                               http_status=200, failure=None, idempotency_key="synthetic.id", request_id="synthetic.request")
+        calls = []
+        counts = j.reconcile([TurnResult(ok=True, proposal=p, result=result)], Memory(),
+                             NS(mark_progress=lambda **kw: calls.append(kw)))
+        self.assertEqual(counts["accepted"], 1)
+        self.assertEqual(calls[0]["canonical"]["resources"]["energy"], 17)
+        self.assertEqual(calls[0]["canonical"]["self"], "player.self")
+        self.assertEqual(calls[0]["canonical"]["world"], "Fixture Reach")
+        self.assertEqual(calls[0]["before"]["world"], "Fixture Reach")
+        self.assertNotIn("genesis_id", calls[0]["canonical"])
+        self.assertNotIn("genesis_hash", calls[0]["before"])
+        self.assertEqual(calls[0]["before"]["sequence"], 10)
+        self.assertNotIn("DO-NOT-KEEP", json.dumps(j.rows))
+
+    def test_actual_sdk_masked_rejection_and_argument_mismatch(self):
+        from noema_orin.outcome_memory import OutcomeJournal
+        for mismatch in (False, True):
+            j, m = OutcomeJournal(None), Memory()
+            j.begin_session()
+            p = SDKProposal("COMMEMORATE", "lore.a", {"attractor_id": "lore.a"})
+            j.note({}, p)
+            sent = SDKProposal("COMMEMORATE", "lore.a", {"attractor_id": "lore.b"}) if mismatch else p
+            result = CommandResult(ok=True, observation={"sequence": 11}, error={"code": "DENIED"},
+                                   settled=True, http_status=200, failure=None, idempotency_key="synthetic.id",
+                                   request_id="synthetic.request", raw={"body": {"ok": False}})
+            counts = j.reconcile([TurnResult(ok=True, proposal=sent, result=result)], m)
+            self.assertEqual(counts["unknown"] if mismatch else counts["rejected"], 1)
+            self.assertFalse(m.rows)

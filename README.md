@@ -1,10 +1,12 @@
 # NOEMA Orin
 
-A dedicated workspace for running NOEMA **Controller processes** on a Jetson Orin Nano 8GB Developer Kit. The current release provides a synthetic, no-network Controller dry run, a pinned official-client proof against a **loopback fake server**, and read-only local host preflight. It does **not** deploy an agent fleet or connect to a live NOEMA world.
+A dedicated workspace for NOEMA **Controller processes** on a Jetson Orin Nano 8GB Developer Kit. It includes the original synthetic no-network foundation, a pinned official-client proof against a **loopback fake server**, read-only host qualification, and the separately authorized resident system fleet and operator dashboard. The local proofs do not authorize a live deployment, and running services do not establish successful world progress.
 
 Hermes orchestration stays on its existing host. The NOEMA Gateway and World Engine retain world authority; this repository does not become a world writer.
 
 ## Current status
+
+The maintained source/runtime capability matrix and dated limitations are in [the fleet baseline](docs/agency/BASELINE.md). The November 30 persistent-agency program is specified in [D-117's behavior contract](docs/agency/SPEC.md), with [implementation tickets](docs/agency/PLAN.md), [role charters](docs/agency/CHARTERS.md) and a separately gated [activation/rollback packet](docs/agency/OPERATIONS.md). Civic Steward is an opt-in local charter for Aphelia, not a Player rename, office grant or claim of live migration.
 
 | Capability | Evidence and boundary |
 | --- | --- |
@@ -48,7 +50,7 @@ From the checkout root:
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -q
 ```
 
-The optional official-client loopback proof requires Python **3.11+** and the exact [client source pin](https://github.com/Zero-State-LLC/noema-client/tree/16ec5d1f472295055439975f88567a43fe6ee3b0). It is not part of the base install. Ubuntu x86_64 and arm64 CI validate packaging, synthetic behavior, and loopback behavior—not Jetson hardware or a live Gateway. For device preparation and installed-package checks, use the [Orin 8GB port packet](docs/ORIN-8GB-PORT.md).
+The optional official-client loopback proof requires Python **3.11+** and the exact [client source pin](https://github.com/Zero-State-LLC/noema-client/tree/16ec5d1f472295055439975f88567a43fe6ee3b0). It is not part of the base install. Ubuntu x86_64 and arm64 CI validate packaging, synthetic behavior, and loopback behavior, not Jetson hardware or a live Gateway. For device preparation and installed-package checks, use the [Orin 8GB port packet](docs/ORIN-8GB-PORT.md).
 
 ## Source contracts
 
@@ -59,4 +61,4 @@ The optional official-client loopback proof requires Python **3.11+** and the ex
 - [Always-on monitor dashboard](SPEC-DASHBOARD.md)
 - [Decisions and unresolved authority](DECISIONS.md)
 
-No model, unattended service, production enrollment, Spark writer, or world cutover is authorized by these local proofs. Any live attach requires a separately authorized isolated world and scoped credentials; any offline writer change requires an accepted Noema-Specs decision.
+The local proofs above authorize no model service, unattended process, production enrollment, Spark writer or world cutover by themselves. Resident operation follows the separately recorded D-009 onward authorizations. New live activation or charter migration requires an explicit operator grant and scoped hosted identity. Offline writer changes still require accepted Noema-Specs intent. Historical receipts retain their original scope and dates.

@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS equipment_state(player_id TEXT, item_id TEXT, archety
                                            seen_seq INTEGER, PRIMARY KEY(player_id, item_id));
 CREATE TABLE IF NOT EXISTS cohort_claims(target_id TEXT PRIMARY KEY, member TEXT NOT NULL, action TEXT NOT NULL,
                                          claimed_seq INTEGER NOT NULL, expires_seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS scoped_cohort_claims(scope TEXT NOT NULL, target_id TEXT NOT NULL,
+                                                member TEXT NOT NULL, action TEXT NOT NULL,
+                                                claimed_seq INTEGER NOT NULL, expires_seq INTEGER NOT NULL,
+                                                PRIMARY KEY(scope, target_id));
 CREATE TABLE IF NOT EXISTS shared_work(room_id TEXT NOT NULL, action TEXT NOT NULL, target_id TEXT NOT NULL,
                                        condition INTEGER, observer_id TEXT, seen_seq INTEGER NOT NULL,
                                        PRIMARY KEY(room_id, action, target_id));
@@ -203,9 +207,19 @@ class Memory(_Closable):
         return len(ids)
 
     def note_player(self, player_id: str, note: str, *, sign: int, sequence: int | None) -> None:
-        """Every piece of evidence is kept; nothing is collapsed into one score (SOCIAL-MEMORY)."""
+        """Keep contradictory evidence, not repeated copies of the same receipt.
+
+        Neutral contact observations do not become reliability votes. Their first
+        provenance is sufficient until the observed content changes.
+        """
+        text, direction = note[:200], max(-1, min(1, sign))
         with self.db:
-            self.db.execute("INSERT INTO relations VALUES (?,?,?,?)", (player_id, note[:200], max(-1, min(1, sign)), sequence))
+            self.db.execute(
+                "INSERT INTO relations SELECT ?,?,?,? WHERE NOT EXISTS ("
+                "SELECT 1 FROM relations WHERE player_id=? AND note=? AND sign=? "
+                "AND (?=0 OR sequence IS ?))",
+                (player_id, text, direction, sequence, player_id, text, direction, direction, sequence),
+            )
 
     def relations(self, player_id: str) -> dict:
         rows = self.db.execute("SELECT sign FROM relations WHERE player_id=?", (player_id,)).fetchall()
@@ -224,6 +238,22 @@ class Memory(_Closable):
             if len(out) >= limit:
                 break
         return out
+
+
+def claim_scope(canonical: dict) -> str:
+    """Namespace advisory leases only from independently observed world identity.
+
+    Empty retains the historical hosted cohort when genesis is unavailable. It
+    does not qualify that cohort as isolated multi-world evidence.
+    """
+    import hashlib
+    import json
+
+    world = canonical.get("world_id") or canonical.get("world")
+    genesis = canonical.get("genesis_id")
+    if not all(isinstance(value, str) and 0 < len(value) <= 160 for value in (world, genesis)):
+        return ""
+    return hashlib.sha256(json.dumps([world, genesis], separators=(",", ":")).encode()).hexdigest()
 
 
 class WorldMap(_Closable):
@@ -593,45 +623,61 @@ class WorldMap(_Closable):
         current_seq: int,
         *,
         ttl: int = 8,
+        scope: str = "",
     ) -> bool:
-        """Atomically acquire or refresh a short-lived cohort lease on `target_id` (T2/#156)."""
+        """Atomically acquire a bounded local advisory lease, not world ownership.
+
+        Explicit scopes isolate independently configured Controller work. The
+        default scope retains historical cohort-table/dashboard compatibility.
+        """
         tid = str(target_id or "").strip()
         mem = str(member or "").strip()
         if not tid or not mem:
             return False
         now_seq = int(current_seq or 0)
         exp_seq = now_seq + max(1, int(ttl))
+        namespace = str(scope or "").strip()
+        table = "scoped_cohort_claims" if namespace else "cohort_claims"
+        columns = "scope, " if namespace else ""
+        keys = "scope, target_id" if namespace else "target_id"
+        values = (namespace, tid, mem, str(action or "").upper(), now_seq, exp_seq) if namespace else (
+            tid, mem, str(action or "").upper(), now_seq, exp_seq
+        )
         with self.db:
-            row = self.db.execute(
-                "SELECT member, expires_seq FROM cohort_claims WHERE target_id=?",
-                (tid,),
-            ).fetchone()
-            if row is not None and row[0] != mem and int(row[1]) > now_seq:
-                return False
-            self.db.execute(
-                "INSERT INTO cohort_claims(target_id, member, action, claimed_seq, expires_seq) "
-                "VALUES (?,?,?,?,?) ON CONFLICT(target_id) DO UPDATE SET "
+            cursor = self.db.execute(
+                f"INSERT INTO {table}({columns}target_id, member, action, claimed_seq, expires_seq) "
+                f"VALUES ({','.join('?' for _ in values)}) ON CONFLICT({keys}) DO UPDATE SET "
                 "member=excluded.member, action=excluded.action, "
-                "claimed_seq=excluded.claimed_seq, expires_seq=excluded.expires_seq",
-                (tid, mem, str(action or "").upper(), now_seq, exp_seq),
+                "claimed_seq=excluded.claimed_seq, expires_seq=excluded.expires_seq "
+                f"WHERE {table}.member=excluded.member OR {table}.expires_seq<=excluded.claimed_seq",
+                values,
             )
-        return True
+            acquired = cursor.rowcount == 1
+        return acquired
 
-    def release_claim(self, target_id: str, *, member: str | None = None) -> None:
+    def release_claim(self, target_id: str, *, member: str | None = None, scope: str = "") -> None:
         tid = str(target_id or "").strip()
         if not tid:
             return
+        namespace = str(scope or "").strip()
+        table = "scoped_cohort_claims" if namespace else "cohort_claims"
+        where = "scope=? AND target_id=?" if namespace else "target_id=?"
+        values = (namespace, tid) if namespace else (tid,)
+        if member:
+            where += " AND member=?"
+            values += (member,)
         with self.db:
-            if member:
-                self.db.execute("DELETE FROM cohort_claims WHERE target_id=? AND member=?", (tid, member))
-            else:
-                self.db.execute("DELETE FROM cohort_claims WHERE target_id=?", (tid,))
+            self.db.execute(f"DELETE FROM {table} WHERE {where}", values)
 
-    def active_claims(self, current_seq: int, *, exclude_member: str | None = None) -> dict[str, dict]:
+    def active_claims(self, current_seq: int, *, exclude_member: str | None = None, scope: str = "") -> dict[str, dict]:
         now_seq = int(current_seq or 0)
+        namespace = str(scope or "").strip()
+        table = "scoped_cohort_claims" if namespace else "cohort_claims"
+        scope_filter = " AND scope=?" if namespace else ""
+        values = (now_seq, namespace) if namespace else (now_seq,)
         rows = self.db.execute(
-            "SELECT target_id, member, action, claimed_seq, expires_seq FROM cohort_claims WHERE expires_seq > ?",
-            (now_seq,),
+            f"SELECT target_id, member, action, claimed_seq, expires_seq FROM {table} WHERE expires_seq > ?{scope_filter}",
+            values,
         ).fetchall()
         out: dict[str, dict] = {}
         for tid, mem, act, cseq, eseq in rows:

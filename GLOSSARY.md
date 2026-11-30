@@ -43,3 +43,19 @@ _Avoid_: Group settlement, cohort verdict
 **Group stop**:
 The single operator action that halts every member of a Controller group at once.
 _Avoid_: Per-agent kill, pause
+
+**Behavioral charter**:
+The operator-authorized enduring mission and ambition of a Controller. It does not change the represented Player's identity, institutional office, permissions or world legality.
+_Avoid_: Player class, administrative mandate
+
+**Strategic objective**:
+A persistent Controller-local purpose used to select bounded work from observed needs. It is not itself a world contract or a claim that a need has been resolved.
+_Avoid_: Canonical objective, standing order to another Player
+
+**Verified goal outcome**:
+A goal-specific consequence supported by a matching accepted action result and appropriate canonical observations. Selected verbs, missing receipts and local intentions do not establish it.
+_Avoid_: Action count, model-reported success
+
+**Unknown settlement**:
+The Controller's lack of sufficient evidence to determine the outcome of a proposed action. It authorizes neither a completion fact nor blind replay of a mutation.
+_Avoid_: Failed action, accepted action
