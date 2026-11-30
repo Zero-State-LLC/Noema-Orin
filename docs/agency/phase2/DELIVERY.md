@@ -1,6 +1,6 @@
 # Phase II source delivery and operator decision packet
 
-Authority: D-118, [spec #298](https://github.com/Zero-State-LLC/Noema-Orin/issues/298), tickets #299–304. Source review: [PR #305](https://github.com/Zero-State-LLC/Noema-Orin/pull/305), base `feat/persistent-agency-foundation`, initially published at `b81bce6bac5f2a8112f3242a88dde526b5bb28d1`. Normal reviews requested from Badri-Rajendran and prabu-openclaw. All 11 CI checks passed on exact reviewed head `73fb92a8fa7149a44afaede4b22476a86f3c6d04`, workflow `46441583912`, fetched 14:42:15Z. Fresh independent automated receipt `7281828602`, created 14:43:26Z, reports no major issues on that exact head. Later documentation-only commits preserve source identity and require their own CI. Normal human review remains pending. This is a stacked source candidate, not an installation, migration, charter activation or deployment order.
+Authority: D-118, [spec #298](https://github.com/Zero-State-LLC/Noema-Orin/issues/298), tickets #299–304. Source review: [PR #305](https://github.com/Zero-State-LLC/Noema-Orin/pull/305), base `feat/persistent-agency-foundation`, initially published at `b81bce6bac5f2a8112f3242a88dde526b5bb28d1`. Normal human reviews remain requested from Badri-Rajendran and prabu-openclaw. At 14:46:08Z the operator additionally authorized accepting Copilot as a partner-agent reviewer. Lite review `6114406154` on `481565f`, submitted 14:54:01Z, supplied four valid findings, now repaired tests-first in source `92e31ac733326bafa40a27dc9b26c35df6b5feec`. Refreshed exact-head CI and partner review are required before clearance. This is a stacked source candidate, not an installation, migration, charter activation or deployment order. Partner review does not invent a GitHub approval or bypass branch protection.
 
 ## Dependency and ownership disposition
 
@@ -34,20 +34,20 @@ Rivet selects a specific observed repair project, checks current resources/offer
 
 ## Qualification ledger
 
-Qualified production, test and script source: **`de48e16e809c2e0acad7ed750ff22aa1ef174495`**. Later documentation-only commits must retain a zero diff in `src/`, `tests/` and `scripts/` against this pin. Final published-head CI is a separate requirement.
+Qualified production, test and script source: **`92e31ac733326bafa40a27dc9b26c35df6b5feec`**. Later documentation-only commits must retain a zero diff in `src/`, `tests/` and `scripts/` against this pin. Final published-head CI is a separate requirement.
 
 | Exact-source check, November 30, 2026 | Observed result |
 | --- | --- |
-| Repository REVIEW, official-client source profile | 861 tests OK, one existing optional skip, 74.837 s; completed 14:38:03Z |
-| Repository REVIEW, dependency-free profile | 861 tests OK, 220 explicit SDK-dependent skips, 19.287 s |
-| Physical Orin, existing Python 3.12.3/client interpreter, archived source and empty HOME | 861 tests OK, zero skips, 135.489 s; completed 14:39:18Z |
+| Repository REVIEW, official-client source profile | 884 tests OK, one existing optional skip, 75.041 s; completed 15:01:00Z |
+| Repository REVIEW, dependency-free profile | 884 tests OK, 222 explicit SDK-dependent skips, 16.868 s |
+| Physical Orin, existing Python 3.12.3/client interpreter, archived source and empty HOME | 884 tests OK, zero skips, 137.046 s; completed 15:02:25Z |
 | Preserved six-role foundation evaluator | 48 cases passed, zero failed; digest `34ef848f142579ab21455bbbde92567ce2cde15f991e7791d6b4b7a5d2a31a4c` |
-| Phase II evaluator, Mac and physical Orin | 13 scenarios passed on both; same module digest `427603ce90a3615722205506a1bcb4d7b0883e6eb9bfe057a9cd76d584d3728f` |
+| Phase II evaluator, Mac and physical Orin | 13 scenarios passed on both; same module digest `bb019472e989a84039b2fef1814608d42b7311a288a81be206dd45397c85fb65` |
 | Additional checks | Agent/docs machines, native JavaScript syntax and base-relative whitespace checks passed |
 
-The physical harness used `env -i` with an empty isolated HOME, the existing `/home/scrimshawlife/noema-players/.venv/bin/python`, and no package installation. Harness elapsed time was 136.585 s; Python `resource.getrusage(RUSAGE_CHILDREN)` reported test-process maximum RSS 54,552 KiB. This is a fixture test-process high-water mark, not six-agent RAM, GPU, model-server or service performance. Physical evaluator measurement was 1,281.664 ms and 203,072 Python-traced peak bytes. The Mac evaluator measured 162.448 ms and 331,491 bytes. These measurements are not directly comparable fleet benchmarks and do not establish a performance improvement.
+The physical harness used `env -i` with an empty isolated HOME, the existing `/home/scrimshawlife/noema-players/.venv/bin/python`, and no package installation. Harness elapsed time was 138.126 s; Python `resource.getrusage(RUSAGE_CHILDREN)` reported test-process maximum RSS 55,192 KiB. This is a fixture test-process high-water mark, not six-agent RAM, GPU, model-server or service performance. Physical evaluator measurement was 1,255.950 ms and 194,574 Python-traced peak bytes. The Mac evaluator measured 182.747 ms and 331,855 bytes. These measurements are not directly comparable fleet benchmarks and do not establish a performance improvement.
 
-Earlier 830/842/843/850-test receipts, including qualified `776a2b4`, remain historical checkpoints, not substitutes for this repaired exact-source acceptance. All 11 CI checks passed on published `7aec466459fdc8d46f6617ef2e99d090298289e5` (workflow `46439066036`, fetched 14:28Z), including native Python 3.10 on ARM and x86. Independent review then found the terminal-label P2, so that historical CI does not qualify this newer source. Fresh published-head CI and independent review remain required.
+Earlier 830/842/843/850/861-test receipts, including qualified `776a2b4` and `de48e16`, remain historical checkpoints, not substitutes for this repaired exact-source acceptance. All 11 CI checks passed on `73fb92a` (workflow `46441583912`) and its docs-only successor `481565f` (workflow `46442293183`, fetched 14:46Z). Codex receipt `7281828602` at 14:43:26Z reported no major issues on `73fb92a`. The later Copilot partner review found four additional issues, so those earlier CI/review receipts do not qualify the new repair. Fresh published-head CI and partner review remain required.
 
 The longitudinal evaluator currently exercises 13 actual-module fixture scenarios, including observation-only versus accepted contribution, dependency failure, restart, ambiguity, scope isolation, quiet behavior, bounded resources and mutation controls. [EVALUATION.md](EVALUATION.md) records scenario semantics and limitations. Scripted observation stages are not live sessions. Fixture `--measure` is evaluator Python allocation/time, not six-agent RSS, power or GPU latency.
 
@@ -75,12 +75,25 @@ CI additionally exposed a Python 3.10-only test-fixture authorizer reset. Both r
 
 Dedicated tests exercise actual SDK proposal/report types where available. Shared contribution publication additionally requires an exact accepted journal match, explicit terminal settlement, full original/after scope, advancing sequence and original-target condition improvement. Repeated reports are fenced by original evidence identity. No automatic mutating retry is introduced. This coordinator review is not independent human approval or a comprehensive security certification. [SECURITY.md](SECURITY.md) retains unresolved boundaries rather than hiding them.
 
+### Accepted Copilot partner findings
+
+Review `6114406154` returned four actionable findings on `481565f`. The default-effort request first failed for requester quota; a single supported Lite retry produced this substantive review without any billing or protection changes. Each repair below followed an assertion RED, not an import-error substitute:
+
+| Copilot finding | Repair and regression evidence |
+| --- | --- |
+| `4740881740`, same-sequence conflicting room | Reject equal-sequence room or condition conflicts before shared row updates. Existing immutable evidence cannot redirect another role. |
+| `4740881813`, cross-target receipt replay | Atomically retain a scope-wide single-use receipt fence in the existing SQLite store. Credit and fence roll back together; 2048-entry capacity fails closed. Surviving legacy hashes migrate, but deleted history cannot be reconstructed. |
+| `4740881889`, alias-only project identity | Normalize observed identity and namespace aliases consistently before hashing. Conflicting supplied aliases reject projection; missing required identity permits blocked diagnostics only. Shape validation is not authentication. |
+| `4740881956`, hidden legacy goal | Preserve the single agenda's selected legacy goal and accept only its known action family, exact target and current authorized menu. Actual adapter CRAFT dispatch remains incomplete until outcome evidence, survives persistence and never invokes an LLM or wandering fallback. |
+
+Two disjoint implementers delivered civic and identity fixes, then root integrated and repaired legacy dispatch. Twenty-three new regression methods pass; the existing 60 Phase II integration methods also pass. Bounded receipt retention, missing-history limitations and partial legacy action coverage remain explicit in the module contracts. No live store migration or deployment was used to obtain these results.
+
 ### Pocock review axes
 
 - **Standards, coordinator review:** reuse the existing agenda, journal and SQLite stores, preserve explicit ownership and authority checks, keep dependency-free unittest discovery, bound persistence and redacted projections, and retain stop controls. The base-relative whitespace check and native Python matrix are acceptance gates, not rules to waive. The Python 3.10 fixture repair preserves all assertions.
 - **Spec, coordinator review:** tickets #299–304 map to the capability/evidence table above. Scope isolation and receipt lifecycle are tested through actual adapter paths. Consequence work remains approved Stage 1; office actions, causal reflection gains, global GPU arbitration and live efficacy are explicitly not delivered. The staged client/world/install/canary gates remain unresolved dependencies, not inferred success.
 
-These are separate coordinator assessments. Independent GitHub review supplied both the raw-receipt P1 and terminal-label P2, and normal human source approval remains pending. No swarm implementer is represented as an independent reviewer.
+These are separate coordinator assessments. Independent GitHub review supplied the raw-receipt P1 and terminal-label P2, followed by four substantive Copilot Lite findings accepted under the operator's partner-review instruction. Refreshed partner evidence may satisfy that instruction, but normal human requests and any required GitHub approvals are not fabricated or bypassed. No swarm implementer is represented as an independent reviewer.
 
 ## Operator decisions and stop gates
 

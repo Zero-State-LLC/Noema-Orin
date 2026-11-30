@@ -33,7 +33,7 @@ Needs reuse the current deterministic `observed_needs` thresholds and interpreta
 
 ## Six complementary project proposals
 
-At most six projects are returned. IDs bind role, actual evidence target, actual work target, observed Player/world/genesis fields. IDs do not include sequence, traits, changing budgets or costs. No projection manufactures authenticated identity. Existing scope gates remain mandatory.
+At most six projects are returned. IDs bind role, actual evidence target, actual work target, normalized observed Player/world/genesis fields and any supplied profile/protocol/Controller namespace fields. Equivalent `self`/`player_id`, `world_id`/`world`, `genesis_id`/`genesis_hash` and `protocol`/`protocol_version` aliases yield identical IDs. Conflicting or malformed supplied aliases reject projection rather than selecting one arbitrarily. Missing Player/world/genesis permits blocked diagnostic projections only, never executable work. IDs do not include sequence, traits, changing budgets or costs. No projection manufactures authenticated identity. Existing scope gates remain mandatory.
 
 | Role | Observed need and bounded local intention | Existing goal kind |
 | --- | --- | --- |

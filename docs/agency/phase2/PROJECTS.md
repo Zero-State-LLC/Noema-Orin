@@ -70,7 +70,9 @@ A later observed restoration alone yields `restored_observed` with no fabricated
 accepted contribution or completed project. New observed damage reopens the
 need and advances its need epoch, preventing an older receipt from completing
 that new need. Stale and same-sequence contradictory observations cannot replace
-newer evidence. Receipt IDs are stored only as hashes with role and sequence
+newer evidence. Equal-sequence room identity is immutable even when the condition
+matches, preventing a conflicting observation from redirecting another role.
+Receipt IDs are stored only as hashes with role and sequence
 interval, not raw receipt content. Duplicate hashes and overlapping receipt
 intervals cannot count twice, even with different supplied receipt IDs.
 
@@ -78,8 +80,15 @@ intervals cannot count twice, even with different supplied receipt IDs.
 
 Each shared scope retains at most 64 projects, deterministically keeping newest
 sequence then project identity. Each project retains at most 32 receipt hashes.
-At that cap further contributions fail closed rather than discarding dedup
-history. Each scope has a persisted sequence watermark, and observation/accepted
+A separate table in the same scoped SQLite connection retains at most 2048
+single-use receipt hashes across all projects. A receipt cannot be credited to a
+second target, even after its original project expires or is evicted. Both caps
+fail closed rather than discarding replay protection. Fence insertion and project
+credit commit or roll back together under the same transaction. Constructor
+migration preserves all surviving legacy per-project hashes, but cannot recover
+already deleted historical evidence. Exhausting the scope fence requires an
+explicit future retention decision, not automatic eviction or reset.
+Each scope has a persisted sequence watermark, and observation/accepted
 receipt writes prune expired rows. Default TTL is 128 canonical sequence steps,
 configurable from 1 through 10000. `current_rows(current_seq=...)` can exclude
 expired rows without mutating the database. Without that argument it uses the
