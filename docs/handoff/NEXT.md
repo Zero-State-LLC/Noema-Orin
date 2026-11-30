@@ -2,6 +2,26 @@
 
 ## Current work
 
+D-122 / #322: **isolated inactive m03 installation completed**, explicitly approved
+at 2026-11-30T22:01:57.303Z. Exact reviewed Orin wheel `cb14c852` and published
+SDK0.3.0 wheel `9cb416d0` are installed in private candidate
+`~/noema-inactive-m03-THY3CMwG/.venv`, not the running environment. Actual installed
+Orin acceptance passed22:07:36Z and SDK acceptance passed22:08:42Z. All73/29 package
+members match pinned artifacts, safe CLI gates refuse, and six resident PIDs,
+restart counts and production package bytes remained unchanged. Production SDK
+is still0.2.0. No service restart, private migration, live call or dashboard
+selection occurred. Full bounded evidence and commands:
+[INACTIVE-INSTALLATION.md](../agency/rollout/INACTIVE-INSTALLATION.md).
+
+SDK publication is complete, not a pending gate: official v0.3.0 release and
+PyPI publication succeeded at source9a8ba281, with full331 public-wheel tests.
+The source handoff checkpoints below are historical. Parent #310 stays open.
+Next prerequisites are bounded live entrypoint qualification, trusted hardware/
+backend accounting and cancellation, authenticated private charter/migration and
+named stop review, then **separate canary activation approval**. Do not select
+the candidate, alter units/configuration, activate or widen on installation
+approval alone. Useful outcomes and live effectiveness remain NOT_COMPUTABLE.
+
 D-121 / [#315](https://github.com/Zero-State-LLC/Noema-Orin/issues/315) adds matched per-action metrics to the existing Stage 1 offline report. The [report semantics](../agency/phase2/EVALUATION.md#stage-1-offline-consequence-report) are additive; no model, data access or action policy changed. Check exact-head CI and independent review on the source PR before landing. Do not close parent Spec #194 or promote Stage 2 on fixture evidence.
 
 D-120 / PR #314 merged at `4103fef9e27aacd22be866435d712fc6ab71b5cc`. Source landing does not authorize publication, installation or activation. The operational gates below still apply. Live effectiveness remains NOT_COMPUTABLE.
