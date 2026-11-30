@@ -99,3 +99,7 @@ OBSERVED source `480680b138ea28d03dcbd4aec07b6829c2fbdb25`, published in Orin#29
 - The suite includes five complementary-role integration cases and three identity-consistency regressions. Known contradictory Player/world/genesis attribution stays unknown rather than creating local completion facts.
 
 Historical 650/655-test checkpoints above remain intact. No live effectiveness comparison, activation qualification or independent adversarial approval is inferred from this receipt. Normal source review and separately authorized deployment remain gates.
+
+## Pending-one-shot review repair, November 30 at 12:37Z
+
+OBSERVED source `5909b196e53ea2c6fbb269322212035cbdef9ffb` addresses automated finding 4739168720 without restoring speculative facts. Eleven regression tests cover semantic pending suppression and progression, rejection release, retained unknown restart, scope contradictions, capacity and non-wandering WAIT. Physical isolated Orin: 669 tests OK, no skips, 97.504 s. Repository REVIEW acceptance: 669 official-client tests OK, one skip, 71.303 s; 669 no-client tests OK, 153 skips, 12.968 s. Actual-module evaluator remains 48 passed, zero failed, with new module digest `a9a051a784af2fd1037d6bfa59478046db5770f1ebbbe45ef547fa7debb068cf`. The earlier digest and timing above describe the earlier bytes, not this repair. No new live performance or usefulness claim is made.

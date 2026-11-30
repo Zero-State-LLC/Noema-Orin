@@ -1,12 +1,13 @@
 # Persistent agency delivery and continuation
 
-Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Implementation checkpoint `b047d7074426f4fa2452b119c6af4e6b7020efe7` was checked on November 30, 2026. Later identity-consistency hardening and test-only cleanup are qualified at `480680b138ea28d03dcbd4aec07b6829c2fbdb25` below; earlier test results remain historical. All 11 published-source CI checks passed at that head. A documentation-only receipt follows it and needs its own exact-head CI. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
+Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Current review-repaired implementation is `5909b196e53ea2c6fbb269322212035cbdef9ffb`, qualified below with 669 tests. Earlier implementation and 650/655/658-test receipts remain historical. All 11 CI checks passed on the prior `a280075` head, not yet this repair. Final published-head CI is checked separately. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
 
 ## What this candidate actually delivers
 
 | Requirement | Implementation and executable evidence | Verdict and boundary |
 |---|---|---|
 | No proposal becomes a completed fact | `outcome_memory.py`, adapter final-proposal journal, session-end reconciliation; `test_outcome_memory.py`, `test_adapter_outcomes.py`, `test_speculative_memory.py` | OBSERVED in fixtures. Exact action, target and argument identity; masked rejection, missing, delayed, duplicate and restart cases covered. No new client callback is invented. |
+| Pending one-shots do not repeat before receipts arrive | Journal semantic suppression, welcome/founder/archivist eligibility, FOCUS menu and final WAIT guard; `test_pending_one_shots.py` | OBSERVED in 11 regressions, including rejection release, different targets/tracks, scope contradictions, full journal and restart. Retained unknowns are local scheduling blocks, not completed facts. Bounded retention eviction and old abandoned records lacking semantic metadata do not establish replay safety. |
 | Goals need consequences, not activity | `agenda.py`; `test_agenda_outcomes.py` | OBSERVED for supported canonical deltas. Missing target, MOVE-only survey, unrelated governance and rejected work cannot complete goals. SUPPLY_PEER and HERALD_DIGEST benefit remain NOT_COMPUTABLE. |
 | Durable objectives and compatible agendas | Stable goal IDs, bounded evidence, refresh preservation, original-goal receipt binding, persisted strategy; agenda and adapter tests | OBSERVED across fixture restarts. Existing unbound agendas remain eligible without genesis. Previously bound agendas require fresh matching evidence. Sequence expiry is not reinterpreted as a cycle count. |
 | Identity-preserving Civic Steward preparation | Immutable six-role `charters.py`, `charter_migration.py`; charter, migration and failure tests | OBSERVED dry-run, atomic apply, interruption, guarded rollback and unchanged identity/history bytes. Internal `founder`, persona name/role, Player identity and role permissions are unchanged. Live activation BLOCKED. |
@@ -66,12 +67,24 @@ Integration findings repaired before the verification receipt:
 
 Release claims are deliberately narrower than the entire long-term program. External review, CI on the published exact head and live acceptance remain separate steps. A green source candidate does not authorize live changes.
 
+## Automated-review repair and qualification, 12:37Z
+
+OBSERVED: automated review finding 4739168720 correctly identified that removing speculative success markers without pending suppression left one-shots eligible until session-end reconciliation. The assertion RED was captured at 12:32:43Z before implementation. Source `5909b196e53ea2c6fbb269322212035cbdef9ffb` adds read-only semantic pending queries, preselection filters for greetings, governance, fossils and focus, and a final WAIT guard before loop breaking. Known rejections release work. Retained unresolved records stay blocked across sessions/restarts within the existing 64-record retention bound. This does not infer acceptance or mutate held tracks. Repeatable resource work stays eligible.
+
+Eleven new tests cover progression to another target, governance-to-lore progression, unknown restart retention, known scope conflict, rejection release, full journal and final WAIT even after repeated WAITs. Exact source qualification:
+
+- Physical Orin isolated-source full suite: 669 tests, 97.504 s, OK, no skips.
+- Repository REVIEW acceptance: 669 Mac official-client tests, 71.303 s, OK, one explicit skip; 669 no-client tests, 12.968 s, OK, 153 explicit skips.
+- Actual-module evaluator: 48 passed, zero failed, digest `a9a051a784af2fd1037d6bfa59478046db5770f1ebbbe45ef547fa7debb068cf`.
+
+No live install, service restart, charter migration, credential or world change occurred. Normal independent review remains required. Older abandoned records without semantic metadata and bounded retention eviction cannot establish safe mutation replay. This is scheduling suppression, not full recovery of every historically ambiguous result.
+
 ## A1-A12 traceability
 
 - A1, A2, A7, A12: `test_charters.py`, `test_charter_migration.py`, `test_agency_failures.py`.
 - A3, A4, A5: `test_agenda_outcomes.py`, `test_outcome_memory.py`, `test_adapter_outcomes.py`.
 - A6: bounded retained state, explicit expiry/block reasons and quiet monitoring are covered. General dependency scheduling, starvation prevention and every repeatedly failing-world scenario are not claimed solved.
-- A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 650-test runs. No policy or RSI reward widening.
+- A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 669-test runs. No policy or RSI reward widening.
 - A9, A10: `test_agency_dashboard.py`, `test_agency_evaluation.py`, charter CLI and failure-injection tests.
 
 ## Remaining program work and gates
