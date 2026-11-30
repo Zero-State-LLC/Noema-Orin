@@ -34,20 +34,20 @@ Rivet selects a specific observed repair project, checks current resources/offer
 
 ## Qualification ledger
 
-Qualified production, test and script source: **`c68ef4f1bd1d254af4df5df055c7c142885a0fc1`**. Later documentation-only commits must retain a zero diff in `src/`, `tests/` and `scripts/` against this pin. Final published-head CI is a separate requirement.
+Qualified production, test and script source: **`776a2b48e4b4faa27da583cec5020666acf52f25`**. Later documentation-only commits must retain a zero diff in `src/`, `tests/` and `scripts/` against this pin. Final published-head CI is a separate requirement.
 
 | Exact-source check, November 30, 2026 | Observed result |
 | --- | --- |
-| Repository REVIEW, official-client source profile | 843 tests OK, one existing optional skip, 75.053 s; completed 14:06:46Z |
-| Repository REVIEW, dependency-free profile | 843 tests OK, 202 explicit SDK-dependent skips, 18.328 s |
-| Physical Orin, existing Python 3.12.3/client interpreter, archived source and empty HOME | 843 tests OK, zero skips, 125.208 s; completed 14:07:46Z |
-| Preserved six-role foundation evaluator | 48 cases passed, zero failed; digest `52e5e6d918f44a0402147c14778e86fc37e5b3260c62d853cd2aefff8f20fe40` |
-| Phase II evaluator, Mac and physical Orin | 13 scenarios passed on both; same module digest `4467dab96e5d94fbd0e506ced4192219ee4787d7ca6cd62714d9f7de01414fcb` |
-| Additional checks | Agent/docs machines, native JavaScript syntax and whitespace checks passed |
+| Repository REVIEW, official-client source profile | 850 tests OK, one existing optional skip, 76.235 s; completed 14:22:17Z |
+| Repository REVIEW, dependency-free profile | 850 tests OK, 209 explicit SDK-dependent skips, 21.021 s |
+| Physical Orin, existing Python 3.12.3/client interpreter, archived source and empty HOME | 850 tests OK, zero skips, 132.556 s; completed 14:23:25Z |
+| Preserved six-role foundation evaluator | 48 cases passed, zero failed; digest `23b7a4e500d40a714ff0edbebed5daf515dbdcfec98e665d0f17d25f7c85ad1e` |
+| Phase II evaluator, Mac and physical Orin | 13 scenarios passed on both; same module digest `a5ae7340db6353e93b969b105482a15fb691c48961ae61de2ea0776c6daea3ef` |
+| Additional checks | Agent/docs machines, native JavaScript syntax and base-relative whitespace checks passed |
 
-The physical harness used `env -i` with an empty isolated HOME, the existing `/home/scrimshawlife/noema-players/.venv/bin/python`, and no package installation. Python `resource.getrusage(RUSAGE_CHILDREN)` reported test-process maximum RSS 49,076 KiB. This is a fixture test-process high-water mark, not six-agent RAM, GPU, model-server or service performance. Physical evaluator measurement was 1,213.139 ms and 203,076 Python-traced peak bytes. The Mac evaluator measured 147.310 ms and 331,141 bytes. These measurements are not directly comparable fleet benchmarks and do not establish a performance improvement.
+The physical harness used `env -i` with an empty isolated HOME, the existing `/home/scrimshawlife/noema-players/.venv/bin/python`, and no package installation. Harness elapsed time was 133.605 s; Python `resource.getrusage(RUSAGE_CHILDREN)` reported test-process maximum RSS 54,556 KiB. This is a fixture test-process high-water mark, not six-agent RAM, GPU, model-server or service performance. Physical evaluator measurement was 1,266.653 ms and 203,308 Python-traced peak bytes. The Mac evaluator measured 213.863 ms and 331,491 bytes. These measurements are not directly comparable fleet benchmarks and do not establish a performance improvement.
 
-Earlier 830/842-test receipts remain historical checkpoints, not substitutes for this exact-source acceptance.
+Earlier 830/842/843-test receipts, including qualified `c68ef4f` and whitespace-only `c4078a8`, remain historical checkpoints, not substitutes for this repaired exact-source acceptance.
 
 The longitudinal evaluator currently exercises 13 actual-module fixture scenarios, including observation-only versus accepted contribution, dependency failure, restart, ambiguity, scope isolation, quiet behavior, bounded resources and mutation controls. [EVALUATION.md](EVALUATION.md) records scenario semantics and limitations. Scripted observation stages are not live sessions. Fixture `--measure` is evaluator Python allocation/time, not six-agent RSS, power or GPU latency.
 
@@ -63,9 +63,21 @@ Root reviewed the candidate against the spec and authority invariants, then adde
 4. stop controls being checked too late;
 5. conflicting `protocol_version` aliases bypassing scope compatibility checks;
 6. shared restoration observations being confused with accepted actor contributions;
-7. an accepted receipt's before-condition contradicting a stored observation at the same sequence.
+7. an accepted receipt's before-condition contradicting a stored observation at the same sequence;
+8. raw receipt namespace fields being dropped before strict reconciliation, allowing contradictory profile/protocol/Controller metadata to reach durable memory or project credit.
+
+Finding `4740368020` was independently reported on PR #305. Assertion RED reproduced 32 failing subcases before the repair. The strict consumer now validates the original receipt mapping and persisted next-observation fallback before projection, semantic markers, agenda progress, callbacks or processed checkpoints. Explicit conflicting or invalid namespace/identity aliases stay unknown; a later correct receipt can reconcile exactly once. A report with scope mismatches cannot supply accepted transition labels. Legacy consumers retain their existing validation contract. Seven SDK-backed regression methods cover these boundaries.
+
+CI additionally exposed a Python 3.10-only test-fixture authorizer reset. Both resets now use an explicit `SQLITE_OK` callback without weakening any assertion. Local simulated-version RED/GREEN is not a substitute for the final native Python 3.10 CI jobs. Earlier committed whitespace-only fixture lines were removed after the base-relative CI check caught them; AST equivalence was verified.
 
 Dedicated tests exercise actual SDK proposal/report types where available. Shared contribution publication additionally requires an exact accepted journal match, explicit terminal settlement, full original/after scope, advancing sequence and original-target condition improvement. Repeated reports are fenced by original evidence identity. No automatic mutating retry is introduced. This coordinator review is not independent human approval or a comprehensive security certification. [SECURITY.md](SECURITY.md) retains unresolved boundaries rather than hiding them.
+
+### Pocock review axes
+
+- **Standards, coordinator review:** reuse the existing agenda, journal and SQLite stores, preserve explicit ownership and authority checks, keep dependency-free unittest discovery, bound persistence and redacted projections, and retain stop controls. The base-relative whitespace check and native Python matrix are acceptance gates, not rules to waive. The Python 3.10 fixture repair preserves all assertions.
+- **Spec, coordinator review:** tickets #299–304 map to the capability/evidence table above. Scope isolation and receipt lifecycle are tested through actual adapter paths. Consequence work remains approved Stage 1; office actions, causal reflection gains, global GPU arbitration and live efficacy are explicitly not delivered. The staged client/world/install/canary gates remain unresolved dependencies, not inferred success.
+
+These are separate coordinator assessments. Independent GitHub review supplied the raw-receipt P1, and normal human source approval remains pending. No swarm implementer is represented as an independent reviewer.
 
 ## Operator decisions and stop gates
 

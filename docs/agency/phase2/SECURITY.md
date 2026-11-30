@@ -33,6 +33,12 @@ Relationships use bounded actual `Memory.relations` receipt/contact evidence, pr
 
 A proposal milestone is pending until reconciled against exact accepted, identity-bound canonical before/after evidence. Local prose, a predicted consequence, a selected goal or an action's submission is not completion. Agenda selection cannot reserve world resources. Dependency failure, missing resource evidence and ambiguous settlement require suspension/unknown, not optimistic success: `src/noema_orin/agenda.py (AgendaManager.active_step)`, `AgendaManager.mark_progress`. Root's integrated planner may add more constraints, but no projection may weaken these boundaries.
 
+## Raw receipt validation before cognitive writes
+
+PR #305 independent finding `4740368020` identified that lossy snapshot projection discarded explicit local namespace contradictions. The strict Phase II `OutcomeJournal.reconcile` consumer now validates the raw receipt mapping before SDK normalization or projection and validates preserved next-journal observations before fallback use. Conflicting world/genesis/Player aliases or present invalid/mismatched profile, protocol, protocol_version or Controller fields keep that row unknown and unprocessed. No semantic marker, relationship receipt, agenda progress or shared contribution may precede that check. Reports with any scope mismatch do not supply accepted transition labels. A corrected, consistently scoped exact receipt remains eligible for idempotent reconciliation. Legacy consumers without the strict validator retain their existing behavior.
+
+Seven actual-adapter regression methods exercise contradictions, invalid types, next-observation fallback, semantic welcome markers, transition labeling, absent/matching metadata and exactly-once corrected retries. This is source evidence, not authentication of arbitrary dictionaries or permission for live activation.
+
 ## Advisory admission and unresolved reboot clock domain
 
 `SQLiteAdmission` serializes bounded queue/lease rows in the existing scoped map connection. Explicit finite resource names, capacity, policy matching, row bounds, transaction failure, invalid pressure and stop checks fail closed. A lease is local advisory coordination, not an engine reservation or permission to submit. There is no network bypass on denial: `src/noema_orin/admission.py:53-111`, `:145-279`.
