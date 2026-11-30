@@ -32,6 +32,20 @@ class EvaluationTests(unittest.TestCase):
         self.assertNotIn('PRIVATE', json.dumps(report))
         self.assertNotIn('private-room', json.dumps(report))
 
+    def test_screen_uses_distinct_scored_sessions_not_all_holdout_sessions(self):
+        train = [turn(f'train-{s}', s, i) for s in range(15) for i in range(2)]
+        holdout = [turn(f'test-{s}', 100+s, i) for s in range(5) for i in range(6)]
+        ready = evaluate(train + holdout)['by_verb']['WAIT']
+        self.assertEqual((ready['scored'], ready['scored_sessions'], ready['screening_status']),
+                         (30, 5, 'MEETS_EVIDENCE_FLOOR'))
+        self.assertGreater(ready['brier'], ready['baseline_brier'])
+        # Same number of scored turns, but the fifth session has no known outcome.
+        sparse = holdout[:-6] + [turn('test-0', 100, i) for i in range(6, 12)]
+        sparse += [turn('test-4', 104, ok=None)]
+        not_ready = evaluate(train + sparse)['by_verb']['WAIT']
+        self.assertEqual((not_ready['scored'], not_ready['scored_sessions'], not_ready['screening_status']),
+                         (30, 4, 'INSUFFICIENT_EVIDENCE'))
+
     def test_no_future_or_session_overlap(self):
         self.assertEqual(evaluate([turn('one', 1), turn('one', 10, 1)])['status'], 'NOT_COMPUTABLE')
         self.assertEqual(evaluate([turn('a', 1), turn('b', 2), turn('a', 3, 1)])['status'], 'NOT_COMPUTABLE')
