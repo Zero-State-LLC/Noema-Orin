@@ -1,6 +1,6 @@
 # Persistent agency delivery and continuation
 
-Status: source implemented and locally verified, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Implementation checkpoint `b047d7074426f4fa2452b119c6af4e6b7020efe7` was checked on November 30, 2026. Later identity-consistency hardening and test-only cleanup require a fresh exact-head receipt below; earlier test results remain historical.
+Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Implementation checkpoint `b047d7074426f4fa2452b119c6af4e6b7020efe7` was checked on November 30, 2026. Later identity-consistency hardening and test-only cleanup are qualified at `480680b138ea28d03dcbd4aec07b6829c2fbdb25` below; earlier test results remain historical. All 11 published-source CI checks passed at that head. A documentation-only receipt follows it and needs its own exact-head CI. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
 
 ## What this candidate actually delivers
 
@@ -32,6 +32,18 @@ All commands ran during this turn on the checked implementation bytes:
 | Syntax and state | `node --check` dashboard app, agent-machine check and docs-machine check passed |
 
 The Orin qualification copied source to an isolated test directory only. It did not install a package, apply a charter, read private agent cognition, restart a service, invoke gameplay, alter an environment file or change world state. Live controllers still use their previously installed code. Read-only resource samples in EVALUATION.md describe the existing faulted runtime, not this candidate under healthy fleet load.
+
+## Hardened source qualification, 12:25Z
+
+Checked revision `480680b138ea28d03dcbd4aec07b6829c2fbdb25` includes the identity-consistency guard and explicit dashboard test connection cleanup. The earlier checkpoints remain historical.
+
+- Mac official-client profile: **658 tests in 68.731 s, OK, one skip**.
+- Repository acceptance: **658 official-client tests in 68.965 s, OK, one skip**, then **658 no-client tests in 14.276 s, OK, 142 explicit skips**. The machine advanced to REVIEW at 12:24:59Z.
+- Isolated physical Orin source: **658 tests in 96.701 s, OK, zero skips**. No live installation, restart or migration.
+- Actual-module evaluator: **48 passed, zero failed**, module digest `1465d26f5ef09924389a5b4a440524d5804fb1a472f85c74717d486df92036c5`. The measured Mac sample was 303.603 ms and 950,432 peak traced Python bytes, not inference or fleet RSS.
+- Packet links, whitespace, dashboard JavaScript syntax and agent/docs checks passed. Existing optional-client fixture ResourceWarnings are not claimed eliminated globally.
+
+Any subsequent documentation-only commit preserves these source and test bytes. Published-head CI remains a separate exact-head requirement and normal source review remains pending.
 
 ## Complementary-role integration checkpoint
 

@@ -87,3 +87,15 @@ ssh -o BatchMode=yes -o ConnectTimeout=8 orin \
 - Strategy quality: all six real strategy functions are invoked, but deterministic need categories do not prove intelligent choices or institutional benefit.
 - SUPPLY_PEER/HERALD_DIGEST useful outcomes, independent observation-to-benefit attribution, long-run welfare and causal before/after effects: **NOT_COMPUTABLE** with these fixtures.
 - Optional real-client transport, model selection, private-memory recall quality, policy admission, long-running queueing, crash-at-every-write behavior and whole-fleet deployment acceptance remain separate suite/runbook responsibilities. This 48-case evaluator does not replace them.
+
+## Hardened source checkpoint, November 30 at 12:25Z
+
+OBSERVED source `480680b138ea28d03dcbd4aec07b6829c2fbdb25`, published in Orin#297:
+
+- Physical Orin isolated-source suite: 658 tests in 96.701 s, OK, no skips. No package installation, migration or service changes.
+- Mac official-client profile: 658 tests in 68.731 s, OK, one explicit skip. Repository REVIEW acceptance separately passed both profiles: 658 tests with one and 142 explicit skips.
+- Six-role actual-module evaluation: 48 passed, zero failed. Module digest `1465d26f5ef09924389a5b4a440524d5804fb1a472f85c74717d486df92036c5`.
+- Measured Mac evaluator run: 303.603 ms, 950,432 peak traced Python bytes. This is neither model throughput nor fleet RSS.
+- The suite includes five complementary-role integration cases and three identity-consistency regressions. Known contradictory Player/world/genesis attribution stays unknown rather than creating local completion facts.
+
+Historical 650/655-test checkpoints above remain intact. No live effectiveness comparison, activation qualification or independent adversarial approval is inferred from this receipt. Normal source review and separately authorized deployment remain gates.
