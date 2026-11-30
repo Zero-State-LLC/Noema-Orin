@@ -1,0 +1,114 @@
+"""Explicit source-only rollout safety composition. Not live admission authority."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from pathlib import Path
+import time
+
+from .host_admission import HostAdmission, system_boot_domain
+from .inference_deadline import run_request
+from .scope import PersistenceScope
+
+
+@dataclass(frozen=True)
+class RolloutRuntime:
+    scope: PersistenceScope
+    host_gate: HostAdmission
+    timeout: float
+    pressure_probe: object
+    minimum_available_mib: int
+
+    def pressure(self) -> float:
+        """Read current hardware, never a cached/configured zero-load default."""
+        started = time.monotonic()
+        try:
+            sample = self.pressure_probe()
+            gpu, memory = sample['gpu_load_pct'], sample['mem_avail_mib']
+            if any(isinstance(v, bool) or not isinstance(v, (int, float))
+                   or not math.isfinite(v) for v in (gpu, memory)):
+                raise ValueError
+            if not 0 <= gpu <= 100 or memory < 0 or time.monotonic() - started > 2:
+                raise ValueError
+            return 1.0 if memory <= self.minimum_available_mib else gpu / 100.0
+        except Exception:
+            raise RuntimeError('inference_unknown_pressure') from None
+
+    def run(self, adapter, system, user, *, num_predict, tier, response_format):
+        host = self.host_gate.acquire(stop=adapter.stop)
+        if not host.granted:
+            raise RuntimeError('inference_host_' + host.reason)
+        try:
+            adapter._check_phase2_stop()
+
+            request = {
+                'base_url': adapter.base_url, 'model': adapter.model,
+                'timeout': adapter.timeout, 'system': system, 'user': user,
+                'num_predict': num_predict, 'tier': tier,
+                'response_format': response_format,
+                'breaker': {'consecutive_failures': adapter.breaker.consecutive_failures,
+                            'open_until_ts': adapter.breaker.open_until_ts},
+                'cloud': getattr(adapter, 'stats_cloud', 0),
+            }
+            # Fresh interpreter receives only explicit inference inputs. It does
+            # not copy SDK sessions, stores, native threads or host lock FDs.
+            payload = run_request(request, timeout=self.timeout, stop=adapter.stop)
+            # Publish only known backend telemetry after a complete successful IPC.
+            if (type(payload) is not dict or type(payload.get('answer')) is not dict
+                    or type(payload.get('flags')) is not list or len(payload['flags']) != 3
+                    or any(type(v) is not bool for v in payload['flags'])
+                    or type(payload.get('cloud')) is not int or payload['cloud'] < 0
+                    or type(payload.get('failures')) is not int or payload['failures'] < 0
+                    or type(payload.get('open_until')) not in (int, float)
+                    or not math.isfinite(payload['open_until'])):
+                raise RuntimeError('inference_worker_failed')
+            for key, value in zip(('_last_local_s1', '_last_local', '_last_remote'), payload['flags']):
+                setattr(adapter, key, value)
+            adapter.stats_cloud = payload['cloud']
+            adapter.breaker.consecutive_failures = payload['failures']
+            adapter.breaker.open_until_ts = payload['open_until']
+            return payload['answer']
+        finally:
+            # The deadline helper has reaped its child before this is reached.
+            self.host_gate.release(host.lease)
+
+
+def prepare(client, adapter, *, expected_scope, root, mind, host_root, stop,
+            timeout, pressure_probe, minimum_available_mib):
+    """Verify one official read before opening any scoped cognition.
+
+    Expected scope is only a comparison. This API neither installs nor starts a
+    Controller, submits actions, enrolls, migrates charters or enables the CLI.
+    """
+    from .official_client import read_authenticated_observation
+    from .scope import require_scope
+
+    scope = require_scope(expected_scope)
+    if getattr(adapter, 'phase2_enabled', False):
+        raise ValueError('rollout runtime already configured')
+    if (stop is None or not callable(getattr(stop, 'is_set', None))
+            or not callable(pressure_probe)
+            or isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or not 0 < timeout <= 55
+            or type(minimum_available_mib) is not int or not 64 <= minimum_available_mib <= 32768
+            or any(not Path(p).is_absolute() for p in (root, mind, host_root))):
+        raise ValueError('invalid rollout safety policy')
+    try:
+        if stop.is_set():
+            raise ValueError('rollout stopped')
+        # Probe the platform before observation, but create no files or stores.
+        system_boot_domain()
+    except Exception:
+        raise ValueError('rollout safety unavailable') from None
+    runtime = RolloutRuntime(scope, HostAdmission(Path(host_root)), float(timeout),
+                             pressure_probe, minimum_available_mib)
+    context = read_authenticated_observation(client, scope)
+    adapter.configure_phase2(root=root, mind=mind, controller_id=scope.controller_id,
+                             profile=scope.profile, protocol=scope.protocol,
+                             expected_player=scope.player_id)
+    adapter.stop = stop
+    adapter.rollout_runtime = runtime
+    if not adapter._bind_phase2(context['canonical']):
+        raise ValueError('rollout persistence unavailable')
+    adapter.begin_phase2_session()
+    return context
