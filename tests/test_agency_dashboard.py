@@ -1,4 +1,5 @@
 """Public agency telemetry never copies private controller state."""
+import contextlib
 import json
 import tempfile
 import unittest
@@ -112,7 +113,7 @@ class AgencySummaryTests(unittest.TestCase):
             (mind / 'quarantine.jsonl').write_text(json.dumps({'reason': secret}) + '\n')
             (mind / 'rsi_state.json').write_text(json.dumps({'reasoning': secret}))
             (mind / 'policy_knobs.json').write_text(json.dumps({'private_prompt': secret}))
-            with sqlite3.connect(mind / 'memory.db') as db:
+            with contextlib.closing(sqlite3.connect(mind / 'memory.db')) as db, db:
                 db.execute('CREATE TABLE facts (text TEXT, stale INTEGER)')
                 db.execute('INSERT INTO facts VALUES (?, 0)', (secret,))
                 db.execute('CREATE TABLE relations (note TEXT)')

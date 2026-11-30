@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .rsi import load_agenda, save_agenda
+from .outcome_memory import observation_identity_conflicts
 
 AGENDA_REFRESH_TURNS = 10
 MAX_AGENDA_STEPS = 5
@@ -359,10 +360,9 @@ class AgendaManager:
                 not step.created_seq <= before_seq < after_seq == seq):
             unknown("noncausal_observation")
             return
-        for key in ("world_id", "genesis_id", "genesis_hash"):
-            if key in before and key in canonical and before[key] != canonical[key]:
-                unknown("world_mismatch")
-                return
+        if observation_identity_conflicts(before, canonical):
+            unknown("world_mismatch")
+            return
         room = _mapping(canonical.get("location")).get("room_id")
         if step.target_room is not None and room != step.target_room:
             unknown("room_mismatch")

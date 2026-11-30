@@ -38,6 +38,31 @@ class OutcomeTests(unittest.TestCase):
         j.begin_session()
         return j
 
+    def test_contradictory_observed_identity_never_writes_completion_facts(self):
+        for key in ("self", "world", "world_id", "genesis_id", "genesis_hash"):
+            with self.subTest(key=key):
+                journal, memory, pending = self.journal(), Memory(), proposal()
+                journal.note({"sequence": 1, key: "identity.old"}, pending)
+                counts = journal.reconcile([turn(pending, after={"sequence": 2, key: "identity.new"})], memory)
+                self.assertFalse(memory.rows, "a contradictory canonical identity cannot authorize a fact")
+                self.assertEqual(counts["accepted"], 0)
+                self.assertEqual(counts["unknown"], 1)
+                self.assertEqual(journal.rows[0]["status"], "unknown")
+
+    def test_snapshot_budget_retains_observed_identity_conflict_guard(self):
+        journal, memory, pending = self.journal(), Memory(), proposal()
+        before = {"sequence": 1, "self": "player.original", "world": "Original Reach",
+                  "world_id": "world.original", "genesis_id": "genesis.original",
+                  "entities": [{"entity_id": "entity." + str(n),
+                                "inventory": [{"item_id": "item." + "x" * 100 + str(k)} for k in range(24)]}
+                               for n in range(24)]}
+        journal.note(before, pending)
+        self.assertTrue(journal.rows[0]["before"]["snapshot_truncated"])
+        self.assertEqual(journal.rows[0]["before"].get("self"), "player.original")
+        counts = journal.reconcile([turn(pending, after={"sequence": 2, "self": "player.other"})], memory)
+        self.assertFalse(memory.rows)
+        self.assertEqual(counts["unknown"], 1)
+
     def test_terminal_accepted_and_duplicate(self):
         j, m, p = self.journal(), Memory(), proposal()
         j.note({"sequence": 1, "location": {"room_id": "room.a"}}, p)

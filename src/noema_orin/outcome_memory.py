@@ -55,6 +55,17 @@ def _identity(proposal: Any) -> str:
                     "arguments": _get(proposal, "arguments") or {}})
 
 
+def observation_identity_conflicts(before: Mapping, after: Mapping) -> bool:
+    """Reject contradictory observed identity without inventing absent evidence.
+
+    This is a consistency guard, not an independent activation/binding proof.
+    The hosted SDK's world label is compared only with another world label.
+    """
+    return any(before.get(key) is not None and after.get(key) is not None
+               and before[key] != after[key]
+               for key in ("self", "world", "world_id", "genesis_id", "genesis_hash"))
+
+
 def _snapshot(value: Any) -> dict:
     def clean(v, depth=0, key=None):
         if depth > 5:
@@ -75,7 +86,8 @@ def _snapshot(value: Any) -> dict:
     result = clean(value) if isinstance(value, Mapping) else {}
     # Keep essential scalar/room context if a structural list exhausts the budget.
     if len(json.dumps(result)) > MAX_SNAPSHOT_BYTES:
-        result = {k: result[k] for k in ("sequence", "cycle", "resources", "location") if k in result}
+        result = {k: result[k] for k in ("sequence", "cycle", "self", "world", "world_id", "genesis_id",
+                                        "genesis_hash", "resources", "location") if k in result}
         if isinstance(result.get("location"), dict):
             result["location"] = {"room_id": result["location"].get("room_id")}
         result["snapshot_truncated"] = True
@@ -278,6 +290,12 @@ class OutcomeJournal:
                 # A later pre-action observation can corroborate an independently
                 # accepted receipt, never establish acceptance on its own.
                 after = self.rows[index + 1]["before"]
+            if after is not None and observation_identity_conflicts(row["before"], after):
+                # Matching proposal bytes do not excuse contradictory canonical identity.
+                # Keep the receipt unresolved and make no durable fact or progress write.
+                counts["mismatch"] += 1
+                counts["unknown"] += row["status"] == "unknown"
+                continue
             if outcome["ok"] and not duplicate:
                 for text, kind, room in row["markers"]:
                     if memory is not None:

@@ -18,6 +18,15 @@ class AgendaOutcomeTests(unittest.TestCase):
     def manager(self, goal="REPAIR_INFRA", target="infra.1", room="room.work"):
         return AgendaManager(steps=[AgendaStep(goal, room, target, created_seq=1, expires_seq=50)])
 
+    def test_legacy_unbound_goal_rejects_known_player_and_world_label_conflicts(self):
+        for key in ("self", "world", "world_id", "genesis_id", "genesis_hash"):
+            with self.subTest(key=key):
+                manager = self.manager()
+                manager.mark_progress(canonical={**observation(80), key: "identity.new"}, action="REPAIR",
+                                      target_id="infra.1", current_seq=11, outcome={"ok": True},
+                                      before={**observation(seq=10), key: "identity.old"})
+                self.assertNotEqual(manager.steps[0].status, "done")
+
     def test_proposal_alone_never_completes(self):
         manager = self.manager()
         manager.mark_progress(canonical=observation(80), action="REPAIR", target_id="infra.1", current_seq=11)

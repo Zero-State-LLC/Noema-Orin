@@ -1,6 +1,6 @@
 # Persistent agency delivery and continuation
 
-Status: source implemented and locally verified, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Checked implementation revision: `b047d7074426f4fa2452b119c6af4e6b7020efe7`, November 30, 2026. Documentation and integration-test follow-ups do not change these implementation bytes.
+Status: source implemented and locally verified, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Implementation checkpoint `b047d7074426f4fa2452b119c6af4e6b7020efe7` was checked on November 30, 2026. Later identity-consistency hardening and test-only cleanup require a fresh exact-head receipt below; earlier test results remain historical.
 
 ## What this candidate actually delivers
 
@@ -48,6 +48,9 @@ Integration findings repaired before the verification receipt:
 3. Proposal generation still wrote notice/publication markers and SUPPLY relationship evidence. These now wait for matching accepted receipts; notice equality uses opaque hashes, not raw text in the journal.
 4. Accepted/rejected journal rows must not count as pending unknown. Mixed-status dashboard tests protect the counter.
 5. Missing canonical genesis must not be filled from configuration or a fixture. Activation is revoked on current identity mismatch, malformed configuration and missing evidence. A failed opted-in plan waits rather than falling back to inference or wandering.
+
+6. Matching proposal bytes did not reject contradictory canonical Player/world labels before receipt-derived facts, and oversized snapshots dropped their identity scalars. Assertion-red tests reproduced both defects. One consistency guard now protects journal facts and legacy unbound agenda deltas, retaining observed identity through truncation. Missing fields still do not manufacture activation proof.
+7. A dashboard test used SQLite's transaction context as if it closed the connection. Tracemalloc plus per-test garbage collection reproduced the leaked handle caught later by the memory-sync suite. Explicit closing preserves the transaction and removes the leak without suppressing ResourceWarning or weakening the check.
 
 Release claims are deliberately narrower than the entire long-term program. External review, CI on the published exact head and live acceptance remain separate steps. A green source candidate does not authorize live changes.
 
