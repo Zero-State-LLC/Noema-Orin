@@ -24,6 +24,8 @@ The existing `evaluate-consequence.py` report compares the candidate with the gl
 
 `known_label_coverage` is `scored / known_outcomes`, where `known_outcomes` excludes unknown, ambiguous and outage outcomes. It is `NOT_COMPUTABLE` with no known labels and zero when labels exist but every prediction abstained. The existing `prediction_coverage` and per-verb `coverage` still count any prediction over all eligible holdout turns, even when its outcome is unknown. These metrics qualify offline evidence only; they do not enable ranking or vetoes.
 
+The predeclared screening floor per allowlisted action is 30 scored holdout turns across at least five distinct **scored** holdout sessions and at least 80% known-label coverage. Only aggregate session counts are exported, not session IDs. `screening_status` is `MEETS_EVIDENCE_FLOOR` or `INSUFFICIENT_EVIDENCE`; the mixed `OTHER` bucket is `NOT_APPLICABLE`. Meeting the floor is separate from beating the baseline and neither is authority to change policy.
+
 ## Actual scenarios and checks
 
 The report's `sessions` metrics count scripted observation stages, not live sessions or actual network/session-loop execution. Actual reopen/serialization boundaries are called out below. Fixture observations are supplied facts. The harness has no world simulator and does not generate consequences from actions.
