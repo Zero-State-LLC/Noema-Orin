@@ -660,3 +660,5 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - Still scored: a landed action, a landed re-entry, a persona code among world codes (`BUDGET_EXCEEDED`, `FORBIDDEN`, a masked `FORBIDDEN`), and no refusal at all. `rejection_summary` output is unchanged.
   - End to end through `players.main()` with the real client: a session whose commands all get `RETRYABLE_TRANSPORT` ends `circuit_breaker` with `rsi` null and no baseline sample; one ended by `BUDGET_EXCEEDED` is still scored BASELINE.
   - 5 fail on `5668068`, each by assertion. Full suite on the Orin: 517 OK.
+
+- **Amendment (11-30 07:23Z, rollout).** Canary m06 from 06:46:52Z: 30 turns, normal duration end, zero tracebacks. Widen 07:18:14Z to 07:22:41Z, stops 0.17 to 0.39 s, no SIGKILL. All seven units took turns with zero tracebacks, world ACTIVE. No qualifying live outage session has exercised the new skip rule yet.
