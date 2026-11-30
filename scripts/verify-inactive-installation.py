@@ -84,6 +84,18 @@ def check_metadata(dist, prefix, wheel):
         require(metadata.read_bytes() == archive.read(directory.name + '/METADATA'))
 
 
+def check_startup_hooks(site):
+    """Refuse site entries Python's site module can execute at startup.
+
+    Every acceptance child would run them before any guarded code. This catches
+    drift; it cannot defend against a hook built to subvert this interpreter.
+    """
+    safe_path(site)
+    require(not any(entry.name.endswith('.pth')
+                    or entry.name.split('.', 1)[0] in ('sitecustomize', 'usercustomize')
+                    for entry in site.iterdir()))
+
+
 GUARD = '''import sys, socket, resource, signal
 
 # The sink is capped by the kernel while the child runs, not after it exits.
@@ -196,6 +208,7 @@ def verify(candidate_root, orin_sha256, client_sha256):
         require(spec is not None and spec.origin is not None)
         origin = safe_path(Path(spec.origin))
         require(origin.is_relative_to(prefix))
+        check_startup_hooks(origin.parent.parent)
         check_wheel(wheel, origin.parent, package)
     with tempfile.TemporaryDirectory(prefix='inactive-acceptance-') as temporary:
         sandbox = Path(temporary).resolve()

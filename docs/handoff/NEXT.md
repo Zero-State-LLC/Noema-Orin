@@ -8,12 +8,13 @@ SDK0.3.0 wheel `9cb416d0` are installed in private candidate
 `~/noema-inactive-m03-THY3CMwG/.venv`, not the running environment. Actual installed
 Orin acceptance passed22:07:36Z and SDK acceptance passed22:08:42Z. All73/29 package
 members match pinned artifacts, safe CLI gates refuse, and six resident PIDs,
-restart counts and production package bytes remained unchanged. Independent
-review then exposed verifier-only bytecode, metadata-path and output-bound gaps.
-Tests-first repairs preserve all original controls. Repaired actual-host Orin
-acceptance passed at 22:23:38Z, SDK acceptance at 22:24:16Z, and the repeated
-production comparison again showed unchanged six resident processes/restarts
-and public package bytes. No wheel was reinstalled or selected. Production SDK
+restart counts and production package bytes remained unchanged. Two rounds of
+independent review then exposed verifier-only bytecode, metadata-path and
+output-bound gaps, and one CI job exposed a test-fixture race. Tests-first
+repairs preserve all original controls. Final actual-host Orin and SDK
+acceptance both passed at 22:47:27Z, and the production comparison at 22:47:28Z
+again showed unchanged six resident processes/restarts and public package
+bytes. No wheel was reinstalled or selected. Production SDK
 is still 0.2.0. No service restart, private migration, live call or dashboard
 selection occurred. Full bounded evidence and commands:
 [INACTIVE-INSTALLATION.md](../agency/rollout/INACTIVE-INSTALLATION.md).

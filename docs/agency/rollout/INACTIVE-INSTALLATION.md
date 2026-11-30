@@ -82,10 +82,11 @@ disposable sandbox with socket operations denied. No observation was sent.
 ## Independent-review hardening
 
 The 22:07 and 22:08 acceptance results above are initial checkpoints, not the
-final verification receipt. Independent review identified two executable-cache
-and metadata-path gaps in the SDK verifier, and an executable-cache and
-write-time output-bound gap in the Orin verifier. These do not establish a
-corrupt installation, but the original checks alone were insufficient proof.
+final verification receipt. Two rounds of independent review found
+verifier-only gaps: unchecked-hash and sourceless bytecode that could run
+instead of verified source, metadata read through symlinks, and an output limit
+enforced only after the child exited. None establishes a corrupt installation,
+but the original checks alone were insufficient proof.
 
 Before repairing Orin acceptance, unchanged source `f9d018c2` reproduced four
 assertion failures: unchecked-hash bytecode executed `stale` instead of verified
@@ -100,20 +101,38 @@ on each child output sink while it runs. The existing 20-second child timeout
 and post-read size checks remain. This helper is qualified on macOS and Linux,
 not asserted portable to platforms without those POSIX resource controls.
 
-The unchanged final focused suite passed **12 tests** on both native macOS and
-Linux Python 3.12 with networking disabled. At **22:23:38Z**, the root reran the
-final repaired helper against the same physical candidate and received
-`PASS INACTIVE_INSTALLATION`. Final helper SHA-256:
-`f8a7fe61da08934039e67e395958672a7a2b73e278fe3f11920dd72eb0cd2f9b`.
-The repair changes verification helpers only. No wheel, installed package,
-production service, private state or selection configuration is changed. The
-companion repaired SDK check and unchanged-production receipt, followed by
-complete owning checks and fresh independent review, are recorded on the source
-PRs after the helper hashes are frozen.
+Site `.pth`, `sitecustomize` and `usercustomize` entries run at interpreter
+startup, before any guard. The helper now refuses a candidate site directory
+containing them before any child runs. Three assertion REDs, with a passing
+hook-free control, preceded that check. It detects drift only: a hook built to
+subvert the verifier's own interpreter would already have run. A regression
+test for sourceless bytecode also passes, because the exact member set already
+counts such files as drift.
+
+Exact-head CI on `90ace393` failed one job (Ubuntu, Python 3.11, no SDK):
+`test_oversized_response_is_sanitized` received no error. The test's fixture
+server closed its socket without reading the request body, so Linux could send
+a reset that discarded the reply before the client read it. The client then
+returned an empty answer. Using the real client against the fixture on Linux,
+replies were lost in 4 of 60 calls, 49 of 60 with a 100 KB request and 14 of 60
+under CPU load, and in 0 of 60 for each case after the fix. The fixture now
+reads the whole request body before replying. The expected error and 3-second
+deadline are unchanged, and no runtime source changed.
+
+The final focused suite passes **14 tests** natively, with all original eight
+unchanged. At **22:47:27Z** the final helper returned
+`PASS INACTIVE_INSTALLATION` against the same physical candidate. Final helper
+SHA-256: `9855c620fae5183674db2f4d1ce27f67e7755c8300dea5a004abafc3da342d7c`.
+The 22:23:38Z run of an intermediate helper is superseded. These repairs change
+verification helpers and one test fixture only. No wheel, installed package,
+production service, private state or selection configuration is changed.
+Complete owning checks and fresh independent review are recorded on the source
+PRs.
 
 ## Production preservation and rollback
 
-Immediately before installation and again at **22:07:59Z**, a restricted helper
+Immediately before installation, again at **22:07:59Z** and after each verifier
+repair, most recently **22:47:28Z**, a restricted helper
 read only public installed package source and systemd process metadata. The
 complete before/after results were identical:
 
