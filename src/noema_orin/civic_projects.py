@@ -163,6 +163,7 @@ class SharedProjects:
             row = self._row(project_id)
             if (row is None or row["target_id"] != e["target_id"]
                     or e["before_sequence"] < row["need_sequence"]
+                    or (e["before_sequence"] == row["sequence"] and e["before_condition"] != row["condition"])
                     or row["sequence"] + self.ttl < self._clock()):
                 return False
             receipt = _hash([self.scope, e["receipt_id"]])

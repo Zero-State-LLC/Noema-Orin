@@ -160,6 +160,17 @@ class CivicProjectTests(unittest.TestCase):
         self.assertEqual(store.observe(self.observation(), []), 0)
         self.assertFalse(store.record_outcome(project, [], self.evidence()))
 
+    def test_same_sequence_before_condition_conflict_cannot_contribute(self):
+        store = self.store()
+        store.observe(self.observation(), "surveyor")
+        project = store.current_rows()[0]["project_id"]
+        for condition in (0, 10, 30):
+            with self.subTest(condition=condition):
+                self.assertFalse(store.record_outcome(project, "custodian", self.evidence(before_condition=condition)))
+                self.assertEqual(store.snapshot()["contributions"], 0)
+        self.assertTrue(store.record_outcome(project, "custodian", self.evidence()))
+        self.assertEqual(store.snapshot()["completed"], 1)
+
     def test_caller_transaction_untouched(self):
         store = self.store()
         self.world.db.execute("CREATE TABLE caller(value)")
