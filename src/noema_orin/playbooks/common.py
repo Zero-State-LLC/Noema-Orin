@@ -131,7 +131,7 @@ def step_agenda_route(ctx: PlaybookContext) -> PlaybookResult | None:
     mgr = getattr(ctx.adapter, "agenda_manager", None)
     if mgr is None or ctx.seq is None:
         return None
-    step = mgr.active_step(int(ctx.seq))
+    step = mgr.active_step(int(ctx.seq), observed_budgets=ctx.canonical.get("resources"))
     if step is None or not step.target_room or step.target_room == ctx.room_id:
         return None
     move = route_to_room(ctx, step.target_room)

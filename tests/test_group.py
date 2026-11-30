@@ -97,13 +97,35 @@ class GroupCliTests(unittest.TestCase):
 
     def test_sigterm_is_group_stop(self):
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "NOEMA_ORIN_TEST_MEMBER_DELAY": "0.3"}
+        # Observe actual SIGTERM-handler installation rather than assuming that
+        # imports finish inside an arbitrary sleep on a contended machine.
+        bootstrap = """
+import runpy
+import signal
+install = signal.signal
+def install_and_report(sig, handler):
+    previous = install(sig, handler)
+    if sig == signal.SIGTERM:
+        print('GROUP_READY', flush=True)
+    return previous
+signal.signal = install_and_report
+runpy.run_module('noema_orin', run_name='__main__')
+"""
         proc = subprocess.Popen(
-            [sys.executable, "-m", "noema_orin", "--profile", "hosted", "--fixture",
+            [sys.executable, "-c", bootstrap, "--profile", "hosted", "--fixture",
              str(ROOT / "fixtures/hosted-look.json"), "--dry-run", "--group", "6"],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        import time; time.sleep(0.5)
-        proc.send_signal(signal.SIGTERM)
-        out, err = proc.communicate(timeout=10)
+        try:
+            import select
+            readable, _, _ = select.select([proc.stdout], [], [], 10)
+            self.assertTrue(readable, "group did not install its stop handler")
+            self.assertEqual(proc.stdout.readline().strip(), "GROUP_READY")
+            proc.send_signal(signal.SIGTERM)
+            out, err = proc.communicate(timeout=10)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate(timeout=10)
         self.assertEqual(err, "")
         summary = json.loads(out.splitlines()[-1])
         self.assertEqual(summary["group_status"], "STOPPED")
