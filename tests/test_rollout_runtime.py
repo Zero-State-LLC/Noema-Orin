@@ -3,7 +3,6 @@ import copy
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import importlib.util
 import tempfile
 import threading
 import time
@@ -11,7 +10,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from test_authenticated_observation import IDENTITY_ERRORS, StrictFixtureClient, expected, payload
+from test_authenticated_observation import (
+    IDENTITY_ERRORS, StrictFixtureClient, expected, payload,
+)
+
+try:
+    from noema_client import NoemaClient
+except ImportError:
+    NoemaClient = None
+
+READONLY_CAPABILITY = callable(getattr(NoemaClient, 'observe_readonly', None))
 
 try:
     from noema_orin.orin_adapter import OrinAdapter
@@ -61,8 +69,8 @@ def backend(delay=0):
         thread.join(1)
 
 
-@unittest.skipUnless(OrinAdapter and importlib.util.find_spec('noema_client') is not None,
-                     'official SDK optional, covered unconditionally in SDK source profile')
+@unittest.skipUnless(OrinAdapter and READONLY_CAPABILITY,
+                     'candidate typed-identity readonly SDK required for composition')
 class RolloutRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -187,6 +195,42 @@ class RolloutRuntimeTests(unittest.TestCase):
             prepare(client, self.adapter, **self.kwargs)
         self.assertEqual(client.calls, [])
         self.assertEqual(self.adapter.persistence_scope, expected())
+
+
+class RolloutCapabilityRefusalTests(unittest.TestCase):
+    def test_legacy_sdk_capability_refuses_before_stores_or_backend(self):
+        # Always runs, including no-SDK and production 0.2.0 profiles. The
+        # installed old client is used when available, not given fake identity.
+        from noema_orin.rollout_runtime import prepare as compose
+        class LegacyClient:
+            def observe(self):
+                raise AssertionError('legacy observation forbidden')
+            def ensure_in_world(self):
+                raise AssertionError('world entry forbidden')
+        client = (NoemaClient.__new__(NoemaClient)
+                  if NoemaClient is not None and not READONLY_CAPABILITY else LegacyClient())
+        class Adapter:
+            phase2_enabled = False
+            rollout_runtime = None
+            def _chat(self, *args, **kwargs):
+                raise AssertionError('backend forbidden')
+            def _chat_unadmitted(self, *args, **kwargs):
+                raise AssertionError('backend forbidden')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            host = root / 'host'
+            host.mkdir(mode=0o700)
+            adapter = Adapter()
+            with self.assertRaisesRegex(ValueError, 'read.only|read_only|capability'):
+                compose(client, adapter, expected_scope=expected(), root=root / 'state',
+                        mind=root / 'legacy', host_root=host, stop=threading.Event(),
+                        timeout=.3, pressure_probe=lambda: {'gpu_load_pct': 0, 'mem_avail_mib': 2048},
+                        minimum_available_mib=1024)
+            self.assertFalse(adapter.phase2_enabled)
+            self.assertIsNone(adapter.rollout_runtime)
+            self.assertFalse((root / 'state').exists())
+            self.assertFalse((root / 'legacy').exists())
+            self.assertEqual(list(host.iterdir()), [])
 
 
 if __name__ == '__main__':

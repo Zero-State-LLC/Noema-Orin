@@ -74,6 +74,10 @@ class FreshnessTests(unittest.TestCase):
         self.agent()
         server = create_dashboard_server(port=0, reader=self.reader,
             controller=DashboardController(root=self.root, config_dir=self.root / 'config'))
+        # ThreadingHTTPServer defaults to daemon handlers, which server_close
+        # does not join. Closing an SSE response only signals disconnect on the
+        # next write, so own and reap that handler before later fork-only tests.
+        server.daemon_threads = False
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -90,11 +94,16 @@ class FreshnessTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(3)
+            self.assertFalse(thread.is_alive(), 'owned dashboard server must stop')
 
     def test_http_carries_same_truthful_aggregates(self):
         self.agent()
         server = create_dashboard_server(port=0, reader=self.reader,
             controller=DashboardController(root=self.root, config_dir=self.root / 'config'))
+        # ThreadingHTTPServer defaults to daemon handlers, which server_close
+        # does not join. Closing an SSE response only signals disconnect on the
+        # next write, so own and reap that handler before later fork-only tests.
+        server.daemon_threads = False
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -107,3 +116,4 @@ class FreshnessTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(3)
+            self.assertFalse(thread.is_alive(), 'owned dashboard server must stop')
