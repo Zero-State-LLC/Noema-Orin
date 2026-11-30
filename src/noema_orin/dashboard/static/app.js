@@ -270,6 +270,7 @@ function buildCard(a) {
   const actLine = el("div", { class: "card-action" });
   // C4 (#199): shadow-mode accuracy of the consequence model. Read-only, hidden when the member has none.
   const agency = el("div", { class: "card-action card-agency", title: "Controller-local telemetry, not canonical world evidence. Accepted receipts do not measure useful outcomes." });
+  const depth = el("div", { class: "card-action card-agency-depth", title: "Bounded retained Controller telemetry. No private identities, world authority or activation controls." });
   const shadow = el("div", { class: "card-action card-shadow", title: "Consequence model, shadow mode, last 24h. INFERRED estimates; they do not change what the agent does." });
   shadow.hidden = true;
 
@@ -285,8 +286,8 @@ function buildCard(a) {
     controlUnit(a.unit, "restart");
   };
   foot.append(tracks, rstBtn);
-  card.append(top, health, room, actLine, agency, shadow, budgets, foot);
-  return { card, handle, roleLine, badges, pct, sparkLine, since, roomName, rates, actLine, agency, shadow, meters, tracks, badgeKey: "", trackKey: "" };
+  card.append(top, health, room, actLine, agency, depth, shadow, budgets, foot);
+  return { card, handle, roleLine, badges, pct, sparkLine, since, roomName, rates, actLine, agency, depth, shadow, meters, tracks, badgeKey: "", trackKey: "" };
 }
 
 function updateCard(c, a, pulsed) {
@@ -327,6 +328,16 @@ function updateCard(c, a, pulsed) {
   const ag = a.agency || {};
   const goals = (ag.goals || []).map((g) => `${g.goal_kind}:${g.status} evidence ${g.evidence_count || 0}`).join(", ");
   setText(c.agency, `AGENCY TELEMETRY · ${ag.agenda_state || "unknown"} · pending ${ag.pending_count || 0} blocked ${ag.blocked_count || 0}\n${goals || "no observed goals"}\nsettlement ${ag.settlement || "unknown"} · unresolved ${ag.pending_unknown_count || 0} · verified seq ${ag.last_verified_sequence ?? "N/C"}\ncharter ${(ag.charter || {}).status || "not_configured"} · useful outcomes NOT_COMPUTABLE`);
+  const phase2 = ag.phase2 || {};
+  const plan = phase2.planning || {};
+  const relations = phase2.relationships || {};
+  const admission = phase2.admission || {};
+  const evaluation = phase2.evaluation || {};
+  const count = (v) => Number.isSafeInteger(v) && v >= 0 ? Math.min(v, 1024) : 0;
+  const categoryCounts = (values, keys) => keys.filter((k) => count((values || {})[k]) > 0).map((k) => `${k.replaceAll("_", " ")}:${count(values[k])}`).join(" · ");
+  const blocked = categoryCounts(plan.blocked_reasons, ["dependency_pending", "dependency_missing", "dependency_cycle", "dependency_failed", "resource_unknown", "resource_shortage", "invalid_plan", "expired", "claimed_by_peer", "manual", "other"]);
+  const evidence = categoryCounts(relations.categories, ["cooperation", "reliability", "reciprocity", "conflict", "unknown"]);
+  setText(c.depth, `LOCAL PLANS · ${plan.status || "NOT_COMPUTABLE"} · projects ${count(plan.project_count)} · dependencies ${count(plan.dependency_count)}\nMilestones verified ${count(plan.milestone_verified_count)}/${count(plan.milestone_count)} · blocked ${blocked || "none retained"}\nRelationship evidence ${relations.status || "NOT_COMPUTABLE"} · ${evidence || "none retained"}\nAdmission ${admission.status || "NOT_COMPUTABLE"} · waiting ${count(admission.waiting_count)} active ${count(admission.active_count)}\nStage1 INFERRED · ${evaluation.status || "NOT_COMPUTABLE"} · samples ${count(evaluation.sample_count)} · action selection unchanged`);
   const cq = a.consequence;
   const hasShadow = !!cq && typeof cq === "object";
   if (c.shadow.hidden === hasShadow) c.shadow.hidden = !hasShadow;

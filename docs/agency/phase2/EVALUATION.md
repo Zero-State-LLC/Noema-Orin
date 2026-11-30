@@ -1,0 +1,63 @@
+# Phase II actual-module longitudinal evaluator
+
+D-118 / spec #298, source-only. Owned files are `scripts/evaluate-agency-phase2.py`, `tests/test_longitudinal_agency.py` and this document. No production-module edits, commits, pushes, live operations, private telemetry ingestion or training-data export are part of this lane. Coordinator review remains required. This is not independent adversarial review.
+
+## API and exact commands
+
+The hyphenated script is importable with `importlib.util.spec_from_file_location`, as the existing evaluator is. `evaluate()` returns a deterministic JSON-compatible aggregate dictionary. `main(argv=None)` writes one compact sorted JSON object and returns 0 only when all scenarios pass. Failure reasons are fixed strings, never exception messages. No input path, credentials, export flag or live mode exists.
+
+```sh
+PYTHONPATH=src python3 -m unittest discover -s tests -p test_longitudinal_agency.py -v
+PYTHONPATH=src python3 scripts/evaluate-agency-phase2.py
+PYTHONPATH=src python3 scripts/evaluate-agency-phase2.py --measure
+```
+
+`--measure` adds nondeterministic wall elapsed milliseconds and Python tracemalloc peak bytes for the local evaluator execution, including temporary stores. Tracing begins after imports. It is not process RSS, GPU memory, inference performance, whole-fleet latency, or an embedded-device qualification. Unmeasured fields stay absent. The default report is exactly repeatable on identical module bytes. The digest hashes ordered names and bytes of the eleven exercised production modules, not a repository revision or a claim about deployed bytes.
+
+## Actual scenarios and checks
+
+The report's `sessions` metrics count scripted observation stages, not live sessions or actual network/session-loop execution. Actual reopen/serialization boundaries are called out below. Fixture observations are supplied facts. The harness has no world simulator and does not generate consequences from actions.
+
+| Scenario | Actual-module behavior exercised |
+| --- | --- |
+| Shared cross-role project longitudinal | Actual SharedProjects on the existing scoped WorldMap SQLite connection, compatible actor close/reopen, three role observers, material-block clearing, partial/complete accepted normalized fixture evidence, duplicate/overlap rejection, observation-only restoration without completion, reopened epoch rejects old receipt, TTL and genesis isolation |
+| Quiet stable | Three complete observations remain QUIET_MONITORING, with no unnecessary Custodian repair project |
+| Restoration across restart | Scoped Memory and WorldMap close/reopen, agenda serializes/reloads with suspended dependency, actual accepted observed repair unlocks the original dependent |
+| Shortage then materials | Agenda serializes/reloads at each of four observations, rejects unknown/insufficient budgets, resumes with sufficient fresh budget, rejects a later missing budget; institutional repair blocks empty cargo and accepts the existing nonempty-hold evidence screen |
+| Failed/missing/cyclic dependency | All three controls block, including after serialization/reload |
+| Exact delayed acceptance versus rejection/unknown | Actual OutcomeJournal, scoped Memory and AgendaManager, missing receipt remains unknown, original goal retained across agenda reload and expiry, accepted canonical condition increase completes original TTL/milestone exactly once, replay is duplicate, rejection with the same beneficial observation cannot complete |
+| Complementary roles | All six actual institutional project branches produce distinct stable IDs, retain IDs at a later observation, and their actual AgendaStep metadata survives save/reload without fabricated completion |
+| Route/frontier novelty | Actual scoped SQLite map chooses unseen frontier, finds a two-edge route, then changes least-recent destination only after a new observation |
+| Relationship aging | Actual scoped Memory relation rows feed pure evaluator, duplicate inputs count once, recency becomes HISTORICAL_ONLY while the original sign survives |
+| Agreement expiry/unknown institution | Actual assessment observes an OPEN contract then observed disappearance; missing offices remain unknown, never HEALTHY. Expiry cause is NOT_COMPUTABLE because this API cannot infer why a contract disappeared |
+| Scope/profile switch | Physical fresh private stores exclude old facts across profile/world/genesis/protocol/Player changes; shared maps exclude prior observations across the four shared-scope changes |
+| World outage/backpressure | Actual Stage 1 whole-session chronological evaluator trains only on earlier fixture session, holds out later session, excludes STALE_HEAD/missing labels from outcome scoring, reports model and baseline metrics; actual admission rejects unknown/saturated pressure |
+| Queue fairness and stop | Existing scoped WorldMap SQLite connection, actual queue, bounded priority head-start loses to older waiter, fenced release, next waiter admitted, real set Event denies further acquisition |
+
+An expired prerequisite already makes a dependent terminally `dependency_failed`. A later receipt completes the original prerequisite but does not revive the failed dependent. This measured behavior is explicitly asserted, not silently called recovery. Normal pre-expiry accepted dependency unlock is separately asserted in restoration.
+
+## Bounded comparisons, not claimed improvement
+
+The shortage scenario runs the same four observations through the actual compatibility AgendaManager with resource metadata omitted and through Phase II with resource metadata present. Observed eligibility is `[true,true,true,true]` versus `[false,false,true,false]`. This is a **metadata ablation**, not historical release reconstruction or a claim of useful action improvement. The Stage 1 evaluator independently reports actual prediction metrics and its matched-denominator training-prevalence baseline. Its tiny synthetic holdout is deliberately not tuned to establish superiority. No prediction is passed to scheduling, project ranking or action choice. Action execution count is zero. Causal improvement, live effectiveness and rollout metrics remain NOT_COMPUTABLE.
+
+## TDD and local receipt
+
+Assertion RED was captured at 2026-11-30 13:37:42Z: the initial evaluator contract expected PASS and received NOT_COMPUTABLE. This was an assertion failure, not a missing-import substitute.
+
+At 2026-11-30 13:40:29Z, the exact unit command above passed four tests in 1.399 s with no skips, covering repeated equality, twelve real-module scenarios, all six roles, no-network execution, temporary-store cleanup, unrelated-file preservation, aggregate privacy, fixed-error sanitization, CLI exit status and measured-field scope. Five critical mutations independently break their relevant scenarios: `AgendaManager.active_step`, `AgendaManager.mark_progress`, `WorldMap.next_hop`, `SQLiteAdmission.acquire` and `ConsequenceModel.predict`. The quiet control still passes under unrelated mutations, demonstrating that these are behavioral checks rather than static all-or-nothing counts.
+
+The measured CLI at that time reported 12 PASS / 0 FAIL, elapsed 176.15 ms and Python peak 332040 bytes. Module digest was `021ba9e87fdc6fb21bb24307e26eb16a6a4f596b30e36b2c67dc170b7cf50bb4`. This is a checkpoint in a shared worktree: rerun to bind any later production-module changes. No raw identifiers, notes, action arguments, session IDs, scopes, lease tokens, SQL errors or private sentinel text appear in the emitted report. Raw intermediate fixtures and projection identities stay local and temporary.
+
+The same four evaluator tests also passed with `PYTHONPATH=src:/Users/appliedalchemylabs/.jcode/scratch/nc-check/src` at 13:41:13Z in 1.432 s. This verifies availability-profile compatibility, not SDK wire behavior: receipt envelopes remain local SimpleNamespace fixtures. The assigned-file `git diff --check` passed.
+
+## SharedProjects extension receipt
+
+The coordinator separately authorized extending the original three evaluator files after freezing the eight adapter safety tests. Shared-project assertion RED was captured at 2026-11-30 13:53:35Z: the new test expected `shared_cross_role_project_longitudinal` and the existing report did not include it. After implementation, the same native-unittest command passed **five tests in 1.894 s, no skips**, at 13:54:09Z. The CLI reported **13 PASS / 0 FAIL**, module digest `7a062b667e0e23f7262aa2222881b756dd565bbc5fbdcc32ca99e17a553fc7cc`, local measured elapsed 171.026 ms and tracemalloc peak 331650 bytes. These supersede the earlier twelve-scenario checkpoint for the extension only.
+
+The added scenario opens compatible Custodian and Quartermaster physical scope connections successively and retains the same shared need identity. A Founder later observes restoration. It asserts three role observers, two accepted contributions, observed-only restoration with zero completed needs, accepted full-benefit completion, then newly observed damage reopens the need and rejects old-epoch receipt replay. Rejected, unsettled, INFERRED, wrong-target and wrong-scope controls contribute nothing. Repeated receipt and overlapping interval with another ID cannot count twice. Current rows expire at the supplied sequence boundary, and changed genesis opens an empty physical store. Emission includes aggregate metrics only, never project IDs, need targets, receipt hashes, actor identities or scope hashes. The comparison is an observation-only versus normalized-accepted-evidence boundary, not a historical release or causal improvement baseline.
+
+`SharedProjects.record_outcome` is also mutation-tested: replacing it with a no-op denial makes this specific scenario FAIL while quiet monitoring still passes. These normalized receipt mappings are synthetic caller-supplied evidence, not SDK receipt authentication or proof of the root journal-to-shared-project integration. The module's documented caller trust boundary is preserved.
+
+Final dual-profile rerun at 13:54:41Z passed five tests with `PYTHONPATH=src` in 1.747 s and with `PYTHONPATH=src:/Users/appliedalchemylabs/.jcode/scratch/nc-check/src` in 2.026 s, no skips in either. The added privacy assertion permits the module digest as the report's only 64-hex string, excluding shared-scope, project and receipt hashes. Assigned-file `git diff --check` passed.
+
+Limits: direct module calls do not establish root adapter integration, official-client wire behavior, authenticated genesis availability, process restart semantics beyond actual store close/reopen and agenda reload, arbitrary concurrency, long-run institutional utility, hardware limits or production readiness. Fixture scope is intentionally synthetic and grants no activation authority. Root's runtime tests, dual-profile suite and review are separate gates.
