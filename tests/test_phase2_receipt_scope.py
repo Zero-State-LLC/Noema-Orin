@@ -160,7 +160,7 @@ class ReceiptScopeTests(unittest.TestCase):
             self.assertEqual(adapter.outcome_journal.processed, [])
             correct = self.report(proposal, self.observation(11, 100))
             self.assertEqual(adapter.reconcile_phase2(correct)["project_contributions"], 1)
-            transition_log.record_outcomes.assert_called_once_with(correct)
+            transition_log.record_outcomes.assert_called_once_with(correct, validated_turns=frozenset({0}))
             self.assertEqual(adapter.reconcile_phase2(correct)["project_contributions"], 0)
             self.assertEqual(adapter.outcome_journal.counters["accepted"], 1)
             self.assertEqual(adapter.shared_projects.snapshot()["contributions"], 1)

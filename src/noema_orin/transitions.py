@@ -155,6 +155,7 @@ class TransitionLog:
         self.session: str | None = None
         self.turn = 0
         self._actions: list[str] = []  # this session's logged actions, in turn order
+        self._validated_labels: set[int] = set()
 
     @classmethod
     def from_env(cls, mind: Path, env: Mapping[str, str] | None = None, *, scope=None) -> "TransitionLog | None":
@@ -173,6 +174,7 @@ class TransitionLog:
         self.session = os.urandom(6).hex()
         self.turn = 0
         self._actions = []
+        self._validated_labels = set()
         return self.session
 
     def append(self, *, canonical: Mapping[str, Any], proposal: Any, source: str) -> None:
@@ -220,23 +222,36 @@ class TransitionLog:
         self._actions.append(str(getattr(proposal, "action", "") or "").upper())
         self.turn += 1
 
-    def record_outcomes(self, report: Any) -> int:
+    def record_outcomes(self, report: Any, *, validated_turns: frozenset[int] | None = None) -> int:
         """Label this session's logged turns from the client's turn results (C1, #196).
 
         `report` is what `client.play()` returned. Every decided turn yields one result that carries a
         proposal, in order; entries without one (the ENTER_WORLD result, a tripped breaker) are not
         decided turns. Labelling stops at the first result whose action differs from the logged one,
         so an outcome is never guessed. Returns the number of turns labelled.
+        Strict callers supply validated original decided-turn ordinals. Filtering
+        occurs after pairing so a gap never shifts another receipt into its place.
         """
         if self.session is None:
             return 0
+        if validated_turns is not None:
+            # A missing append loses its original ordinal. Even equal verbs
+            # cannot safely pair a shortened log with a complete client report.
+            report = list(report or [])
+            decided_count = sum(getattr(result, "proposal", None) is not None for result in report)
+            if decided_count != len(self._actions):
+                return 0
         rows = []
         for turn, result in decided_results(self._actions, report):
+            if validated_turns is not None and (turn not in validated_turns or turn in self._validated_labels):
+                continue
             row = {"v": SCHEMA_VERSION, "kind": OUTCOME_KIND, "label": "TELEMETRY", "session": self.session,
                    "turn": turn, **outcome_of(result)}
             rows.append(row)
         if rows:
             self._write(rows)
+            if validated_turns is not None:
+                self._validated_labels.update(row["turn"] for row in rows)
         return len(rows)
 
     def _write(self, rows: list[dict]) -> None:

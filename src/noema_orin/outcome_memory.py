@@ -310,12 +310,14 @@ class OutcomeJournal:
         return eid
 
     def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None, *,
-                  on_evidence=None, observation_validator=None) -> dict:
+                  on_evidence=None, observation_validator=None, on_terminal=None) -> dict:
         """Reconcile exact receipts, validating raw scope before lossy projection.
 
         The optional strict consumer must return True or the row stays unknown.
         It is applied before markers, goals, callbacks or processed checkpoints.
         Legacy consumers retain their existing observation-identity checks.
+        on_terminal receives original ordinals only after validated reconciliation:
+        explicit settled acceptance with observed after, or definitive rejection.
         """
         def valid_observation(observation):
             if observation_validator is None:
@@ -434,6 +436,11 @@ class OutcomeJournal:
                 counts[status] += 1
                 self.counters[status] += 1
             self._save()
+            if (on_terminal is not None
+                    and (not outcome["ok"] or (_get(command, "settled") is True and after is not None))):
+                # Preserve the original report ordinal. Overflow and all early
+                # unknown/mismatch branches never certify a training label.
+                on_terminal(index, result)
         counts["overflow_unknown"] = self.overflow
         counts["unknown"] += self.overflow
         return {"label": "TELEMETRY", **counts, "confirmed_tracks": confirmed_tracks}

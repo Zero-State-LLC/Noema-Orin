@@ -241,15 +241,17 @@ class OrinAdapter:
             PersistenceScope.from_canonical(observation, **self._phase2_inputs, expected=scope)
             return True
 
-        counts = self.outcome_journal.reconcile(report, self.memory, self.agenda_manager,
-                                               on_evidence=consume,
-                                               observation_validator=validate_observation)
+        validated_turns = set()
+        counts = self.outcome_journal.reconcile(
+            report, self.memory, self.agenda_manager, on_evidence=consume,
+            observation_validator=validate_observation,
+            on_terminal=lambda index, result: validated_turns.add(index))
         self.agenda_manager.save(self.mind_dir, held_tracks=self.held_tracks,
                                  build_room=getattr(self, "build_room", None))
-        if self.transition_log is not None and not counts["mismatch"]:
-            # A conflicting raw receipt must not become an accepted training label.
-            # Keep this cumulative report unlabelled until it is consistently scoped.
-            self.transition_log.record_outcomes(report)
+        if self.transition_log is not None and validated_turns:
+            # Filter original report ordinals, never compress the report or infer
+            # validation from aggregate counters. Overflow and ambiguity abstain.
+            self.transition_log.record_outcomes(report, validated_turns=frozenset(validated_turns))
         return {**counts, "project_contributions": contributions}
 
     def _shadow_consequence(self, canonical: dict, proposal):
