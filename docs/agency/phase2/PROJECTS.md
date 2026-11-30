@@ -93,6 +93,12 @@ the root to abstain. Local atomicity is not world authority or distributed
 consensus. Bounded rows can expire or be evicted, so counts are retained-window
 telemetry, never complete historical effectiveness evidence.
 
+## Integrated runtime qualification
+
+The coordinator wires this store only after full scope and approved local charter checks. Perigee can record an observed public need; Rivet independently selects a reachable unclaimed need and proposes one affordable, currently advertised MOVE hop. Arrival requires a fresh local observation before a REPAIR proposal. Movement never completes repair work. An exact accepted, explicitly settled journal match normalizes original and after target conditions into `record_outcome`. Observation-only restoration remains separate.
+
+Eight actual-adapter/SDK tests in `tests/test_phase2_shared_projects.py` cover cross-role routing, missing or conflicting scope, legal-offer withdrawal, unknown/settled=None controls, idempotent benefit contribution and precommit/postcommit-ack-loss retries. Ten module tests additionally reject same-sequence before-condition contradictions. All pass within the 843-test exact-source qualification at `c68ef4f1bd1d254af4df5df055c7c142885a0fc1`. This is fixture evidence, not actual civic restoration or live authority.
+
 ## TDD receipts
 
 - Assertion RED, 2026-11-30 13:46:52Z: `PYTHONPATH=src python3 -m unittest discover -s tests -p test_civic_projects.py -v`, 7 failures explicitly stating `Shared civic projects must retain cross-role observed needs`. No import-error substitute.

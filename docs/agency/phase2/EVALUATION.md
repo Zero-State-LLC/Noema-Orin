@@ -2,6 +2,10 @@
 
 D-118 / spec #298, source-only. Owned files are `scripts/evaluate-agency-phase2.py`, `tests/test_longitudinal_agency.py` and this document. No production-module edits, commits, pushes, live operations, private telemetry ingestion or training-data export are part of this lane. Coordinator review remains required. This is not independent adversarial review.
 
+## Final integrated receipt
+
+OBSERVED on November 30, 2026, source `c68ef4f1bd1d254af4df5df055c7c142885a0fc1`: all 13 scenarios pass on Mac and the physical Orin with identical eleven-module digest `4467dab96e5d94fbd0e506ced4192219ee4787d7ca6cd62714d9f7de01414fcb`. The exact full source suite passes 843 tests on Orin without skips, and repository REVIEW passes official-client and dependency-free profiles with one and 202 documented skips. The preserved foundation evaluator independently passes 48 cases. See [DELIVERY.md](DELIVERY.md) for commands, timing and resource-scope limits. Historical worker checkpoints below are retained, not mistaken for final-source receipts.
+
 ## API and exact commands
 
 The hyphenated script is importable with `importlib.util.spec_from_file_location`, as the existing evaluator is. `evaluate()` returns a deterministic JSON-compatible aggregate dictionary. `main(argv=None)` writes one compact sorted JSON object and returns 0 only when all scenarios pass. Failure reasons are fixed strings, never exception messages. No input path, credentials, export flag or live mode exists.
