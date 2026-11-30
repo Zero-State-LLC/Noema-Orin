@@ -42,6 +42,7 @@
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices
+- **Noema#983 recount posted 07:28Z:** issuecomment-7271778964. Retained-log sample 11-28 19:17Z to 11-30 07:21Z: 9,262 labelled turns, 203 action-related refusals, including 56 WAIT-resource and 35 room-reversion signatures. Separate classifiable accepted WAIT pairs: 76 kept, 5 lost. These are bounded observation signatures, not proven causes or a population failure rate. Production version unchanged and world ACTIVE at 07:28Z. No client workaround or engine deployment.
 - **D-113 watch:** fleet-wide since 04:26Z. Watch the mean reported harvest amount (1.47 on the Fabricator before, 2.23 in replay), "not enough left" refusals (none on m02 since the restore) and the cache stock (about 6,407 at 03:53Z, about 71 hours at the replay's rate).
 - **D-114 rollout complete (07:23Z):** m06 completed a full 30-turn session, duration_elapsed, zero tracebacks. Widen 07:18:14Z to 07:22:41Z, stops 0.17 to 0.39 s, no SIGKILL. All seven units took turns with zero tracebacks, world ACTIVE. All run `2a1271a`. No live all-world-refused session has occurred yet to exercise the new skip rule.
 - **Watch D-111 live:** four reflections accepted on D-111 code so far, none needing `unread_knobs`. m05 (speaker) is still the one to watch: on the old code, all 8 of 8 live replays of its last full session asked `inspect_novelty_weight`. Its candidate is 2 of 3 sessions in.
