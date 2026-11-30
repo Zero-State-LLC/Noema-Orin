@@ -1,0 +1,71 @@
+# Persistent agency delivery and continuation
+
+Status: source implemented and locally verified, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Checked implementation revision: `b047d7074426f4fa2452b119c6af4e6b7020efe7`, November 30, 2026. Documentation and integration-test follow-ups do not change these implementation bytes.
+
+## What this candidate actually delivers
+
+| Requirement | Implementation and executable evidence | Verdict and boundary |
+|---|---|---|
+| No proposal becomes a completed fact | `outcome_memory.py`, adapter final-proposal journal, session-end reconciliation; `test_outcome_memory.py`, `test_adapter_outcomes.py`, `test_speculative_memory.py` | OBSERVED in fixtures. Exact action, target and argument identity; masked rejection, missing, delayed, duplicate and restart cases covered. No new client callback is invented. |
+| Goals need consequences, not activity | `agenda.py`; `test_agenda_outcomes.py` | OBSERVED for supported canonical deltas. Missing target, MOVE-only survey, unrelated governance and rejected work cannot complete goals. SUPPLY_PEER and HERALD_DIGEST benefit remain NOT_COMPUTABLE. |
+| Durable objectives and compatible agendas | Stable goal IDs, bounded evidence, refresh preservation, original-goal receipt binding, persisted strategy; agenda and adapter tests | OBSERVED across fixture restarts. Existing unbound agendas remain eligible without genesis. Previously bound agendas require fresh matching evidence. Sequence expiry is not reinterpreted as a cycle count. |
+| Identity-preserving Civic Steward preparation | Immutable six-role `charters.py`, `charter_migration.py`; charter, migration and failure tests | OBSERVED dry-run, atomic apply, interruption, guarded rollback and unchanged identity/history bytes. Internal `founder`, persona name/role, Player identity and role permissions are unchanged. Live activation BLOCKED. |
+| Enduring six-role missions and bounded strategy | Canonical charter registry, deterministic `strategy.py`, opt-in steward playbook; strategy and adapter tests | OBSERVED need-gated priorities, legitimate bootstrap, quiet WAIT without inference/wandering and safe planner failure. Ambitions are local charters, not evidence of intelligence or consciousness. No new process or model loop. |
+| Coordination without canonical authority | Atomic conditional WorldMap lease acquisition; `test_claim_atomicity.py`, adapter claim guards and `test_civic_coordination.py` | OBSERVED concurrent single-winner behavior, expiry, restart, release and scoped route reads. Observed world/genesis produce one shared claim namespace. The legacy namespace stays explicit when genesis is unavailable. Shared map roots still require world/profile separation; claims do not establish canonical reservations or solve starvation fairness. |
+| Grounded social continuity | Remove proposed SUPPLY evidence, deduplicate actual receipt evidence, treat heard reports as neutral contact; relationship and journal tests | OBSERVED idempotency and retained contradictory evidence. Acceptance is not proof of trustworthiness, agreement fulfillment or useful communication. No intrusive human profiles. |
+| Private native dashboard | `dashboard/agency.py`, existing loopback reader/UI; dashboard tests and JavaScript syntax check | OBSERVED redaction, bounded categories, unknown settlement counts and configured-not-active display. Accepted receipts are not reported as useful outcomes. Existing operator controls are not widened. |
+| Bounded reflection and human stop | Existing role knob filter/ratchet/rollback unchanged; full RSI/world-stop suites and `test_agency_failures.py` | OBSERVED fixture boundaries including actual scoped SIGTERM handling. No new fitness rewards or self-modifying code. Stop does not undo an already submitted command. |
+| Reproducible evaluation | `scripts/evaluate-agency.py`, `test_agency_evaluation.py`, EVALUATION.md | OBSERVED 48 actual-module fixture cases. These are not a coordinated live-world experiment, model benchmark or causal performance comparison. |
+
+## Integrated verification receipt
+
+All commands ran during this turn on the checked implementation bytes:
+
+| Check | Result |
+|---|---|
+| Mac, pinned official-client source profile | `PYTHONPATH=src:<official-client-0.2.0-source> python3 -m unittest discover -s tests`: 650 tests, 70.226 s, OK, one explicit skip |
+| Mac, no optional client | `PYTHONPATH=src python3 -m unittest discover -s tests`: 650 tests, 13.083 s, OK, 139 explicit skips |
+| Physical Orin, existing official-client interpreter | Isolated `~/noema-orin-agency-candidate`, `PYTHONPATH=src ~/noema-players/.venv/bin/python -m unittest discover -s tests`: 650 tests, 95.685 s, OK, no skips |
+| Six-role evaluation | 48 passed, zero failed; module digest `a0242f14581aa68057c2bb866cccd2f89ff00681bcc6332b38cce7a6aeb8c164` |
+| Evaluator process sample on Mac | 358.620 ms, 949,986 peak traced Python bytes. Not model latency, RSS or Orin fleet overhead |
+| Privacy and configuration | Charter/migration CLI, dashboard, sentinel, malformed input and journal replacement-failure tests included in the full suites |
+| Syntax and state | `node --check` dashboard app, agent-machine check and docs-machine check passed |
+
+The Orin qualification copied source to an isolated test directory only. It did not install a package, apply a charter, read private agent cognition, restart a service, invoke gameplay, alter an environment file or change world state. Live controllers still use their previously installed code. Read-only resource samples in EVALUATION.md describe the existing faulted runtime, not this candidate under healthy fleet load.
+
+## Complementary-role integration checkpoint
+
+At 12:16Z, five additional synthetic integration tests passed with official-client types. The no-client run passed two and explicitly skipped three SDK-dependent cases. Actual shared discovery by Perigee selects a persistent custodian repair goal, concurrent final guards allow one repair proposal, accepted repair needs an observed condition delta, Cantor's generated notice waits for exact accepted delivery, and quiet stewardship creates no generic contract. These are actual local module interactions, not independently verified live multi-party benefit.
+
+## Coordinator review
+
+The coordinator reviewed both repository standards and the behavior contract using the installed code-review workflow. Implementation workers owned disjoint code/docs/test tasks, not independent review verdicts. No claim of independent human or code-owner approval is made.
+
+Integration findings repaired before the verification receipt:
+
+1. Unconditional identity binding would disable unactivated legacy agendas on the current SDK. Binding is now conditional for explicitly activated or already-bound goals, with actual adapter regressions for both cases.
+2. Advisory leases were atomic but consumers were not using their optional namespace. One observed-identity scope helper now connects acquisition, routing and agenda reads. Assertion RED demonstrated cross-genesis leakage before the fix.
+3. Proposal generation still wrote notice/publication markers and SUPPLY relationship evidence. These now wait for matching accepted receipts; notice equality uses opaque hashes, not raw text in the journal.
+4. Accepted/rejected journal rows must not count as pending unknown. Mixed-status dashboard tests protect the counter.
+5. Missing canonical genesis must not be filled from configuration or a fixture. Activation is revoked on current identity mismatch, malformed configuration and missing evidence. A failed opted-in plan waits rather than falling back to inference or wandering.
+
+Release claims are deliberately narrower than the entire long-term program. External review, CI on the published exact head and live acceptance remain separate steps. A green source candidate does not authorize live changes.
+
+## A1-A12 traceability
+
+- A1, A2, A7, A12: `test_charters.py`, `test_charter_migration.py`, `test_agency_failures.py`.
+- A3, A4, A5: `test_agenda_outcomes.py`, `test_outcome_memory.py`, `test_adapter_outcomes.py`.
+- A6: bounded retained state, explicit expiry/block reasons and quiet monitoring are covered. General dependency scheduling, starvation prevention and every repeatedly failing-world scenario are not claimed solved.
+- A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 650-test runs. No policy or RSI reward widening.
+- A9, A10: `test_agency_dashboard.py`, `test_agency_evaluation.py`, charter CLI and failure-injection tests.
+
+## Remaining program work and gates
+
+1. **Independent source review:** obtain a review on the published source PR. Do not reuse the earlier engine-specific review-bypass instruction for this new agency program.
+2. **Canonical identity integration:** the official-client 0.2.0 observation exposes Player/world but not genesis. Public readiness does expose world/genesis, but is not automatically a matching authenticated Player observation or an accepted new client integration. Resolve through the owning contract/client boundary without fabricating a field or trusting local configuration. Activation and active dashboard labels stay BLOCKED.
+3. **Healthy world:** at 12:08Z public readiness still said ACTIVE/HEALTHY at sequence 106984, the same frozen sequence. Engine PR #1004 remained OPEN, REVIEW_REQUIRED, with no human review; its build/regression checks were green. Engine deployment/state repair remains separately gated.
+4. **Actual institutional outcomes:** complete office succession, commitment fulfillment, meaningful diplomacy, multi-party need resolution and contract-benefit predicates only when existing authorized observations support them. Do not equate their receipt with their intended benefit. Source categories are not completed world work.
+5. **Controlled longitudinal evaluation:** after recovery, identity integration and explicit live approval, collect comparable full closed sessions, role-specific useful outcomes, inference queue/token costs, memory grounding and sustained physical resource data. Low inference and quiet monitoring may be correct. Until then live improvement is NOT_COMPUTABLE.
+6. **Remaining architecture work:** broader map/profile isolation, claim fairness/dependencies, durable relationship decay and full multi-role coordination should be separate behavior-first slices, not hidden behind this foundation's pass count. New world contracts remain outside this repository.
+
+Recommended operator decision is source review now, not live activation. Deployment, charter approval, canary migration, widening and any engine action retain the separate gates in OPERATIONS.md. Historical private markers and persona versions are preserved, not silently cleansed. Continue from this file and docs/handoff/NEXT.md, not chat history.

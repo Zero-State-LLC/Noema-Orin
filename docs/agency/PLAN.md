@@ -2,6 +2,8 @@
 
 Intent D-117. Behavior specification: [SPEC.md](SPEC.md). Baseline `5c769c9`. Source work is authorized, live activation is separately gated.
 
+Published tracker: specification **#292**, with native sub-issues **#293** (outcome correctness), **#294** (charters and strategic objectives), **#295** (coordination, observability and evaluation), and **#296** (qualification and operator packet). Blocking edges are #293 -> #294 -> #295 -> #296, with all earlier tickets also direct prerequisites where applicable.
+
 ## Dependency-ordered tracer bullets
 
 1. **Correctness foundation**: fail public-seam tests for proposal-time completion, missing target and unrelated activity. Implement one settled-result reconciliation path, durable private pending records and stable agenda refresh. Acceptance: refused, masked, unknown, duplicate, mismatched and lost-session actions never become completed facts; goals survive restart. Root integration, herb agenda, bat pure planners, bird outcome journal, disjoint file ownership.
@@ -18,6 +20,7 @@ Intent D-117. Behavior specification: [SPEC.md](SPEC.md). Baseline `5c769c9`. So
 - Use client result normalization plus canonical evidence, not action selection, for progress.
 - Keep historic persona versions and evidence intact. Do not silently cleanse speculative historical memories.
 - Report legacy live baseline and new fixture results separately. New live benefit is NOT_COMPUTABLE until authorized deployment.
+- OBSERVED: the pinned official client's current hosted observation provides `self` and string `world`, but no genesis identity. Its discovery document also omits world/genesis identity. A configured charter cannot establish its own live binding. Hosted activation remains BLOCKED until independently trusted current genesis evidence is available through the authorized integration. No configuration override, guessed identity or new world protocol field is introduced here.
 
 ## Operator decisions still reserved
 
