@@ -9,6 +9,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from .scope import PersistenceScope, require_scope
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS facts(id INTEGER PRIMARY KEY, sequence INTEGER, room TEXT, kind TEXT,
                                  text TEXT NOT NULL, source_sequence INTEGER, stale INTEGER DEFAULT 0,
@@ -90,9 +92,19 @@ class _Closable:
 
 
 class Memory(_Closable):
-    def __init__(self, mind: Path, *, embedder=None) -> None:
-        self.db = _open(mind / "memory.db", _SCHEMA)
+    def __init__(self, mind: Path, *, embedder=None, scope: PersistenceScope | None = None) -> None:
+        self.scope = require_scope(scope) if scope is not None else None
+        directory = self.scope.private_path(mind) if self.scope else mind
+        path = directory / "memory.db"
+        if self.scope and path.is_symlink():
+            raise ValueError("symlink scoped memory database")
+        self.db = _open(path, _SCHEMA)
         self.embedder = embedder
+
+    @classmethod
+    def scoped(cls, root: Path, *, scope: PersistenceScope, embedder=None):
+        """Phase II entry point. Missing identity never opens a legacy store."""
+        return cls(root, embedder=embedder, scope=require_scope(scope))
 
     def remember(self, text: str, *, kind: str, room: str | None, sequence: int | None) -> None:
         text = " ".join(str(text).split())[:300]
@@ -259,8 +271,18 @@ def claim_scope(canonical: dict) -> str:
 class WorldMap(_Closable):
     """Shared across Orin agents. Records only what was observed."""
 
-    def __init__(self, root: Path) -> None:
-        self.db = _open(root / "shared" / "map.db", _MAP)
+    def __init__(self, root: Path, *, scope: PersistenceScope | None = None) -> None:
+        self.scope = require_scope(scope) if scope is not None else None
+        directory = self.scope.shared_path(root) if self.scope else root / "shared"
+        path = directory / "map.db"
+        if self.scope and path.is_symlink():
+            raise ValueError("symlink scoped map database")
+        self.db = _open(path, _MAP)
+
+    @classmethod
+    def scoped(cls, root: Path, *, scope: PersistenceScope):
+        """All map tables share one physically isolated, compatible namespace."""
+        return cls(root, scope=require_scope(scope))
 
     def observe(self, room_id: str, name: str | None, sequence: int | None, exits: list[str], actions: list[str]) -> None:
         if not room_id:

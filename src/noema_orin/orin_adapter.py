@@ -62,6 +62,110 @@ class OrinAdapter:
         self.consequence_scorer = None
         self.outcome_journal = None
         self._welcome_proposal = None
+        self.phase2_enabled = False
+        self.phase2_state = "disabled"
+        self.persistence_scope = None
+        self.stop = None
+
+    def configure_phase2(self, *, root, mind, controller_id: str, profile: str,
+                         protocol: str, expected_player: str | None = None) -> None:
+        """Explicit source API, never an authorization or authenticated identity source."""
+        from pathlib import Path
+
+        self.phase2_enabled = True
+        self._phase2_root, self._phase2_base_mind = Path(root), Path(mind)
+        self.charter_config_dir = Path(mind)
+        self._phase2_inputs = {"controller_id": controller_id, "profile": profile, "protocol": protocol}
+        self._phase2_player = expected_player
+        self._phase2_sequences = {}
+        self.phase2_state = "missing_scope_evidence"
+        self._detach_phase2()
+
+    def _detach_phase2(self) -> None:
+        for key in ("memory", "world_map"):
+            store = getattr(self, key, None)
+            if store is not None:
+                store.close()
+            setattr(self, key, None)
+        self.agenda_manager = None
+        self.outcome_journal = None
+        self.transition_log = None
+        self.consequence_model = None
+        self.consequence_scorer = None
+        self.inference_admission = None
+        self.persistence_scope = None
+        self.active_charter = None
+        self.memories = []
+        self.recent = []
+        self.turn_log = []
+        self.held_tracks = []
+        self.held_track = None
+        self.build_room = None
+        self.restricted_exits = {}
+        self._vault_seen = {}
+        self.role_handles = {}
+        self.cohort_ids = set()
+        self._last_move = None
+        self.mind_dir = None
+
+    def _bind_phase2(self, canonical: dict) -> bool:
+        """Open only the fresh authenticated observation's namespace, never legacy data."""
+        if not getattr(self, "phase2_enabled", False):
+            return True
+        from .scope import PersistenceScope
+
+        try:
+            scope = PersistenceScope.from_canonical(canonical, **self._phase2_inputs)
+            sequence = canonical.get("sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
+                raise ValueError("missing observation sequence")
+            if self._phase2_player is not None and scope.player_id != self._phase2_player:
+                raise ValueError("Player identity changed")
+            previous = self._phase2_sequences.get(scope, -1)
+            if sequence < previous:
+                raise ValueError("stale observation sequence")
+            self._phase2_sequences[scope] = sequence
+            if len(self._phase2_sequences) > 8:
+                del self._phase2_sequences[next(iter(self._phase2_sequences))]
+        except (ValueError, TypeError):
+            self._detach_phase2()
+            self.phase2_state = "missing_scope_evidence"
+            return False
+        if self.persistence_scope == scope:
+            return True
+        self._detach_phase2()
+        try:
+            from .agenda import AgendaManager
+            from .consequence import attach_shadow
+            from .memory import Memory, WorldMap
+            from .outcome_memory import OutcomeJournal
+            from .rsi import load_agenda
+            from .transitions import TransitionLog
+
+            mind = scope.private_path(self._phase2_root)
+            self.memory = Memory.scoped(self._phase2_root, scope=scope)
+            self.world_map = WorldMap.scoped(self._phase2_root, scope=scope)
+            self.mind_dir = mind
+            self.agenda_manager = AgendaManager.from_disk(mind)
+            self.agenda_manager.bind(canonical)
+            saved = load_agenda(mind)
+            self.held_tracks = list(saved.get("held_tracks") or [])[-2:]
+            self.held_track = self.held_tracks[-1] if self.held_tracks else None
+            self.build_room = saved.get("build_room")
+            self.outcome_journal = OutcomeJournal(mind)
+            self.outcome_journal.begin_session()
+            self.transition_log = TransitionLog.from_env(mind)
+            if self.transition_log is not None:
+                self.transition_log.new_session()
+            attach_shadow(self, mind)
+            self.persistence_scope = scope
+            self._phase2_player = scope.player_id
+            self.phase2_state = "scope_verified"
+            return True
+        except Exception:
+            self._detach_phase2()
+            self.phase2_state = "persistence_unavailable"
+            return False
 
     def _shadow_consequence(self, canonical: dict, proposal):
         """C3 (#198): shadow-mode estimate for the chosen action. Read-only: it never alters the proposal,
@@ -483,7 +587,7 @@ class OrinAdapter:
 
         self.active_charter = None
         self.charter_state = "inactive"
-        mind = getattr(self, "mind_dir", None)
+        mind = getattr(self, "charter_config_dir", None) or getattr(self, "mind_dir", None)
         if mind is None:
             return
         world = canonical.get("world_id") or canonical.get("world")
@@ -631,9 +735,16 @@ class OrinAdapter:
         from .planner import has_role_verb
 
         raw_canonical = context.get("canonical") or {}
+        if not self._bind_phase2(raw_canonical):
+            self.stats["scope_wait"] = self.stats.get("scope_wait", 0) + 1
+            self.last_playbook_state = "SCOPE_BLOCKED"
+            return None
         self.self_id = raw_canonical.get("self") or getattr(self, "self_id", None)
         role_name = str(getattr(getattr(self, "health", None), "role", "") or "").rsplit("-", 1)[-1]
         self._update_charter(raw_canonical, role_name)
+        if getattr(self, "phase2_enabled", False) and getattr(self, "active_charter", None) is None:
+            self.phase2_state = "charter_approval_required"
+            return None
         if self.on_turn is not None:
             self.cohort_ids = self.on_turn(self.self_id)
         avoided = self._restricted_exits(raw_canonical)
