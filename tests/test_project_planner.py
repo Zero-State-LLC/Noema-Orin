@@ -33,8 +33,8 @@ class ProjectPlannerTests(unittest.TestCase):
         api().install_projects(manager, [project()], 2)
         assert len(manager.steps) == 1
         assert api().project_goal(manager, 2, {"energy": 2}) is manager.steps[0]
-    
-    
+
+
     def _check_goal_family(self, kind, action):
         step = AgendaStep(kind, "r", "t", project={"project_id": "p"})
         proposal = {"action": action, "target_id": "t", "arguments": {}}
@@ -53,8 +53,8 @@ class ProjectPlannerTests(unittest.TestCase):
         assert not api().proposal_matches_goal(step, proposal, [])
         assert not api().proposal_matches_goal(step, proposal, [{"action": action, "target_id": None}])
         assert not api().proposal_matches_goal(step, proposal, [{**options[0], "raw": {"available": False}}])
-    
-    
+
+
     def test_reprojection_restart_preserves_ids_ttl_dependencies_progress_and_receipts(self):
         original = AgendaStep("REPAIR_INFRA", "r", "t", created_seq=1, expires_seq=20,
                               depends_on=["parent"], progress={"label": "NOT_COMPUTABLE"})
@@ -73,8 +73,8 @@ class ProjectPlannerTests(unittest.TestCase):
         assert goal.progress == original.progress
         assert restored.receipt_steps[0] is goal
         assert len(restored.steps) == 2
-    
-    
+
+
     def test_resource_missing_prerequisite_and_assessment_only_failclosed(self):
         manager = AgendaManager()
         api().install_projects(manager, [project()], 2)
@@ -87,8 +87,8 @@ class ProjectPlannerTests(unittest.TestCase):
         manager = AgendaManager()
         api().install_projects(manager, [{"project_id": "office", "goals": [], "blocked_reason": "NO_EXISTING_GOAL_MAPPING"}], 2)
         assert not manager.steps
-    
-    
+
+
     def test_blocked_stale_projection_resume_and_terminal_state(self):
         manager = AgendaManager()
         blocked = project()
@@ -104,14 +104,14 @@ class ProjectPlannerTests(unittest.TestCase):
         manager.steps[0].evidence = {"label": "OBSERVED"}
         api().install_projects(manager, [project()], 6)
         assert manager.steps[0].status == "done"
-    
-    
+
+
     def test_capacity_does_not_evict_meaningful_existing_goals(self):
         steps = [AgendaStep("SURVEY_FRONTIER", target_id=str(i)) for i in range(5)]
         manager = AgendaManager(steps=steps)
         api().install_projects(manager, [project()], 2)
         assert manager.steps == steps
-    
+
 
     def test_six_supported_goal_families_and_strict_menu(self):
         for kind, action in [("REPAIR_INFRA", "REPAIR"), ("POST_CONTRACT", "CONTRACT_POST"),

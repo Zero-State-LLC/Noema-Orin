@@ -25,8 +25,8 @@ class DependencyPlanTests(unittest.TestCase):
         assert manager.active_step(2) is None
         assert goal.status == "blocked"
         assert goal.blocked_reason == "dependency_missing"
-    
-    
+
+
     def test_cycle_and_failed_dependency_fail_closed(self):
         a, b = step("a"), step("b")
         a.depends_on, b.depends_on = [b.step_id], [a.step_id]
@@ -37,8 +37,8 @@ class DependencyPlanTests(unittest.TestCase):
         b.depends_on = [a.step_id]
         assert AgendaManager(steps=[a, b]).active_step(2) is None
         assert b.blocked_reason == "dependency_failed"
-    
-    
+
+
     def test_resource_unknown_shortage_and_observed_budget(self):
         a = step("a")
         a.resource_requirements = {"energy": 2}
@@ -47,8 +47,8 @@ class DependencyPlanTests(unittest.TestCase):
         assert a.status == "suspended"
         assert manager.active_step(3, observed_budgets={"energy": 1}) is None
         assert manager.active_step(4, observed_budgets={"energy": 2}) is a
-    
-    
+
+
     def test_dependency_receipt_restart_refresh_exact_once(self):
         a, b = step("a"), step("b", priority=1)
         b.depends_on = [a.step_id]
@@ -76,8 +76,8 @@ class DependencyPlanTests(unittest.TestCase):
         completed = a.to_dict()
         manager.mark_progress(**args, outcome={"ok": True})
         assert a.to_dict() == completed
-    
-    
+
+
     def test_suspend_resume_alternatives_and_fairness(self):
         a, b = step("a", priority=1), step("b", priority=.5)
         manager = AgendaManager(steps=[a, b])
@@ -92,8 +92,8 @@ class DependencyPlanTests(unittest.TestCase):
         manager.save(self.tmp_path)
         restored = AgendaManager.from_disk(self.tmp_path)
         assert {s.step_id for s in restored.steps} == {a.step_id, b.step_id}
-    
-    
+
+
     def test_malformed_plans_and_unobserved_done_fail_closed(self):
         for kwargs in ({"depends_on": ["x"] * 5}, {"depends_on": "x"},
                        {"resource_requirements": {"energy": True}},
@@ -105,8 +105,8 @@ class DependencyPlanTests(unittest.TestCase):
         b = step("b", depends_on=[a.step_id])
         assert AgendaManager(steps=[a, b]).active_step(2) is None
         assert b.blocked_reason == "dependency_pending"
-    
-    
+
+
     def test_budget_is_not_cached_and_suspension_does_not_renew_ttl(self):
         a = step("a", resource_requirements={"energy": 2})
         manager = AgendaManager(steps=[a])
@@ -117,8 +117,8 @@ class DependencyPlanTests(unittest.TestCase):
         assert manager.active_step(100, observed_budgets={"energy": 3}) is None
         assert manager.steps[0].blocked_reason == "expired"
         assert not manager.resume(a.step_id)
-    
-    
+
+
     def test_dependency_history_not_evicted_by_repeated_refresh(self):
         a = step("a", status="done", completed_seq=2, evidence={"label": "OBSERVED"})
         b = step("b", depends_on=[a.step_id])
@@ -131,8 +131,8 @@ class DependencyPlanTests(unittest.TestCase):
         assert not restored.receipt_steps
         assert a.step_id in {s.step_id for s in restored.steps}
         assert next(s for s in restored.steps if s.step_id == b.step_id).status != "blocked"
-    
-    
+
+
     def test_suspended_scope_change_is_not_resumable(self):
         a = step("a")
         manager = AgendaManager(steps=[a], binding={"world_id": "w", "genesis_id": "g"})
@@ -142,8 +142,8 @@ class DependencyPlanTests(unittest.TestCase):
         assert a.status == "blocked"
         assert a.blocked_reason == "world_changed"
         assert not manager.resume(a.step_id)
-    
-    
+
+
     def test_delayed_original_receipt_preserves_ttl_and_milestone(self):
         a = step("a", milestones={"repair": "pending"})
         manager = AgendaManager(steps=[a])
