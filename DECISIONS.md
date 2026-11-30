@@ -710,6 +710,11 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Intent.** The operator confirmed the existing offline consequence-evaluation report as the only interface for the first Adaptive Edge Cognition slice. Continue D-080 and [Spec #194](https://github.com/Zero-State-LLC/Noema-Orin/issues/194) through [ticket #315](https://github.com/Zero-State-LLC/Noema-Orin/issues/315).
 - **Boundaries.** Report matched candidate and training-prevalence Brier scores by allowlisted action, with known-label coverage and explicit denominators. Preserve existing report fields and holdout behavior. No new estimator, policy threshold, ranking, veto, private-data access or operational change.
 
+## D-122: recoverable dependency waits (2026-11-30)
+- **Intent.** The operator accepted the three design rounds and confirmed a tests-first Controller-local slice through the existing agenda and receipt journal. [Spec #317](https://github.com/Zero-State-LLC/Noema-Orin/issues/317).
+- **Rule.** A verified result proven strictly before prerequisite expiry can clear only its direct dependency edge, even if delivered later. The original dependent keeps its own identity, expiry and normal checks. Rejection, missing or contradictory proof, and expired or manually held dependents do not resume through this mechanism. Preserve the wait and resolution as bounded local history.
+- **Boundaries.** Do not reattach abandoned SDK sessions, broaden canonical authority, extend receipt limits, replay actions, enable the resident CLI, deploy, or activate a canary.
+
 ## D-123: approved isolated inactive m03 installation (2026-11-30)
 - **Intent.** SDK publication was separately approved at 21:42:09.781Z. The operator then answered `yes` at 22:01:57.303Z to a reversible isolated inactive m03 installation, explicitly without service restart or activation. Tracking: #322, child of #310.
 - **Change.** A new private mode-0700 candidate `~/noema-inactive-m03-THY3CMwG/.venv` contains only reviewed Orin wheel `cb14c852` from source `7da7bcc` and published SDK 0.3.0 wheel `9cb416d0` from source `9a8ba281`. Offline installation used local wheels, `--no-index --no-deps --no-cache-dir`, and a cleared environment. Existing production SDK 0.2.0 and package source were not changed.

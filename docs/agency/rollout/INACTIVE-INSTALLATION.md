@@ -18,8 +18,10 @@ or cognition files were inspected or copied.
 | noema-client 0.3.0, published wheel | `9a8ba2818407082376ebeee7156318972cc7bfe9` | `9cb416d074d110c553777d912ccbe9a6b80cafe23d7150c2fa5efafca873232e` |
 
 The Orin source equals the reviewed rollout tree merged in PR #314. Newer
-unrelated offline metrics at main `509ced1` are deliberately not in this
-installed artifact. The SDK wheel is the public artifact, not a locally rebuilt
+unrelated offline metrics at main `509ced1`, dependency recovery `51da406` and
+hosted-contract reporting `ea308a5` are deliberately not in this installed
+artifact. All upstream runtime source is preserved in the source PR's normal
+main-line reconciliation. The SDK wheel is the public artifact, not a locally rebuilt
 wheel. Before transfer, every package member matched its pinned git source:
 73 Orin members and 29 SDK members. Host wheel hashes matched before install.
 A public installation-artifact lock is labelled `NOT_ACTIVATION_AUTHORITY`,
@@ -63,12 +65,13 @@ Verifier SHA-256:
 `f9d018c234893838bf35504d68526ef106397149a3efa96808a04d47a2e7dc4f`.
 Tests-first missing-implementation RED preceded implementation. Root reran all
 **8 harness regressions**, zero skips, successfully before the host run. These
-are harness controls, not eight live fleet campaigns. The complete current
-repository guard also passed **961 tests with the SDK (1 explicit skip)** and
-**961 without it (239 explicit skips)**, in 89.326 s and 29.258 s respectively.
-Scoped Ruff, agent/document machine checks and whitespace checks pass. These
-source results include the newer offline metrics code; they do not change the
-older exact installed artifact pin.
+are harness controls, not eight live fleet campaigns. Before reconciliation
+with later main `ea308a5`, the repository guard passed **961 tests with the SDK
+(1 explicit skip)** and **961 without it (239 explicit skips)**, in 89.326 s and
+29.258 s respectively. Scoped Ruff, agent/document machine checks and whitespace
+checks pass. Fresh post-reconciliation owning checks and independent review are
+required on the published PR head; their receipts belong on the PR, not in a
+recursive documentation-only commit. None changes the installed artifact pin.
 
 At **22:08:42Z**, the separate official-client `scripts/verify_installed.py`
 also passed inside this same installed environment. It verified all 29 members

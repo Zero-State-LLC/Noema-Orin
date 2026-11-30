@@ -36,6 +36,7 @@ The report's `sessions` metrics count scripted observation stages, not live sess
 | Shortage then materials | Agenda serializes/reloads at each of four observations, rejects unknown/insufficient budgets, resumes with sufficient fresh budget, rejects a later missing budget; institutional repair blocks empty cargo and accepts the existing nonempty-hold evidence screen |
 | Failed/missing/cyclic dependency | All three controls block, including after serialization/reload |
 | Exact delayed acceptance versus rejection/unknown | Actual OutcomeJournal, scoped Memory and AgendaManager, missing receipt remains unknown, original goal retained across agenda reload and expiry, accepted canonical condition increase completes original TTL/milestone exactly once, replay is duplicate, rejection with the same beneficial observation cannot complete |
+| Negotiated contract evidence | The Controller reports explicit empty and valid OPEN-only same-room membership from the official SDK; missing, malformed, foreign-room and older SDK projections remain UNKNOWN. Disappearance does not establish an individual contract's terminal cause. |
 | Complementary roles | All six actual institutional project branches produce distinct stable IDs, retain IDs at a later observation, and their actual AgendaStep metadata survives save/reload without fabricated completion |
 | Route/frontier novelty | Actual scoped SQLite map chooses unseen frontier, finds a two-edge route, then changes least-recent destination only after a new observation |
 | Relationship aging | Actual scoped Memory relation rows feed pure evaluator, duplicate inputs count once, recency becomes HISTORICAL_ONLY while the original sign survives |
@@ -44,7 +45,11 @@ The report's `sessions` metrics count scripted observation stages, not live sess
 | World outage/backpressure | Actual Stage 1 whole-session chronological evaluator trains only on earlier fixture session, holds out later session, excludes STALE_HEAD/missing labels from outcome scoring, reports model and baseline metrics; actual admission rejects unknown/saturated pressure |
 | Queue fairness and stop | Existing scoped WorldMap SQLite connection, actual queue, bounded priority head-start loses to older waiter, fenced release, next waiter admitted, real set Event denies further acquisition |
 
-An expired prerequisite already makes a dependent terminally `dependency_failed`. A later receipt completes the original prerequisite but does not revive the failed dependent. This measured behavior is explicitly asserted, not silently called recovery. Normal pre-expiry accepted dependency unlock is separately asserted in restoration.
+## Verified late prerequisite recovery
+
+D-122 adds one scoped exception to the historical terminal `dependency_failed` behavior. A still-live dependent can wait on a known original attempt even after its prerequisite expires. A matching settled receipt with direct canonical evidence before prerequisite expiry may clear only that edge. The fixture asserts the original dependent becomes eligible after agenda reload with the same SDK session owner, keeping its identity and deadline. Other prerequisites and ordinary current action filters still apply.
+
+History keeps the start of the wait, canonical outcome sequence and later resolution separate. Rejection, unavailable evidence, expiry and a same-outcome contradiction are not recovery. Duplicate delivery does not record a second recovery. A recorded recovery survives session rotation; a restarted Controller cannot use persisted bytes to reattach an abandoned SDK session. This remains a scripted evaluation, not a live recovery or causal effectiveness measurement.
 
 ## Bounded comparisons, not claimed improvement
 

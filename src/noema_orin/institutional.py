@@ -29,6 +29,38 @@ def _collection(value: Any, identity: str) -> bool:
             and len({row[identity] for row in value}) == len(value))
 
 
+def _hosted_open_contracts(c: dict, contracts: Any) -> bool:
+    # Identity markers select semantics; they do not authenticate a mapping.
+    # Only the caller's authenticated canonical observation supplies evidence.
+    if (c.get("identity_schema") != "noema.observation-identity/1"
+            or c.get("profile") != "hosted" or c.get("protocol") != "agent-protocol/v1"
+            or c.get("open_contracts_observed") is not True
+            or any(type(c.get(k)) is not int or c[k] < 0 for k in ("cycle", "sequence"))
+            or not _collection(contracts, "contract_id")):
+        return False
+    try:
+        _observed(c, "world_id", "world")
+        _observed(c, "player_id", "self", "self_id")
+        _observed(c, "genesis_id")
+        _observed(c, "controller_id")
+    except ValueError:
+        return False
+    loc = c.get("location")
+    room = _id(loc.get("room_id")) if isinstance(loc, dict) else None
+    if room is None:
+        return False
+    strings = {"contract_id", "room_id", "org_id", "kind", "reward_resource"}
+    optional_strings = {"target_entity_id", "target_material", "target_item_archetype"}
+    optional_numbers = {"target_condition", "target_count"}
+    allowed = strings | optional_strings | optional_numbers | {"reward_amount", "expires_cycle"}
+    return all(row.get("room_id") == room and row.keys() <= allowed
+               and all(isinstance(row.get(k), str) for k in strings)
+               and all(isinstance(row[k], str) for k in row.keys() & optional_strings)
+               and all(_number(row.get(k)) is not None for k in {"reward_amount"} | (row.keys() & optional_numbers))
+               and type(row.get("expires_cycle")) is int and row["expires_cycle"] >= 0
+               for row in contracts)
+
+
 def assess_institution(canonical: dict) -> dict:
     """Describe explicit offices/contracts/needs, not general institutional health.
 
@@ -45,8 +77,14 @@ def assess_institution(canonical: dict) -> dict:
         offices.extend(_rows(rows))
     offices_known = offices_known and all(o.get("status") in ("VACANT", "OCCUPIED", "RETIRED") for o in offices)
     contracts = c.get("open_contracts")
-    commitments_known = _collection(contracts, "contract_id") and all(
-        row.get("status") == "OPEN" for row in contracts)
+    if "identity_schema" in c:
+        commitments_known = _hosted_open_contracts(c, contracts)
+        open_ids = [row["contract_id"] for row in contracts] if commitments_known else []
+    else:
+        commitments_known = _collection(contracts, "contract_id") and all(
+            row.get("status") == "OPEN" for row in contracts)
+        open_ids = [_id(row.get("contract_id")) for row in _rows(contracts)
+                    if _id(row.get("contract_id")) and row.get("status") == "OPEN"]
     needs = {key: [value for value in values if _id(value)]
              for key, values in observed_needs(c).items()}
     needs = {key: values for key, values in needs.items() if values}
@@ -65,8 +103,7 @@ def assess_institution(canonical: dict) -> dict:
                         "vacant": sorted({_id(o.get("office_id")) for o in offices
                                           if _id(o.get("office_id")) and o.get("status") == "VACANT"})[:6]},
             "commitments": {"status": "OBSERVED" if commitments_known else "UNKNOWN",
-                            "open": sorted({r["contract_id"] for r in _rows(contracts)
-                                            if _id(r.get("contract_id")) and r.get("status") == "OPEN"})[:6]},
+                            "open": sorted(set(open_ids))[:6]},
             "needs": needs, "needs_status": "OBSERVED" if needs_known else "UNKNOWN",
             "mode": "OBSERVED_NEEDS" if needs else ("QUIET_MONITORING" if complete else "UNKNOWN"),
             "sequence": sequence,
