@@ -63,7 +63,10 @@ class SQLiteAdmission:
                  capacities: Mapping[str, int] | None = None, max_rows: int = 128,
                  lease_seconds: float = 30, queue_seconds: float = 30,
                  aging_seconds: float = 1, clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep,
+                 boot_domain: str | None = None,
+                 boot_domain_provider: Callable[[], str] | None = None,
+                 require_boot_domain: bool = False):
         if not _text(scope):
             raise ValueError("explicit verified shared scope is required")
         capacities = dict(DEFAULT_CAPACITIES if capacities is None else capacities)
@@ -75,6 +78,12 @@ class SQLiteAdmission:
                 or not _number(queue_seconds, .01, 300)
                 or not _number(aging_seconds, .01, 30)):
             raise ValueError("invalid bounded admission policy")
+        if type(require_boot_domain) is not bool or (boot_domain is not None and boot_domain_provider is not None):
+            raise ValueError("invalid boot domain policy")
+        self.boot_domain = boot_domain
+        self.boot_domain_provider = boot_domain_provider
+        self.require_boot_domain = require_boot_domain
+        self._strict_epoch = require_boot_domain or boot_domain is not None or boot_domain_provider is not None
         self.db, self.scope, self.capacities = db, scope, capacities
         self.max_rows = max_rows
         self.lease_seconds, self.queue_seconds = float(lease_seconds), float(queue_seconds)
@@ -121,6 +130,37 @@ class SQLiteAdmission:
             policy TEXT NOT NULL,
             UNIQUE(scope,resource,owner))""")
 
+    def _epoch_error(self):
+        """Check before interpreting ANY persisted monotonic timestamp.
+
+        Singleton domain covers the entire admission table, not merely a scope.
+        Never adopt legacy outstanding rows or erase rows after a reboot.
+        """
+        exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                 "AND name='orin_admission_epoch_v1'").fetchone()
+        if not self._strict_epoch:
+            return "boot_domain_unknown" if exists else None
+        try:
+            domain = self.boot_domain_provider() if self.boot_domain_provider else self.boot_domain
+        except Exception:
+            return "boot_domain_unknown"
+        if not _text(domain) or any(ord(c) < 33 or ord(c) > 126 for c in domain):
+            return "boot_domain_unknown"
+        if not exists:
+            if self.db.execute("SELECT 1 FROM orin_admission_v1 LIMIT 1").fetchone():
+                return "boot_domain_unknown"
+            self.db.execute("CREATE TABLE orin_admission_epoch_v1 "
+                            "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL, domain TEXT NOT NULL)")
+            self.db.execute("INSERT INTO orin_admission_epoch_v1 VALUES (1,1,?)", (domain,))
+            return None
+        rows = self.db.execute("SELECT singleton,version,domain FROM orin_admission_epoch_v1").fetchall()
+        if (len(rows) != 1 or tuple(rows[0])[:2] != (1, 1)
+                or type(rows[0][1]) is not int or not _text(rows[0][2])):
+            return "boot_domain_unknown"
+        if rows[0][2] != domain:
+            return "boot_domain_mismatch"
+        return None
+
     def _policy(self, resource):
         return repr((self.capacities[resource], self.lease_seconds,
                      self.queue_seconds, self.aging_seconds))
@@ -145,6 +185,9 @@ class SQLiteAdmission:
     def _attempt(self, resource, owner, request_id, priority):
         with self._transaction():
             self._schema()
+            epoch_error = self._epoch_error()
+            if epoch_error:
+                return AdmissionResult(False, epoch_error)
             now = self._now()
             # Global bounded table: scopes cannot grow separate unbounded queues.
             self.db.execute("DELETE FROM orin_admission_v1 WHERE expires<=?", (now,))
@@ -261,6 +304,8 @@ class SQLiteAdmission:
             return False
         try:
             with self._transaction():
+                if self._epoch_error():
+                    return False
                 return bool(self.db.execute("DELETE FROM orin_admission_v1 WHERE scope=? AND resource=? "
                                             "AND owner=? AND request_id=? AND token=?",
                                             (lease.scope, lease.resource, lease.owner,
@@ -272,6 +317,8 @@ class SQLiteAdmission:
         """Cancel only a waiting request. Active work requires its lease token."""
         try:
             with self._transaction():
+                if self._epoch_error():
+                    return False
                 return bool(self.db.execute("DELETE FROM orin_admission_v1 WHERE scope=? AND resource=? "
                                             "AND owner=? AND request_id=? AND active=0",
                                             (self.scope, resource, owner, request_id)).rowcount)
@@ -283,12 +330,16 @@ class SQLiteAdmission:
         result = {"active": 0, "queued": 0, "rows": 0, "blocked_reasons": dict(self._counts),
                   "wait_seconds_total": round(self._latency, 6), "status": "OBSERVED"}
         try:
-            now = self._now()
-            rows = self.db.execute("SELECT active,count(*) FROM orin_admission_v1 "
-                                   "WHERE scope=? AND expires>? GROUP BY active", (self.scope, now)).fetchall()
+            with self._transaction():
+                if self._epoch_error():
+                    result.update(active=None, queued=None, rows=None, status="NOT_COMPUTABLE")
+                    return result
+                now = self._now()
+                rows = self.db.execute("SELECT active,count(*) FROM orin_admission_v1 "
+                                       "WHERE scope=? AND expires>? GROUP BY active", (self.scope, now)).fetchall()
             for active, count in rows:
                 result["active" if active else "queued"] = count
                 result["rows"] += count
-        except (sqlite3.Error, ValueError, TypeError):
+        except (sqlite3.Error, _Busy, ValueError, TypeError):
             result.update(active=None, queued=None, rows=None, status="NOT_COMPUTABLE")
         return result
