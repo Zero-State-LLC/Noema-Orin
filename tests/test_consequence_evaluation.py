@@ -82,6 +82,32 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(report['calibration'], [{'bin': 1, 'count': 6, 'predicted': .125, 'observed': 1}])
         self.assertEqual(report['support_histogram'], {'6': 6})
 
+    def test_per_verb_brier_is_matched_and_coverage_uses_known_labels(self):
+        rows = [turn('old', 1, i, verb='WAIT') for i in range(6)]
+        rows += [turn('old', 1, i, ok=False, verb='MOVE') for i in range(6, 12)]
+        rows += [turn('new', 10), turn('new', 10, 1, verb='MOVE'),
+                 turn('new', 10, 2, ok=None), turn('new', 10, 3, verb='HARVEST'),
+                 turn('new', 10, 4, ok=None, verb='INSPECT')]
+        report = evaluate(rows)
+        self.assertEqual(report['brier'], .390625)
+        self.assertEqual(report['baseline_brier'], .25)
+        self.assertEqual(report['prediction_coverage'], .6)
+        self.assertEqual(report['known_outcomes'], 3)
+        self.assertEqual(report['known_label_coverage'], 2 / 3)
+        wait, move, harvest, inspect = (report['by_verb'][verb] for verb in
+                                       ('WAIT', 'MOVE', 'HARVEST', 'INSPECT'))
+        self.assertEqual((wait['known_outcomes'], wait['scored'], wait['coverage'],
+                          wait['known_label_coverage']), (1, 1, 1, 1))
+        self.assertEqual((wait['brier'], wait['baseline_brier']), (.015625, .25))
+        self.assertEqual((move['brier'], move['baseline_brier']), (.765625, .25))
+        self.assertEqual((harvest['known_outcomes'], harvest['scored'],
+                          harvest['known_label_coverage']), (1, 0, 0))
+        for bucket in (harvest, inspect):
+            self.assertEqual(bucket['brier'], 'NOT_COMPUTABLE')
+            self.assertEqual(bucket['baseline_brier'], 'NOT_COMPUTABLE')
+        self.assertEqual((inspect['known_outcomes'], inspect['known_label_coverage']),
+                         (0, 'NOT_COMPUTABLE'))
+
     def test_outage_and_missing_followup_not_scored_as_action(self):
         rows = [turn('old', 1, i, after=False) for i in range(6)]
         missing = turn('new', 10, ok=None)
@@ -89,6 +115,8 @@ class EvaluationTests(unittest.TestCase):
         outage.labelled[3]['code'] = 'STALE_HEAD'
         report = evaluate(rows + [missing, outage])
         self.assertEqual(report['unknown_outcomes'], 2)
+        self.assertEqual(report['known_outcomes'], 0)
+        self.assertEqual(report['known_label_coverage'], 'NOT_COMPUTABLE')
         self.assertEqual(report['brier'], 'NOT_COMPUTABLE')
         self.assertEqual(report['room_brier'], 'NOT_COMPUTABLE')
         self.assertEqual(report['budget_mae'], {})
@@ -160,6 +188,9 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(report['evaluation_turns'], 1)
             self.assertEqual(report['brier'], .125 ** 2)
             self.assertEqual(report['by_verb']['WAIT']['coverage'], 1)
+            self.assertEqual(report['by_verb']['WAIT']['brier'], .125 ** 2)
+            self.assertEqual(report['by_verb']['WAIT']['baseline_brier'], 0)
+            self.assertEqual(report['known_label_coverage'], 1)
             for secret in ('private-room', 'PRIVATE', 'genesis', 'player', 'controller'):
                 self.assertNotIn(secret, proc.stdout)
             self.assertEqual(path.read_bytes(), original)
