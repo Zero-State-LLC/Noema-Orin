@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from .roles import DENY_ALWAYS, role_for
-from .telemetry import rejection_summary, stop_detail
+from .telemetry import rejection_summary, stop_detail, world_refused_all
 
 # D-101: stop reasons that say the world stopped the session. Neither sample the RSI ratchet nor ask for a reflection.
 WORLD_STOPS = frozenset({"world_incident", "world_paused"})
@@ -364,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         # during the long INCIDENTs. A canary scored on such sessions could be rolled back and its patch quarantined
         # for a world outage.
         # D-107: so does a session that met a world stop and ended another way (computed below, once `rej` exists).
+        # D-114: and one in which the world refused everything it asked for, on world codes only.
         world_ended = line.get("stop_reason") in WORLD_STOPS
         if adapter.transition_log is not None:
             # C1 (#196): label this session's logged turns from the client's results. Must never end the loop.
@@ -398,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         rej = rejection_summary(report)
         world_ended = world_ended or world_stop_met(rej)  # D-107
+        world_ended = world_ended or world_refused_all(report)  # D-114
         dossier = build_session_dossier(
             role=role,
             role_verbs=set(spec["verbs"]),
