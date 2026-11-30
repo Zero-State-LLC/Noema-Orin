@@ -1,6 +1,6 @@
 # Persistent agency delivery and continuation
 
-Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Qualification checkpoints and independent review repairs are recorded below. All 11 CI checks passed on `bf3c403`, whose tree equals documentation head `969134b`; fresh review then identified receipt-bound goal pruning during a long session. That new repair requires exact-source requalification and fresh final-head CI. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
+Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Qualification checkpoints and independent review repairs are recorded below. All 11 CI checks passed on `bf3c403`, whose tree equals documentation head `969134b`; fresh review then identified receipt-bound goal pruning during a long session. Source `b69f24f` is requalified below; the final documentation head requires fresh CI and normal independent review. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
 
 ## What this candidate actually delivers
 
@@ -103,19 +103,29 @@ The adapter now retains original goals only after successful final-proposal jour
 
 Root standards review: existing store and bounded API ownership are preserved, no client capability or authority is invented, and public payloads are unchanged. Root specification review: original-goal identity survives refresh and persistence while rejection, unknown settlement and scope constraints remain required. These coordinator checks do not replace independent human review.
 
+Exact source `b69f24f4eaa04e62d1eb3f089a5c7eac2b84fd3c` was requalified at 13:05Z:
+
+- Six new retention regressions pass, including real `OrinAdapter.decide` persistence and a full 64-entry journal whose 65th proposal cannot evict original goal references. Baseline assertion RED preceded implementation.
+- Physical isolated Orin: **685 tests in 98.450 s, OK, no skips**.
+- Repository REVIEW: **685 Mac official-client tests in 71.630 s, OK, one skip**; **685 no-client tests in 15.784 s, OK, 156 explicit skips**. Machine advanced to REVIEW at 13:05:37Z.
+- Actual-module evaluator: **48 passed, zero failed**, digest `004902c3d22f5403467df32da3aa078bdb5583174eac16a5c1c47eab697733c3`.
+- Ruff passed for the touched agenda module and new regression file. Existing unrelated lint warnings in adapter/RSI are not claimed fixed. Agent/docs and whitespace checks passed. Trail's lexical advisory matches were inspected and do not identify a prohibited alternative in this repair.
+
+The physical run used archived source in `~/noema-orin-agency-b69f24f` and the existing interpreter only. No live install, service restart, migration, credential or gameplay action occurred. The new receipt history is not a live performance or usefulness result. Historical `bf3c403` has 11 green checks but cannot qualify these changed bytes. Final published-head CI and independent source review remain required.
+
 ## A1-A12 traceability
 
 - A1, A2, A7, A12: `test_charters.py`, `test_charter_migration.py`, `test_agency_failures.py`.
 - A3, A4, A5: `test_agenda_outcomes.py`, `test_outcome_memory.py`, `test_adapter_outcomes.py`, `test_receipt_retention.py`.
 - A6: bounded retained state, explicit expiry/block reasons and quiet monitoring are covered. General dependency scheduling, starvation prevention and every repeatedly failing-world scenario are not claimed solved.
-- A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 679-test runs. No policy or RSI reward widening.
+- A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 685-test runs. No policy or RSI reward widening.
 - A9, A10: `test_agency_dashboard.py`, `test_agency_evaluation.py`, charter CLI and failure-injection tests.
 
 ## Remaining program work and gates
 
 1. **Independent source review:** obtain a review on the published source PR. Do not reuse the earlier engine-specific review-bypass instruction for this new agency program.
 2. **Canonical identity integration:** the official-client 0.2.0 observation exposes Player/world but not genesis. Public readiness does expose world/genesis, but is not automatically a matching authenticated Player observation or an accepted new client integration. Resolve through the owning contract/client boundary without fabricating a field or trusting local configuration. Activation and active dashboard labels stay BLOCKED.
-3. **Healthy world:** at 12:08Z public readiness still said ACTIVE/HEALTHY at sequence 106984, the same frozen sequence. Engine PR #1004 remained OPEN, REVIEW_REQUIRED, with no human review; its build/regression checks were green. Engine deployment/state repair remains separately gated.
+3. **Healthy world:** at 13:04Z public readiness still said ACTIVE/HEALTHY at sequence 106984, the same frozen sequence. Engine PR #1004 remained OPEN, REVIEW_REQUIRED, with no human review; its build/regression checks were green. Engine deployment/state repair remains separately gated.
 4. **Actual institutional outcomes:** complete office succession, commitment fulfillment, meaningful diplomacy, multi-party need resolution and contract-benefit predicates only when existing authorized observations support them. Do not equate their receipt with their intended benefit. Source categories are not completed world work.
 5. **Controlled longitudinal evaluation:** after recovery, identity integration and explicit live approval, collect comparable full closed sessions, role-specific useful outcomes, inference queue/token costs, memory grounding and sustained physical resource data. Low inference and quiet monitoring may be correct. Until then live improvement is NOT_COMPUTABLE.
 6. **Remaining architecture work:** broader map/profile isolation, claim fairness/dependencies, durable relationship decay and full multi-role coordination should be separate behavior-first slices, not hidden behind this foundation's pass count. New world contracts remain outside this repository.

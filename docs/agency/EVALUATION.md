@@ -113,3 +113,13 @@ OBSERVED source `3d8860f7a8b4a7026b4cacd2b0de185a6e2bd767` addresses automated f
 - Evaluator: **48 passed, zero failed**, module digest `200a5871fd720eee22b3b2665913ebd96aa12dc145a44361116f3f530148c3c4`.
 
 The evaluator's eight scenarios and 48 cases are unchanged. The ten ambiguity regressions belong to the full suite, not ten additional evaluator cases. No new inference/resource benchmark, live installation or healthy-world effectiveness claim is made. Earlier measured timings and digests remain historical.
+
+## Receipt-bound goal review repair, November 30 at 13:05Z
+
+OBSERVED source `b69f24f4eaa04e62d1eb3f089a5c7eac2b84fd3c` addresses finding 4739459150 after assertion RED against `bf3c403`. Six new regressions cover original-goal retention beyond runnable history, save/reload coalescing, delayed exact-once completion, ordinary terminal recency, unknown/refused/unsettled/restart/scope controls, real adapter persistence and full-session overflow without eviction of current receipt references.
+
+- Physical isolated Orin: **685 tests in 98.450 s, OK, no skips**.
+- Repository REVIEW: **685 official-client tests in 71.630 s, OK, one skip**, then **685 no-client tests in 15.784 s, OK, 156 explicit skips**.
+- Actual-module evaluator: **48 passed, zero failed**, module digest `004902c3d22f5403467df32da3aa078bdb5583174eac16a5c1c47eab697733c3`.
+
+The six retention tests are full-suite regressions, not new evaluator scenarios. No live package install, state migration, service restart, mutating world action or new inference/resource benchmark was performed. All earlier receipts remain historical.
