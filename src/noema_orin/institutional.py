@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from .strategy import _number, _rows, observed_needs
+from .scope import _observed
 
 ROLES = ("founder", "quartermaster", "custodian", "archivist", "speaker", "surveyor")
 MAX_PROJECTS = 6
@@ -76,6 +77,22 @@ def _stable_id(*parts: Any) -> str:
     return hashlib.sha256(json.dumps(parts, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()[:24]
 
 
+def _project_identity(c: dict) -> tuple[tuple, bool]:
+    """Normalize supplied scope strings, without authenticating observation evidence.
+
+    Missing observed identity is retained only for blocked diagnostic projections.
+    Present malformed or contradictory aliases are rejected, never preferred.
+    Optional local namespace fields distinguish projections when supplied, but the
+    runtime remains responsible for binding its explicit PersistenceScope inputs.
+    """
+    fields = (("self", "player_id"), ("world_id", "world"),
+              ("genesis_id", "genesis_hash"), ("profile",),
+              ("protocol", "protocol_version"), ("controller_id",))
+    values = tuple(_observed(c, *keys) if any(key in c for key in keys) else None
+                   for keys in fields)
+    return values, all(value is not None for value in values[:3])
+
+
 def _feasibility(c: dict, options: Any, verbs: tuple[str, ...], target: str) -> tuple[str | None, dict]:
     offers = [o for o in _rows(options) if o.get("action") in verbs and o.get("target_id") == target
               and isinstance(o.get("raw", {}), dict) and o.get("raw", {}).get("available") is not False]
@@ -110,10 +127,17 @@ def propose_projects(canonical: dict, role: str, traits: dict | None = None, *, 
     sequence, costs and traits so refresh does not manufacture new projects.
     Office review has no agenda goal mapping, so remains an explicit blocked
     assessment-only project rather than pretending appointment authority exists.
+    Missing world/genesis/Player identity allows blocked diagnostic projections
+    only. Contradictory or malformed supplied identity returns no projects. Identity
+    shape validation does not authenticate evidence or authorize persistence.
     """
     if role not in ROLES:
         return []
     c = canonical if isinstance(canonical, dict) else {}
+    try:
+        identity, identity_complete = _project_identity(c)
+    except ValueError:
+        return []
     assessment = assess_institution(c)
     needs = assessment["needs"]
     loc = c.get("location") if isinstance(c.get("location"), dict) else {}
@@ -163,8 +187,7 @@ def propose_projects(canonical: dict, role: str, traits: dict | None = None, *, 
     for need, evidence_target, kind, target, verbs, trait in candidates:
         if not _id(evidence_target):
             continue
-        project_id = _stable_id("institution-v1", role, need, evidence_target, target,
-                                _id(c.get("self")), _id(c.get("world_id")), _id(c.get("genesis_id")))
+        project_id = _stable_id("institution-v1", role, need, evidence_target, target, *identity)
         blocked, requirements = _feasibility(c, options, verbs, target) if kind else ("NO_EXISTING_GOAL_MAPPING", {})
         if kind == "REPAIR_INFRA" and not blocked:
             resources = c.get("resources") if isinstance(c.get("resources"), dict) else {}
@@ -174,6 +197,8 @@ def propose_projects(canonical: dict, role: str, traits: dict | None = None, *, 
         seq = assessment["sequence"]
         if seq is None:
             blocked = "MISSING_OBSERVATION_SEQUENCE"
+        if not identity_complete and not blocked:
+            blocked = "MISSING_PROJECT_IDENTITY"
         tie = _number(traits.get(trait))
         tie = min(1., max(0., tie)) if tie is not None else .5
         criterion = "accepted receipt plus subsequent canonical benefit on original target"

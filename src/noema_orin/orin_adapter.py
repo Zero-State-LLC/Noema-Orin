@@ -845,7 +845,8 @@ class OrinAdapter:
                         proposal = candidate
                         break
             if proposal is not None:
-                self.last_playbook_state = "PROJECT_WORK:" + selected.goal_kind
+                prefix = "PROJECT_WORK:" if selected.project.get("project_id") else "AGENDA_WORK:"
+                self.last_playbook_state = prefix + selected.goal_kind
         if proposal is None and not projection["projects"]:
             proposal = self._phase2_shared_route(ctx)
         manager.save(self.mind_dir, held_tracks=self.held_tracks,

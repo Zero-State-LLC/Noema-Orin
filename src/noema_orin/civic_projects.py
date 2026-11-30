@@ -12,6 +12,7 @@ import sqlite3
 _ROLES = frozenset({"founder", "surveyor", "custodian", "quartermaster", "archivist", "speaker"})
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,159}\Z")
 _SCOPE = re.compile(r"[0-9a-f]{64}\Z")
+_MAX_SCOPE_RECEIPTS = 2048
 _RECEIPT_KEYS = frozenset({"label", "status", "settled", "scope", "receipt_id", "target_id", "action",
                            "before_sequence", "after_sequence", "before_condition", "after_condition"})
 
@@ -29,7 +30,11 @@ def _hash(parts):
 
 
 class SharedProjects:
-    """At most 64 projects per explicit shared scope, with 32 receipt hashes each.
+    """At most 64 projects and 2048 durable single-use receipt hashes per scope.
+
+    Receipt capacity fails closed rather than evicting replay protection. Existing
+    per-project receipt hashes are migrated, but already deleted legacy evidence
+    cannot be reconstructed. The caller still owns receipt authentication.
 
     A valid hash is not authentication. The caller must derive it from verified
     PersistenceScope and supply its existing physical scoped map connection.
@@ -45,6 +50,15 @@ class SharedProjects:
             db.execute("CREATE TABLE IF NOT EXISTS civic_projects_v1 (scope TEXT NOT NULL, project_id TEXT NOT NULL, "
                        "sequence INTEGER NOT NULL, expires INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(scope,project_id))")
             db.execute("CREATE TABLE IF NOT EXISTS civic_project_clock_v1 (scope TEXT PRIMARY KEY, sequence INTEGER NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS civic_receipt_fence_v1 (scope TEXT NOT NULL, "
+                       "receipt TEXT NOT NULL, project_id TEXT NOT NULL, PRIMARY KEY(scope,receipt))")
+            # Upgrade only surviving legacy evidence. BEGIN IMMEDIATE serializes
+            # migration and admission across independent compatible actors.
+            for project_id, body in db.execute(
+                    "SELECT project_id,body FROM civic_projects_v1 WHERE scope=?", (scope,)).fetchall():
+                for receipt in json.loads(body)["receipts"]:
+                    db.execute("INSERT OR IGNORE INTO civic_receipt_fence_v1 VALUES (?,?,?)",
+                               (scope, receipt, project_id))
 
     @contextmanager
     def _transaction(self):
@@ -124,7 +138,8 @@ class SharedProjects:
                 if sequence < row["sequence"]:
                     continue
                 # Equal-sequence contradictory observations never overwrite evidence.
-                if sequence == row["sequence"] and condition != row["condition"]:
+                if sequence == row["sequence"] and (condition != row["condition"]
+                                                       or location["room_id"] != row["room_id"]):
                     continue
                 if condition < row["condition"]:
                     row["need_sequence"] = sequence
@@ -168,10 +183,16 @@ class SharedProjects:
                 return False
             receipt = _hash([self.scope, e["receipt_id"]])
             if (receipt in row["receipts"] or len(row["receipts"]) >= 32
+                    or self.db.execute("SELECT 1 FROM civic_receipt_fence_v1 WHERE scope=? AND receipt=?",
+                                       (self.scope, receipt)).fetchone()
+                    or self.db.execute("SELECT count(*) FROM civic_receipt_fence_v1 WHERE scope=?",
+                                       (self.scope,)).fetchone()[0] >= _MAX_SCOPE_RECEIPTS
                     or any(e["before_sequence"] < prior["after_sequence"] and e["after_sequence"] > prior["before_sequence"]
                            for prior in row["receipts"].values())
                     or (e["after_sequence"] == row["sequence"] and e["after_condition"] != row["condition"])):
                 return False
+            self.db.execute("INSERT INTO civic_receipt_fence_v1 VALUES (?,?,?)",
+                            (self.scope, receipt, project_id))
             row["receipts"][receipt] = {"role": role, "before_sequence": e["before_sequence"], "after_sequence": e["after_sequence"]}
             row["contributions"] += 1
             row["roles"] = sorted(set(row["roles"]) | {role})

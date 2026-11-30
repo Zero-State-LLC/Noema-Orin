@@ -103,14 +103,13 @@ def install_projects(manager: AgendaManager, projects: list, current_seq: int) -
 
 def project_goal(manager: AgendaManager, current_seq: int,
                  observed_budgets: dict | None) -> AgendaStep | None:
-    """Return the agenda's one eligible goal only when it is project-backed.
+    """Return the agenda's one eligible goal, including retained legacy work.
 
     Do not bypass higher-ranked legacy work or run a second parallel scheduler.
     Caller must revalidate its concrete proposal against the current authorized
     menu, then submit through the existing action and receipt boundary.
     """
-    step = manager.active_step(current_seq, observed_budgets=observed_budgets)
-    return step if step is not None and step.project.get("project_id") else None
+    return manager.active_step(current_seq, observed_budgets=observed_budgets)
 
 
 def _value(obj: Any, name: str) -> Any:
@@ -124,9 +123,9 @@ def proposal_matches_goal(step: AgendaStep, proposal: Any, options: list) -> boo
     does not validate arbitrary action arguments or confer authority on a menu.
     The caller remains responsible for current room and full action validation.
     """
-    if not isinstance(step, AgendaStep) or step.goal_kind not in PROJECT_KINDS:
+    if not isinstance(step, AgendaStep) or step.goal_kind not in GOAL_COMPLETION_VERBS:
         return False
-    if not step.project.get("project_id") or step.status not in ("pending", "active", "resumable"):
+    if step.status not in ("pending", "active", "resumable"):
         return False
     action, target = _value(proposal, "action"), _value(proposal, "target_id")
     if not isinstance(action, str) or action not in GOAL_COMPLETION_VERBS.get(step.goal_kind, ()) or target != step.target_id:
