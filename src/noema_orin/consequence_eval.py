@@ -84,7 +84,8 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
     report = dict(label='INFERRED', status=NOT_COMPUTABLE, reason='insufficient_sessions',
                   train_turns=0, evaluation_turns=0, quarantined_turns=0,
                   duplicate_turns=0, model_keys=0, predicted=0, abstained=0,
-                  scored=0, unknown_outcomes=0, brier=NOT_COMPUTABLE,
+                  scored=0, known_outcomes=0, unknown_outcomes=0,
+                  known_label_coverage=NOT_COMPUTABLE, brier=NOT_COMPUTABLE,
                   baseline_brier=NOT_COMPUTABLE, room_brier=NOT_COMPUTABLE,
                   budget_mae={}, by_verb={}, calibration=[], support_histogram={},
                   rollout_metrics=NOT_COMPUTABLE)
@@ -144,6 +145,7 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
     errors, base_errors, rooms = [], [], []
     budgets = defaultdict(list)
     verbs = defaultdict(lambda: dict(turns=0, predicted=0, abstained=0, scored=0, unknown=0))
+    verb_errors, verb_base_errors = defaultdict(float), defaultdict(float)
     supports, bins = Counter(), defaultdict(list)
     for row in test:
         obs, action, after, outcome = row.labelled
@@ -161,9 +163,13 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
             continue
         if predicted:
             target = float(not outcome['ok'])
-            errors.append((p - target) ** 2)
+            error = (p - target) ** 2
+            errors.append(error)
+            verb_errors[verb] += error
             if _number(baseline):
-                base_errors.append((baseline - target) ** 2)
+                base_error = (baseline - target) ** 2
+                base_errors.append(base_error)
+                verb_base_errors[verb] += base_error
             counts['scored'] += 1
             bins[min(9, int(p * 10))].append((p, target))
         if not isinstance(after, dict):
@@ -194,8 +200,16 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
     for field, key in (('predicted', 'predicted'), ('abstained', 'abstained'),
                        ('scored', 'scored'), ('unknown_outcomes', 'unknown')):
         report[field] = sum(v[key] for v in verbs.values())
-    for counts in verbs.values():
+    known = report['known_outcomes'] = len(test) - report['unknown_outcomes']
+    report['known_label_coverage'] = report['scored'] / known if known else NOT_COMPUTABLE
+    for verb, counts in verbs.items():
+        known = counts['known_outcomes'] = counts['turns'] - counts['unknown']
+        scored = counts['scored']
         counts['coverage'] = counts['predicted'] / counts['turns']
+        counts['known_label_coverage'] = scored / known if known else NOT_COMPUTABLE
+        counts['brier'] = verb_errors[verb] / scored if scored else NOT_COMPUTABLE
+        counts['baseline_brier'] = (verb_base_errors[verb] / scored
+                                    if scored and _number(baseline) else NOT_COMPUTABLE)
     if not errors and not rooms and not budgets:
         report.update(status=NOT_COMPUTABLE, reason='no_scoreable_predictions')
     return report

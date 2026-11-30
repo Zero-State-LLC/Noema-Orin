@@ -18,6 +18,12 @@ PYTHONPATH=src python3 scripts/evaluate-agency-phase2.py --measure
 
 `--measure` adds nondeterministic wall elapsed milliseconds and Python tracemalloc peak bytes for the local evaluator execution, including temporary stores. Tracing begins after imports. It is not process RSS, GPU memory, inference performance, whole-fleet latency, or an embedded-device qualification. Unmeasured fields stay absent. The default report is exactly repeatable on identical module bytes. The digest hashes ordered names and bytes of the eleven exercised production modules, not a repository revision or a claim about deployed bytes.
 
+## Stage 1 offline consequence report
+
+The existing `evaluate-consequence.py` report compares the candidate with the global training rejection prevalence using the same scored holdout turns, both overall and within each allowlisted `by_verb` bucket. `brier` and `baseline_brier` are mean squared rejection-probability errors over that bucket's `scored` turns; neither has a value when `scored` is zero. The baseline is not fitted separately by action.
+
+`known_label_coverage` is `scored / known_outcomes`, where `known_outcomes` excludes unknown, ambiguous and outage outcomes. It is `NOT_COMPUTABLE` with no known labels and zero when labels exist but every prediction abstained. The existing `prediction_coverage` and per-verb `coverage` still count any prediction over all eligible holdout turns, even when its outcome is unknown. These metrics qualify offline evidence only; they do not enable ranking or vetoes.
+
 ## Actual scenarios and checks
 
 The report's `sessions` metrics count scripted observation stages, not live sessions or actual network/session-loop execution. Actual reopen/serialization boundaries are called out below. Fixture observations are supplied facts. The harness has no world simulator and does not generate consequences from actions.
