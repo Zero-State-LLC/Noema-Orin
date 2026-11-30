@@ -56,8 +56,9 @@ class PersistenceScope:
         scope = cls(_observed(canonical, "world_id", "world"),
                     _observed(canonical, "genesis_id", "genesis_hash"),
                     profile, protocol, controller_id, _observed(canonical, "self", "player_id"))
-        for key in ("profile", "protocol", "controller_id"):
-            if key in canonical and _identity(canonical[key], key) != getattr(scope, key):
+        for key in ("profile", "protocol", "controller_id", "protocol_version"):
+            expected_value = scope.protocol if key == "protocol_version" else getattr(scope, key)
+            if key in canonical and _identity(canonical[key], key) != expected_value:
                 raise ValueError(f"conflicting canonical {key}")
         if expected is not None and (type(expected) is not cls or scope != expected):
             raise ValueError("canonical persistence scope conflict")

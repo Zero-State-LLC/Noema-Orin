@@ -305,7 +305,7 @@ class OutcomeJournal:
         self._save()
         return eid
 
-    def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None) -> dict:
+    def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None, *, on_evidence=None) -> dict:
         counts = {k: 0 for k in ("accepted", "rejected", "unknown", "duplicate", "mismatch", "markers", "after_missing")}
         confirmed_tracks = []
         turns = report if isinstance(report, (list, tuple)) else _get(report, "turns", [])
@@ -385,6 +385,12 @@ class OutcomeJournal:
                     kwargs["step_id"] = row["goal_id"]
                 agenda_manager.mark_progress(**kwargs)
                 row["agenda_after"] = after_identity
+            if (outcome["ok"] and _get(command, "settled") is True
+                    and after is not None and on_evidence is not None):
+                # Optional scoped consumers receive only the same matched accepted
+                # evidence used above. A repeated report may retry this callback:
+                # consumers must fence its original evidence ID idempotently.
+                on_evidence(row, after)
             if after is None:
                 counts["after_missing"] += 1
             row["status"] = status

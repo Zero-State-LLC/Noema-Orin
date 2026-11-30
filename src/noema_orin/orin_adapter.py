@@ -68,6 +68,7 @@ class OrinAdapter:
         self.stop = None
         self.resource_pressure = None
         self.inference_admission = None
+        self.shared_projects = None
         self._inference_request_id = None
         import threading
         self._inference_lock = threading.Lock()
@@ -103,6 +104,7 @@ class OrinAdapter:
         self.consequence_model = None
         self.consequence_scorer = None
         self.inference_admission = None
+        self.shared_projects = None
         self.persistence_scope = None
         self.active_charter = None
         self.memories = []
@@ -159,6 +161,8 @@ class OrinAdapter:
             shared_key = scope.shared_path(self._phase2_root).parent.name
             self.inference_admission = SQLiteAdmission(self.world_map.db, scope=shared_key,
                                                        capacities={"inference": 1}, lease_seconds=90)
+            from .civic_projects import SharedProjects
+            self.shared_projects = SharedProjects(self.world_map.db, scope=shared_key)
             self._inference_request_id = None
             self.resource_pressure = None
             self.mind_dir = mind
@@ -182,6 +186,63 @@ class OrinAdapter:
             self._detach_phase2()
             self.phase2_state = "persistence_unavailable"
             return False
+
+    def reconcile_phase2(self, report) -> dict:
+        """Consume one original owner's cumulative report, without action replay.
+
+        Full observed identity and original-target benefit are independently
+        checked before sharing a contribution. Config and public readiness are
+        never substitutes for missing receipt observation identity.
+        """
+        from .scope import PersistenceScope
+        scope = self.persistence_scope
+        if (not self.phase2_enabled or scope is None or self.outcome_journal is None
+                or scope != self._phase2_session_scope or self.shared_projects is None):
+            return {"label": "TELEMETRY", "project_contributions": 0, "status": "UNBOUND"}
+        contributions = 0
+        role = str(self.health.role or "").rsplit("-", 1)[-1]
+
+        def consume(row, after):
+            nonlocal contributions
+            if row.get("action") != "REPAIR":
+                return
+            before = row["before"]
+            try:
+                for observation in (before, after):
+                    PersistenceScope.from_canonical(observation, **self._phase2_inputs, expected=scope)
+            except (ValueError, TypeError):
+                return
+            target = row.get("target_id")
+
+            def condition(observation):
+                location = observation.get("location")
+                entities = location.get("entities") if isinstance(location, dict) else None
+                if not isinstance(entities, list):
+                    return None
+                matches = [e.get("condition") for e in entities if isinstance(e, dict)
+                           and e.get("entity_id") == target]
+                return matches[0] if len(matches) == 1 and type(matches[0]) is int else None
+
+            original, current = condition(before), condition(after)
+            if original is None or current is None:
+                return
+            project = next((p for p in self.shared_projects.current_rows()
+                            if p["target_id"] == target), None)
+            if project is None:
+                return
+            evidence = {"label": "OBSERVED", "status": "accepted", "settled": True,
+                        "scope": self.shared_projects.scope, "receipt_id": row["id"],
+                        "target_id": target, "action": "REPAIR",
+                        "before_sequence": before.get("sequence"), "after_sequence": after.get("sequence"),
+                        "before_condition": original, "after_condition": current}
+            contributions += int(self.shared_projects.record_outcome(project["project_id"], role, evidence))
+
+        counts = self.outcome_journal.reconcile(report, self.memory, self.agenda_manager, on_evidence=consume)
+        self.agenda_manager.save(self.mind_dir, held_tracks=self.held_tracks,
+                                 build_room=getattr(self, "build_room", None))
+        if self.transition_log is not None:
+            self.transition_log.record_outcomes(report)
+        return {**counts, "project_contributions": contributions}
 
     def _shadow_consequence(self, canonical: dict, proposal):
         """C3 (#198): shadow-mode estimate for the chosen action. Read-only: it never alters the proposal,
@@ -699,6 +760,48 @@ class OrinAdapter:
             self.phase2_state = "telemetry_unavailable"
             return False
 
+    def _phase2_shared_route(self, ctx):
+        """One legal observation-grounded hop, never a remote repair proposal."""
+        if (ctx.role_name != "custodian" or self.shared_projects is None or self.world_map is None
+                or (self.allowed and "MOVE" not in self.allowed)):
+            return None
+        from .memory import claim_scope
+        import math
+
+        resources = ctx.canonical.get("resources") or {}
+        energy = resources.get("energy")
+        if type(energy) not in (int, float) or not math.isfinite(energy) or not _can_afford_move(ctx.canonical):
+            return None
+        loc = ctx.canonical.get("location") or {}
+        here = loc.get("room_id")
+        exits = {e.get("to_room_id"): e.get("direction") for e in loc.get("exits") or [] if isinstance(e, dict)}
+        distances = self.world_map.distances(here) if here else {}
+        scope = claim_scope(ctx.canonical)
+        claimed = set(self.world_map.active_claims(int(ctx.seq), exclude_member=self.self_id,
+                      **({"scope": scope} if scope else {})))
+        candidates = [p for p in self.shared_projects.current_rows(current_seq=int(ctx.seq))
+                      if p["status"] == "active" and p["room_id"] != here
+                      and p["target_id"] not in claimed and 0 < distances.get(p["room_id"], 10000) <= 8]
+        for project in sorted(candidates, key=lambda p: (distances[p["room_id"]], p["condition"], p["project_id"])):
+            hop = self.world_map.next_hop(here, project["room_id"])
+            direction = exits.get(hop)
+            if not direction:
+                continue
+            for option in ctx.options:
+                if option.get("action") != "MOVE" or option.get("target_id") not in (direction, hop):
+                    continue
+                costs = (option.get("raw") or {}).get("requires")
+                if (not isinstance(costs, dict) or not costs or len(costs) > 8
+                        or any(k not in ("energy", "attention", "compute")
+                               or type(v) not in (int, float) or not math.isfinite(v) or v < 0
+                               or type(resources.get(k)) not in (int, float)
+                               or not math.isfinite(resources[k]) or resources[k] < v for k, v in costs.items())):
+                    continue
+                self.last_playbook_state = "PROJECT_ROUTE_SHARED"
+                return _proposal(option, self.default_args, self.memory,
+                                 world_map=self.world_map, canonical=ctx.canonical)
+        return None
+
     def _phase2_plan(self, ctx):
         """Project, persist, then execute at most one current legal goal action."""
         from noema_client.types import ActionProposal
@@ -706,6 +809,8 @@ class OrinAdapter:
         from .project_planner import install_projects, project_goal, proposal_matches_goal
         from .strategy import institutional_projection
         manager = self.agenda_manager
+        if self.shared_projects is not None:
+            self.shared_projects.observe(ctx.canonical, ctx.role_name)
         projection = institutional_projection(ctx.canonical, ctx.role_name, ctx.traits, options=ctx.options)
         self.institutional_assessment = projection["assessment"]
         install_projects(manager, projection["projects"], int(ctx.seq))
@@ -731,6 +836,8 @@ class OrinAdapter:
                         break
             if proposal is not None:
                 self.last_playbook_state = "PROJECT_WORK:" + selected.goal_kind
+        if proposal is None and not projection["projects"]:
+            proposal = self._phase2_shared_route(ctx)
         manager.save(self.mind_dir, held_tracks=self.held_tracks,
                      build_room=getattr(self, "build_room", None), updated_seq=int(ctx.seq))
         if not self._publish_phase2_status(ctx.canonical):
