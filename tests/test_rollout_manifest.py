@@ -127,6 +127,9 @@ class RolloutManifestTests(unittest.TestCase):
             before = {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}
             self.assertEqual(migrate(mind, identity, rollback=True, **binding), 'WOULD_ROLLBACK')
             self.assertEqual({p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}, before)
+            self.assertEqual(migrate(mind, identity, rollback=True, apply=True, **binding), 'ROLLED_BACK')
+            del before[Path('mind/charter.json')]
+            self.assertEqual({p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}, before)
 
     def test_existing_migration_preview_fixture_writes_nothing(self):
         from noema_orin.charter_migration import migrate
