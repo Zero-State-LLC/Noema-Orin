@@ -2,6 +2,8 @@
 
 Project facts that were learned the hard way. Read before deploying.
 
+- macOS `security find-generic-password -s "Supabase CLI" -w` can wait on a local Keychain password dialog, not on Supabase. The user enters the login Keychain password in macOS, never in chat. One-time **Allow** may require another approval on the next lookup. Batch related read-only API calls under one in-memory credential read, bound the lookup timeout, and never print or persist the token. Do not change Keychain ACLs or choose Always Allow on the user's behalf. (2026-11-30: health and metrics both returned HTTP 200 after the local approval; no Supabase re-login, token rotation or infrastructure change was needed.)
+
 - `deploy/rolling-restart.sh` is a dry run unless given `--apply`. Deploying = rsync + pip install + `rolling-restart.sh --apply`.
   Without `--apply` the units keep running old code; check `systemctl --user show <unit> -p ActiveEnterTimestamp`.
   (2026-11-25: D-024..D-027 sat undeployed for hours because of this.)
