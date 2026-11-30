@@ -1,8 +1,8 @@
-# NEXT (2026-11-30 04:45Z, latest entry at the 11-30 04:45Z heading, above the 11-25 entries)
+# NEXT (2026-11-30 07:07Z, latest entry at the 11-30 07:07Z heading, above the 11-25 entries)
 
-## State (2026-11-30 04:45Z)
+## State (2026-11-30 07:07Z)
 - **World: ACTIVE since the INCIDENT 13 restore at 04:03:59Z on 11-30.** INCIDENT 12 (23:30Z to 02:55Z) was a stall of the engine's Supabase Postgres, which also took down Supabase Auth and so the admin login. I restarted the Supabase project at 02:42:17Z (Management API), then ran the guarded gate and `restore`. INCIDENT 13 (03:54Z to 04:04Z) began with a bare `HTTP_520` on the settle while the project's edge failed for about 4 minutes. The project runs on `nano` compute (434 MiB RAM, swapping); the resize to Micro is a billing call for you (Open decisions). See the 03:55Z and 04:45Z entries and Noema#985.
-- **Live code:** all 7 units run `bfcc96d` (D-113) since the widen, 04:21:44Z to 04:26:02Z (stops 0.16 to 0.35 s, no SIGKILL, 0 tracebacks, every unit took turns). m02 ran it as the canary from 00:04:46Z. The venv holds `bfcc96d`, so a unit restarted for any reason picks up D-113. D-112 canary m06 from 20:05:41Z, widen 20:39:13Z to about 20:44Z (stops 0.21 to 0.43 s, m01 28.65 s while its WAIT was in flight, no SIGKILL, 0 tracebacks).
+- **Live code:** m06 runs `2a1271a` (D-114) since 06:46:52Z. The other six units run `bfcc96d` (D-113) since the widen, 04:21:44Z to 04:26:02Z (stops 0.16 to 0.35 s, no SIGKILL, 0 tracebacks, every unit took turns). m02 ran it as the canary from 00:04:46Z. The venv holds `2a1271a`, so a unit restarted for any reason picks up D-114. D-112 canary m06 from 20:05:41Z, widen 20:39:13Z to about 20:44Z (stops 0.21 to 0.43 s, m01 28.65 s while its WAIT was in flight, no SIGKILL, 0 tracebacks).
 - **Private Worker:** `noema-orin-memory` version `1cfbaba3` (D-103), deployed from the Mac at 11-29 01:07Z. It was last deployed on 11-25.
 - **Decisions live:** D-097 (convert_mode), D-098 (re-enter after NOT_IN_WORLD), D-099 (graceful stop), D-100 (no CONVERT the hold can't feed), D-101 (opening entry labelled, world-ended sessions unscored), D-102 (REFINE needs 2 SOUND units), D-103 (reflections without thinking), D-104 (leave a restricted exit alone for 4 cycles), D-105 (whole reflect payload, whole knob steps), D-106 (options list not cut at 40), D-107 (no RSI sample from a session that met a world stop), D-108 (misnamed knob key repaired, rejected reflections say why), D-109 (no power CONVERT without 3 cargo), D-110 (session line counts per session), D-111 (a role sees and changes only the knobs it reads), D-112 (a store failure on the settle counts as the world's, not the action's) and D-113 (of two HARVEST nodes that yield the same lot, offer only the deeper).
 - **RSI:** four rollbacks on 11-29, each quarantined: m03 07:11Z (fitness), m04 14:43Z and 17:59:33Z (fitness, both against a baseline holding an INCIDENT 7 sample) and m02 15:13Z (rejection rate, the D-109 cause). No baseline holds an outage sample. Three promotions since 21:38Z: m06 0.5447, maint 0.6459, m02 0.7274. Baselines at 21:55Z: m01 0.3946, m02 0.7274, m03 0.6398, m04 0.4466, m05 0.6046, m06 0.5447, maint 0.6459. m01, m03, m04 and m05 have candidates 2 of 3 sessions in.
@@ -43,7 +43,7 @@
 
 ## Next slices
 - **D-113 watch:** fleet-wide since 04:26Z. Watch the mean reported harvest amount (1.47 on the Fabricator before, 2.23 in replay), "not enough left" refusals (none on m02 since the restore) and the cache stock (about 6,407 at 03:53Z, about 71 hours at the replay's rate).
-- **D-114 (in progress, 04:45Z entry):** a session the client's circuit breaker ended on the world's refusals gives no RSI sample. During INCIDENT 12 such sessions rolled back three candidates and decided three promotions.
+- **D-114 rollout:** #278 merged `2a1271a` (11/11), Orin suite 517 OK and installed. m06 canary started 06:46:52Z, stop 0.259 s, no SIGKILL. The other six units still hold D-113 in memory. Wait for its first complete session, then widen with `/tmp/rr_d107_widen.sh`.
 - **Watch D-111 live:** four reflections accepted on D-111 code so far, none needing `unread_knobs`. m05 (speaker) is still the one to watch: on the old code, all 8 of 8 live replays of its last full session asked `inspect_novelty_weight`. Its candidate is 2 of 3 sessions in.
 - **Watch D-112 live:** the first scored session that carries a store failure and meets no world stop. Re-run `store_fail_scan.py`.
 - **Requests past a bound (12 of 43):** m01 asked `dwell_before_route` -1 seven times (it reached its minimum of 1 on the second) and m04 asked it six times at the minimum. m04's two quarantined candidates both carried it alongside small trait changes. Showing min and max (D-105) hasn't stopped it. Not worth a code slice for now: such a request already moves nothing (`knob_patch.changed` shows it), and the quarantine signature hashes the whole patch, lesson text included, so all 4 quarantined patches in the fleet have distinct signatures and none has ever blocked a registration. Dropping the dead request would change neither.
@@ -56,7 +56,7 @@
 - **#194 Stage 2:** re-measured 11-29 (precision 0, recall 0 over 3,668 turns; issuecomment-7252297126). Stays gated; re-measure after the next shadow-model change.
 - **INCIDENT watcher:** restarted at 04:04:05Z after the INCIDENT 13 restore (12 h timeout). If an INCIDENT comes with a dead admin login again, check the Supabase project first (`supa_mgmt.py health`, Postgres logs) and restart it if the database is stalled; see FACTS.
 - **Credentials:** renew unit tokens around 12-17 (they expire 12-24). Mint a fresh admin JWT before any gate check.
-- **Still missing:** off-Orin backups of `mind/` and `shared/`.
+- **Backup:** first private off-Orin snapshot verified at `~/noema-orin-backups/20261130T0706Z` on the Mac (400 SHA256 matches, 9 SQLite integrity checks). No credentials. Nightly automation is not installed.
 
 ## Cancelled
 - S16 in-session recovery: the last 15 sessions per agent all ended `duration_elapsed`. The circuit_breaker and validation stops in the logs came from old builds.
@@ -321,6 +321,13 @@
   - three promotions whose third session was empty: m03, m04 and m05;
   - five baseline samples that are still in the window: m02 1, m04 2, m05 2. m05's baseline is 0.5179 with two of its three samples empty; it was 0.605 before. They leave the window after three clean sessions.
 - **Login count corrected:** 12 login requests from 23:33Z to 02:28Z all failed (5 by hand, 7 from the retry loop), as the 03:55Z entry now says.
+
+## 2026-11-30 07:07Z: D-114 canary and first verified off-Orin backup
+- D-114 #278 merged `2a1271a` with 11 successful checks. Full Orin suite: 517 OK. Five new tests fail by assertion on the previous code, including the real-client session test. Installed and verified from `/tmp`: `world_refused_all` present and used by players.
+- m06 canary started 06:46:52Z, stop 0.259 s, no SIGKILL, 19 turns by 07:06Z. Full-session acceptance and widen still pending. Do not call it fleet-wide yet.
+- D-113 measure, 04:26Z to about 06:43Z: m02's 34 pack harvests and m06's 31 all targeted the salvage cache. Amounts visible in the next observation: m02 29 accepted, 103 units (mean 3.55); m06 28 accepted, 35 units (mean 1.25). m06 had only 1 or 2 free storage at every send, so its yield is storage-bound. Zero "not enough left" observations since the widen across all six transition logs, including m02's rotated segment. Cache stock about 6,131 at 06:43Z.
+- First off-Orin backup: `~/noema-orin-backups/20261130T0706Z` on the Mac. Snapshot tool `~/.jcode/scratch/snapshot_minds.py`, also `/tmp/snapshot_minds.py` on Orin. Scope: all seven `mind/` directories, `shared/`, logs and roles.tsv, not member credentials or env files. Nine databases copied with SQLite online backup, not raw WAL files. Each database is consistent individually, not a fleet-wide atomic point. 400 manifest SHA256 hashes and all nine database integrity checks verified after transfer. Private copy only, not a training dataset. Nightly automation remains pending.
+- Correction to the older RSI summary: all outage samples had aged out by 06:33Z, after clean promotions on m04, m02, m03 and m05. No state or quarantine was manually edited.
 
 ## 2026-11-25 22:45Z: treasury construction live
 - Specs#467 merged, then engine Noema#957 deployed as Worker b7ca6c7c (pin #958 merged), then Orin #117 (D-061) and #118 (D-062) live.
