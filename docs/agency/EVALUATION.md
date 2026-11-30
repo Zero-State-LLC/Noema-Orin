@@ -103,3 +103,13 @@ Historical 650/655-test checkpoints above remain intact. No live effectiveness c
 ## Pending-one-shot review repair, November 30 at 12:37Z
 
 OBSERVED source `5909b196e53ea2c6fbb269322212035cbdef9ffb` addresses automated finding 4739168720 without restoring speculative facts. Eleven regression tests cover semantic pending suppression and progression, rejection release, retained unknown restart, scope contradictions, capacity and non-wandering WAIT. Physical isolated Orin: 669 tests OK, no skips, 97.504 s. Repository REVIEW acceptance: 669 official-client tests OK, one skip, 71.303 s; 669 no-client tests OK, 153 skips, 12.968 s. Actual-module evaluator remains 48 passed, zero failed, with new module digest `a9a051a784af2fd1037d6bfa59478046db5770f1ebbbe45ef547fa7debb068cf`. The earlier digest and timing above describe the earlier bytes, not this repair. No new live performance or usefulness claim is made.
+
+## Unknown-transport review repair, November 30 at 12:50Z
+
+OBSERVED source `3d8860f7a8b4a7026b4cacd2b0de185a6e2bd767` addresses automated finding 4739304232. An actual SDK-shaped unanswered RETRYABLE_TRANSPORT result reproduced the incorrect rejection by assertion RED at 12:43:23Z. Ten new regressions verify unknown/no-proof results, command-only classification, masked store/HTTP ambiguity, retained one-shot suppression after restart, delayed terminal acceptance and definitive rejection release. Unknown results cannot create facts/progress or consume processed receipt IDs.
+
+- Physical Orin isolated-source suite: **679 tests in 97.207 s, OK, no skips**.
+- Repository REVIEW: **679 official-client tests in 71.735 s, OK, one skip**, then **679 no-client tests in 15.776 s, OK, 154 explicit skips**.
+- Evaluator: **48 passed, zero failed**, module digest `200a5871fd720eee22b3b2665913ebd96aa12dc145a44361116f3f530148c3c4`.
+
+The evaluator's eight scenarios and 48 cases are unchanged. The ten ambiguity regressions belong to the full suite, not ten additional evaluator cases. No new inference/resource benchmark, live installation or healthy-world effectiveness claim is made. Earlier measured timings and digests remain historical.

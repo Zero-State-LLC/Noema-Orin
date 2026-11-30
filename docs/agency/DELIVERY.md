@@ -85,14 +85,22 @@ OBSERVED: fresh review finding 4739304232 at `7545c6a` identified that a submitt
 
 The journal now requires definitive rejection evidence. Transport/protocol/store/settlement ambiguity and HTTP 5xx remain unknown even when generic SDK or masked-response normalization labels them ACTION_REJECTED. They do not write facts, advance goals, increment rejection counters or consume processed IDs. Retained unknowns preserve one-shot suppression through session rollover and restart. A later matching terminal reply in the same ordered report can resolve once. Explicit local invalid proposals and definitive world rejections still release eligibility. This does not replay any mutation or invent a settlement callback. The earlier rejection fixtures now carry explicit terminal/rejection metadata instead of relying on an unclassified false flag.
 
-Exact-source full qualification follows in the next checkpoint. Earlier test/CI receipts do not qualify modified source.
+Exact source `3d8860f7a8b4a7026b4cacd2b0de185a6e2bd767` was requalified at 12:50Z:
+
+- Ten new ambiguous-outcome tests pass, including actual SDK no-answer types and dependency-free controls. The worker also captured baseline assertion RED before qualification.
+- Physical isolated Orin: 679 tests in 97.207 s, OK, no skips.
+- Repository REVIEW acceptance: 679 Mac official-client tests in 71.735 s, OK, one explicit skip; 679 no-client tests in 15.776 s, OK, 154 explicit skips. Machine advanced to REVIEW at 12:50:02Z.
+- Actual-module evaluator: 48 passed, zero failed, digest `200a5871fd720eee22b3b2665913ebd96aa12dc145a44361116f3f530148c3c4`.
+- Ruff passed on the changed journal and regression files. Agent/docs checks and whitespace passed. No global lint-clean or live-effectiveness claim is made.
+
+The physical test used only archived source in `~/noema-orin-agency-3d8860f` with the existing interpreter. No live package installation, service restart, migration, credential or world change occurred. Final published-head CI and normal independent review remain separate gates.
 
 ## A1-A12 traceability
 
 - A1, A2, A7, A12: `test_charters.py`, `test_charter_migration.py`, `test_agency_failures.py`.
 - A3, A4, A5: `test_agenda_outcomes.py`, `test_outcome_memory.py`, `test_adapter_outcomes.py`.
 - A6: bounded retained state, explicit expiry/block reasons and quiet monitoring are covered. General dependency scheduling, starvation prevention and every repeatedly failing-world scenario are not claimed solved.
-- A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 669-test runs. No policy or RSI reward widening.
+- A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 679-test runs. No policy or RSI reward widening.
 - A9, A10: `test_agency_dashboard.py`, `test_agency_evaluation.py`, charter CLI and failure-injection tests.
 
 ## Remaining program work and gates
