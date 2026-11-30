@@ -53,6 +53,24 @@ resource budgets remain activation prerequisites. See [DEADLINE.md](DEADLINE.md)
 and [ADMISSION.md](ADMISSION.md). The probe, Python execution and backend are trusted
 code, not a memory/hostile-code sandbox.
 
+## Fixture-only evidence gates
+
+`rollout_evidence` is not connected to the resident CLI, worker, or transport. The
+pressure check expects trusted same-boot timestamps plus GPU, memory, interval
+swap rates, and PSI or already-qualified equivalent stall evidence. Its freshness
+check does not authenticate the provider, enforce an external read deadline, or
+set operational thresholds. Those remain prerequisites for any live wiring.
+
+The fixture backend gate keeps capacity occupied until an exact backend/request
+pair supplies terminal execution evidence: completed, cancellation ended
+execution, or never started. Disconnect, timeout and cancel acknowledgement
+cannot clear it. This rehearsal is single-owner and in-memory; production would
+need provider authentication and coordination across supervisor loss. The fixture
+window latches on operator stop or its first limit. Its effect guard rechecks
+stop/time inside a started turn, including before a synthetic submission. The
+identity-before-store and actual local charter rollback tests use only fixtures;
+rollback does not undo world actions or prove a package switch on the Jetson.
+
 ## Tests-first and integration evidence
 
 2026-11-30, local fixtures only:

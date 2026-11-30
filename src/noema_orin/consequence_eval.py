@@ -146,6 +146,7 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
     budgets = defaultdict(list)
     verbs = defaultdict(lambda: dict(turns=0, predicted=0, abstained=0, scored=0, unknown=0))
     verb_errors, verb_base_errors = defaultdict(float), defaultdict(float)
+    scored_sessions = defaultdict(set)
     supports, bins = Counter(), defaultdict(list)
     for row in test:
         obs, action, after, outcome = row.labelled
@@ -171,6 +172,7 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
                 base_errors.append(base_error)
                 verb_base_errors[verb] += base_error
             counts['scored'] += 1
+            scored_sessions[verb].add(row.session)
             bins[min(9, int(p * 10))].append((p, target))
         if not isinstance(after, dict):
             continue
@@ -207,6 +209,12 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
         scored = counts['scored']
         counts['coverage'] = counts['predicted'] / counts['turns']
         counts['known_label_coverage'] = scored / known if known else NOT_COMPUTABLE
+        counts['scored_sessions'] = len(scored_sessions[verb])
+        if verb == 'OTHER':
+            counts['screening_status'] = 'NOT_APPLICABLE'
+        else:
+            enough = scored >= 30 and counts['scored_sessions'] >= 5 and scored * 5 >= known * 4
+            counts['screening_status'] = 'MEETS_EVIDENCE_FLOOR' if enough else 'INSUFFICIENT_EVIDENCE'
         counts['brier'] = verb_errors[verb] / scored if scored else NOT_COMPUTABLE
         counts['baseline_brier'] = (verb_base_errors[verb] / scored
                                     if scored and _number(baseline) else NOT_COMPUTABLE)
