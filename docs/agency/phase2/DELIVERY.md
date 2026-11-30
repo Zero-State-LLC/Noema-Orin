@@ -1,6 +1,6 @@
 # Phase II source delivery and operator decision packet
 
-Authority: D-118, [spec #298](https://github.com/Zero-State-LLC/Noema-Orin/issues/298), tickets #299–304. Source review: [PR #305](https://github.com/Zero-State-LLC/Noema-Orin/pull/305), base `feat/persistent-agency-foundation`, initially published at `b81bce6bac5f2a8112f3242a88dde526b5bb28d1`. Normal reviews requested from Badri-Rajendran and prabu-openclaw. Exact published-head CI and independent review are pending until separately recorded. This is a stacked source candidate, not an installation, migration, charter activation or deployment order.
+Authority: D-118, [spec #298](https://github.com/Zero-State-LLC/Noema-Orin/issues/298), tickets #299–304. Source review: [PR #305](https://github.com/Zero-State-LLC/Noema-Orin/pull/305), base `feat/persistent-agency-foundation`, initially published at `b81bce6bac5f2a8112f3242a88dde526b5bb28d1`. Normal reviews requested from Badri-Rajendran and prabu-openclaw. All 11 CI checks passed on exact reviewed head `73fb92a8fa7149a44afaede4b22476a86f3c6d04`, workflow `46441583912`, fetched 14:42:15Z. Fresh independent automated receipt `7281828602`, created 14:43:26Z, reports no major issues on that exact head. Later documentation-only commits preserve source identity and require their own CI. Normal human review remains pending. This is a stacked source candidate, not an installation, migration, charter activation or deployment order.
 
 ## Dependency and ownership disposition
 
