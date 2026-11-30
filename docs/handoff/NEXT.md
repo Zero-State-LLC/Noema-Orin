@@ -1,4 +1,32 @@
-# NEXT (2026-11-30 16:06Z, source-only authenticated civilization integration)
+# NEXT: staged living-civilization rollout (2026-11-30)
+
+## Current work, supersedes historical checkpoints below
+
+D-120 / Spec310 / tickets311..313: source prerequisites implemented on
+`feat/living-civilization-rollout`, based on merged foundation main5b34105.
+SDK PR64 and nonpublishing version PR65 are normally merged, SDK main9a8ba281.
+SDK0.3.0 is **not published or installed**. Existing Orin units retain0.2.0.
+
+Read [rollout/DELIVERY.md](../agency/rollout/DELIVERY.md) for exact artifacts,
+commands, acceptance counts, original failures, current metadata and next gates.
+Host-wide exclusion, boot-domain SQLite admission, safe standalone exec deadline,
+strict observed-identity-first composition, inactive manifest and dashboard
+truthfulness are source candidates. Existing live CLI still exits4 before client,
+credentials or stores. No production migration, install, restart or activation.
+
+Local owning dual profiles:948 tests/1 skip with SDK,948/239 skips without SDK.
+Linux ARM948/1 skip, actual paired campaign67/16 files/schema+stability PASS,
+foundation48/48 and PhaseII13/13. Source CI and independent review must clear exact
+PR head before landing. Record those remote receipts on the PR, not in a recursive
+series of documentation-only commits. Source merge is not a rollout approval.
+
+Next gate is separate SDK publication and isolated inactive m03 installation.
+Before activation, bounded live entrypoint, trusted hardware probe, backend-side
+accounting/cancellation and authenticated private charter/migration/stop review
+remain requirements. Live effectiveness NOT_COMPUTABLE. Maint, offline research,
+Draft0146 and Stage2 ranking/veto remain excluded. Rollback cannot undo world acts.
+
+## Historical source-only authenticated integration, 2026-11-30 16:06Z
 
 ## Current continuation, supersedes historical checkpoints below
 

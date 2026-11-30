@@ -176,6 +176,49 @@ jobs:
           skipped=$(grep -ciE "skipped '[^']*noema[-_]client" "$RUNNER_TEMP/unittest.log" || true)
           echo "client-gated skips: $skipped"
           test "$skipped" = 0
+  readonly-rollout-suite:
+    # Additional candidate profile, never a replacement for production0.2.0.
+    # Source qualification only. No registry release or machine installation.
+    name: Readonly rollout source (${{ matrix.os }}, Python3.12, client0.3.0)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: Zero-State-LLC/noema-client
+          ref: 91dc935b17bc4676c1383ec8840539f86ed10973
+          path: client-rollout
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify exact readonly candidate capability without installation
+        env:
+          PYTHONPATH: client-rollout/src
+        run: |
+          test "$(git -C client-rollout rev-parse HEAD)" = 91dc935b17bc4676c1383ec8840539f86ed10973
+          python - <<'PY'
+          from noema_client import NoemaClient, __version__
+          assert __version__ == '0.3.0'
+          assert callable(NoemaClient.observe_readonly)
+          PY
+      - name: Qualify full source and threaded exec composition
+        env:
+          PYTHONPATH: src:client-rollout/src
+          NOEMA_TOKEN: ''
+          NOEMA_SERVER: ''
+          NOEMA_CONFIG_DIR: ''
+          NOEMA_WORLD_ID: ''
+          NOEMA_ADMIN_TOKEN: ''
+          MEMORY_SYNC_URL: ''
+          MEMORY_SYNC_TOKEN: ''
+        run: |
+          python -m unittest discover -s tests -q
+          PYTHONPATH="$PYTHONPATH:tests" python -W error::DeprecationWarning -m unittest test_rollout_runtime test_inference_exec -q
   official-client-loopback:
     name: Official client loopback (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
