@@ -11,8 +11,8 @@
 - **Fleet report:** `scripts/fleet.sh [TURNS] [--save]`, with snapshots in `docs/metrics/fleet-*.json`. The kiosk on the Orin's monitor shows the dashboard (127.0.0.1:8787); dashboard 200 and kiosk unit active at 08:13Z on 11-30. All seven player units and the dashboard service active. Current-header turn counts m01 54, m02 49, m03 55, m04 55, m05 53, m06 85, maint 51, with zero tracebacks in those same log tails.
 
 ## Waiting on others
-- **Engine (code-owner review; deploy is the user's call):**
-  - Noema#984: the tempo-commit race.
+- **Engine integration (08:25Z):** user authorized bypassing reviews on 11-30 at 08:15Z. #984 merged `fd4189a` at 08:21:28Z after both required checks passed on `38707a2`. #985 merged `c8fe418` at 08:25:28Z after both required checks passed on `b4dcce8`; combined local suite 3,194 passed / 22 skipped and typecheck clean. Integration ledger issuecomment-7272851949. No production deployment or settings changes authorized or performed.
+- **Engine (production deploy is the user's call):**
   - Noema#985: statement timeout, and since `d1f98b9` a bare gateway `HTTP_5xx`, become `SETTLEMENT_RETRY` instead of an INCIDENT. All eleven INCIDENTs and all three relapses began this way (INCIDENT 11 and its relapse posted 21:17Z, issuecomment-7262758216). INCIDENT 12, the Postgres stall and its root cause posted 03:50Z (issuecomment-7268240924); INCIDENT 13, a bare `HTTP_520`, posted 04:50Z (issuecomment-7269131787); the 03:50Z comment's restart time corrected the same minute.
 - **Engine issues:**
   - Noema#983: no per-DO command mutex; WAIT and HARVEST gains revert, and so do MOVEs. On our fleet it is the largest single cause of refusals charged to a persona (see the 22:05Z entry).
@@ -32,7 +32,7 @@
   - Q2: founder treasury view.
   - Q3: archivist and speaker routing.
   - Q4: consent scrub of turn logs.
-  - Q5: who approves #984 and #985.
+  - Q5: review bypass for #984 and #985 approved 11-30 08:15Z and both merged green. Production deploy remains separate.
   - Q6: scheduled token renewal.
   - Round 2 is queued: alert recipient and channel, and the term "cohort".
 - **Supabase compute for the engine's project (new, 03:55Z entry):** `Noema` (`dezykkherxlaysxyvgbs`) and `noema-733-acceptance` both run on `nano` (0.5 GB). Supabase's docs say a `nano` instance in a paid org is billed at the Micro rate, and Micro has 1 GB, so the change should cost nothing extra. The resize restarts the database (a short INCIDENT is likely), so pick a time someone can watch the world. Billing, so it waits on you.
@@ -42,6 +42,7 @@
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices
+- Noema#983 closed automatically when #984 merged. The retained-log reversion signatures are not a live acceptance result for either fix. Production remains unchanged, so do not infer those symptoms have stopped.
 - **Noema#983 recount posted 07:28Z:** issuecomment-7271778964. Retained-log sample 11-28 19:17Z to 11-30 07:21Z: 9,262 labelled turns, 203 action-related refusals, including 56 WAIT-resource and 35 room-reversion signatures. Separate classifiable accepted WAIT pairs: 76 kept, 5 lost. These are bounded observation signatures, not proven causes or a population failure rate. Production version unchanged and world ACTIVE at 07:28Z. No client workaround or engine deployment.
 - **D-113 watch:** fleet-wide since 04:26Z. Watch the mean reported harvest amount (1.47 on the Fabricator before, 2.23 in replay), "not enough left" refusals (none on m02 since the restore) and the cache stock (about 6,407 at 03:53Z, about 71 hours at the replay's rate).
 - **D-114 rollout complete (07:23Z):** m06 completed a full 30-turn session, duration_elapsed, zero tracebacks. Widen 07:18:14Z to 07:22:41Z, stops 0.17 to 0.39 s, no SIGKILL. All seven units took turns with zero tracebacks, world ACTIVE. All run `2a1271a`. No live all-world-refused session has occurred yet to exercise the new skip rule.
