@@ -304,30 +304,33 @@ function updateCard(c, a, pulsed) {
     c.badgeKey = badgeKey;
     clear(c.badges);
     c.badges.append(
-      el("span", { class: a.unit_state === "active" ? "pill pill-active" : "pill pill-warn" }, a.unit_state.toUpperCase()),
+      el("span", { class: a.unit_state === "active" ? "pill pill-active" : "pill pill-warn" }, "PROCESS " + a.unit_state.toUpperCase()),
       el("span", { class: a.rsi_status.startsWith("CANARY") ? "pill pill-warn" : "pill pill-violet" }, a.rsi_status),
     );
     if (a.inference_mode === "local_first") c.badges.append(el("span", { class: "pill pill-eco", title: "System-1 on local llama-server" }, "LOCAL"));
     if (a.semantic_memory) c.badges.append(el("span", { class: "pill pill-eco", title: "bge-small semantic recall" }, "EMB"));
   }
 
-  const rr = typeof a.role_rate_recent === "number" ? a.role_rate_recent : 0;
-  setText(c.pct, Math.round(rr * 100) + "%");
-  const tone = rr >= 0.3 ? "good" : rr >= 0.1 ? "mid" : "low";
+  const rr = typeof a.role_rate_recent === "number" && Number.isFinite(a.role_rate_recent) ? a.role_rate_recent : null;
+  const freshness = a.freshness || { status: "unknown" };
+  setText(c.pct, rr === null ? "N/C" : Math.round(rr * 100) + "%");
+  c.pct.title = "Observed role-verb share, not accepted work. Turn freshness: " + freshness.status;
+  const tone = rr === null ? "" : rr >= 0.3 ? "good" : rr >= 0.1 ? "mid" : "low";
   const pctCls = "role-pct " + tone;
   if (c.pct.className !== pctCls) c.pct.className = pctCls;
   c.sparkLine.setAttribute("d", sparkPath(a.role_spark, 120, 28));
   c.sparkLine.setAttribute("stroke", ROLE_COLORS[a.role] || "#3DDCFF");
   const n = a.turns_since_role;
-  setText(c.since, n === null || n === undefined ? "no role action in window" : n === 0 ? `${a.last_role_action} · now` : `${a.last_role_action} · ${n} turns ago`);
+  setText(c.since, n === null || n === undefined ? "no role action in window" : n === 0 ? `${a.last_role_action} · last logged turn` : `${a.last_role_action} · ${n} turns ago`);
 
   setText(c.roomName, (a.room_id || "unknown").replace(/^room\./, ""));
-  setText(c.rates, `24h ROLE ${Math.round((a.role_action_rate || 0) * 100)}% · STALE ${Math.round((a.stale_head_rate || 0) * 100)}%`);
+  const pct = (v) => typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) + "%" : "N/C";
+  setText(c.rates, `24h ROLE ${pct(a.role_action_rate)} · STALE ${pct(a.stale_head_rate)} · historical telemetry`);
   const stepTxt = a.active_step ? ` · goal:${a.active_step.goal_kind}` : "";
-  setText(c.actLine, `${a.last_action || "—"} ${a.last_target || ""} [${a.last_source || "—"}]${stepTxt}`);
+  setText(c.actLine, `TURNS ${freshness.status.toUpperCase()}${typeof freshness.age_seconds === "number" ? ` · age ${Math.round(freshness.age_seconds)}s` : ""} · bound ${freshness.max_age_seconds || 300}s · last observed ${a.last_action || "—"} ${a.last_target || ""} [${a.last_source || "—"}]${stepTxt}`);
   const ag = a.agency || {};
   const goals = (ag.goals || []).map((g) => `${g.goal_kind}:${g.status} evidence ${g.evidence_count || 0}`).join(", ");
-  setText(c.agency, `AGENCY TELEMETRY · ${ag.agenda_state || "unknown"} · pending ${ag.pending_count || 0} blocked ${ag.blocked_count || 0}\n${goals || "no observed goals"}\nsettlement ${ag.settlement || "unknown"} · unresolved ${ag.pending_unknown_count || 0} · verified seq ${ag.last_verified_sequence ?? "N/C"}\ncharter ${(ag.charter || {}).status || "not_configured"} · useful outcomes NOT_COMPUTABLE`);
+  setText(c.agency, `AGENCY TELEMETRY · activation UNSUPPORTED · retained agenda ${ag.agenda_state || "unknown"} · pending ${ag.pending_count || 0} blocked ${ag.blocked_count || 0}\n${goals || "no observed goals"}\nsettlement ${ag.settlement || "unknown"} · unresolved ${ag.pending_unknown_count || 0} · verified seq ${ag.last_verified_sequence ?? "N/C"}\ncharter ${(ag.charter || {}).status || "not_configured"} · accepted work UNSUPPORTED · useful outcomes NOT_COMPUTABLE`);
   const phase2 = ag.phase2 || {};
   const plan = phase2.planning || {};
   const relations = phase2.relationships || {};
@@ -343,7 +346,7 @@ function updateCard(c, a, pulsed) {
   if (c.shadow.hidden === hasShadow) c.shadow.hidden = !hasShadow;
   if (hasShadow) {
     const share = (v) => (typeof v === "number" ? Math.round(v * 100) + "%" : "N/C");
-    setText(c.shadow, `SHADOW INFERRED · ${cq.predictions || 0} pred · reject P ${share(cq.rejection_precision)} R ${share(cq.rejection_recall)} · none ${share(cq.no_prediction_share)}`);
+    setText(c.shadow, `SHADOW INFERRED · never accepted outcomes · ${cq.predictions || 0} pred · reject P ${share(cq.rejection_precision)} R ${share(cq.rejection_recall)} · none ${share(cq.no_prediction_share)}`);
   }
 
   const cargoUsed = typeof b.storage === "number" ? 16 - b.storage : null;
@@ -692,7 +695,8 @@ function connectSSE() {
   es.onopen = () => {
     state.retryMs = 1500;
     state.lastEventTs = Date.now();
-    pill.textContent = "SSE LIVE";
+    pill.textContent = "SSE CONNECTED";
+    pill.title = "Transport connected only. Not proof of fresh turns or agency activation.";
     pill.className = "pill pill-active";
   };
 

@@ -9,11 +9,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import threading
 import time
 from pathlib import Path
+from datetime import datetime
 from typing import Any
 
 from ..jetson_telemetry import collect_jetson_telemetry
@@ -33,6 +35,52 @@ _EXPECTED_ALERT_MARKERS = ("idle_rate",)
 RAM_WARN_MIB = 1024
 SNAPSHOT_TTL_S = 2.0
 ROLE_SPARK_WINDOW = 50
+TURN_MAX_AGE_SECONDS = 300
+
+
+def _timestamp(value: Any) -> float | None:
+    if type(value) in (int, float):
+        return float(value) if math.isfinite(value) and value >= 0 else None
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is not None:
+                return parsed.timestamp()
+        except ValueError:
+            pass
+        # systemd ActiveEnterTimestamp, never guess a timezone for naive data.
+        try:
+            return datetime.strptime(value.replace(" UTC", " +0000"), "%a %Y-%m-%d %H:%M:%S %z").timestamp()
+        except ValueError:
+            pass
+    return None
+
+
+def _turn_freshness(turn: dict, unit: dict, now: float) -> dict:
+    timestamp = _timestamp(turn.get("time", turn.get("ts")))
+    started = _timestamp(unit.get("since"))
+    age = now - timestamp if timestamp is not None else None
+    status, reason = "unknown", "missing_or_invalid_turn_time"
+    if age is not None:
+        if age < 0:
+            reason = "future_turn_time"
+        elif age > TURN_MAX_AGE_SECONDS:
+            status, reason = "stale", "age_exceeded"
+        elif started is None or started > now:
+            reason = "missing_or_invalid_unit_start"
+        elif timestamp < started:
+            status, reason = "stale", "before_unit_start"
+        elif unit.get("active_state", "unknown") == "unknown":
+            reason = "unknown_process_state"
+        elif unit.get("active_state") != "active":
+            status, reason = "stale", "process_not_active"
+        else:
+            status, reason = "current", "recent_post_start_turn"
+    return {"status": status, "reason": reason,
+            "age_seconds": round(age, 2) if age is not None and age >= 0 else None,
+            "max_age_seconds": TURN_MAX_AGE_SECONDS, "label": "TELEMETRY"}
+
+
 _EMPTY_LOG_SUMMARY: dict[str, Any] = {
     "last_turn": None, "recent_turns": [], "last_session": None, "source_counts": {},
     "role_spark": [], "turns_since_role": None, "last_role_action": None,
@@ -437,6 +485,9 @@ class DashboardStateReader:
                     "unit_state": ust.get("active_state", "unknown"),
                     **self._agent_mode(member, self._runtime_overrides()),
                     "unit_since": ust.get("since", ""),
+                    "freshness": _turn_freshness(last_turn, ust, time.time()),
+                    "agency_activation": {"status": "unsupported", "reason": "no_activation_evidence"},
+                    "accepted_work": {"status": "unsupported", "count": None},
                     "room_id": last_turn.get("room") or pos.get("room_id"),
                     "budgets": budgets,
                     "last_action": last_turn.get("action"),
@@ -451,13 +502,13 @@ class DashboardStateReader:
                     "loadout_want": loadout_want,
                     "loadout_held": loadout_held,
                     "min_tool_condition": min_cond,
-                    "role_action_rate": m_dig.get("role_action_rate", 0.0),
+                    "role_action_rate": m_dig.get("role_action_rate"),
                     "role_spark": log_sum["role_spark"],
-                    "role_rate_recent": round(sum(log_sum["role_spark"]) / len(log_sum["role_spark"]), 3) if log_sum["role_spark"] else 0.0,
+                    "role_rate_recent": round(sum(log_sum["role_spark"]) / len(log_sum["role_spark"]), 3) if log_sum["role_spark"] else None,
                     "turns_since_role": log_sum["turns_since_role"],
                     "last_role_action": log_sum["last_role_action"],
                     "idle_rate": m_dig.get("idle_rate", 0.0),
-                    "stale_head_rate": m_dig.get("stale_head_rate", 0.0),
+                    "stale_head_rate": m_dig.get("stale_head_rate"),
                     "consequence": m_dig.get("consequence"),  # C4 (#199): INFERRED shadow accuracy; None when shadow is off
                     "turns_24h": m_dig.get("turns", 0),
                     "rejections": (last_sess.get("rejections") or {}).get("by_verb_code") or {},
