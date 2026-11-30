@@ -12,7 +12,7 @@ from pathlib import Path
 from ..agenda import GOAL_COMPLETION_VERBS
 from ..charters import load_active_charter
 
-_STATUSES = frozenset(('pending', 'active', 'done', 'blocked'))
+_STATUSES = frozenset(('pending', 'active', 'done', 'blocked', 'suspended', 'resumable'))
 _COUNTERS = ('accepted', 'rejected', 'abandoned_unknown', 'evicted_unknown', 'corrupt')
 
 
@@ -38,6 +38,112 @@ def _count(value: object) -> int:
 
 def _rows(value: object, limit: int) -> list[dict]:
     return [row for row in value[:limit] if type(row) is dict] if type(value) is list else []
+
+
+_BLOCKED_REASONS = ('dependency_pending', 'dependency_missing', 'dependency_cycle',
+                    'dependency_failed', 'resource_unknown', 'resource_shortage',
+                    'invalid_plan', 'expired', 'claimed_by_peer', 'manual', 'other')
+_RELATIONSHIP_CATEGORIES = ('cooperation', 'reliability', 'reciprocity', 'conflict', 'unknown')
+
+
+def _mapping(value: object) -> dict:
+    return value if type(value) is dict else {}
+
+
+def _bounded(value: object) -> int:
+    return min(_count(value), 1024)
+
+
+def _enum(value: object, allowed: tuple[str, ...], default: str = 'NOT_COMPUTABLE') -> str:
+    return value if type(value) is str and value in allowed else default
+
+
+def project_phase2(raw: object) -> dict:
+    """Pure aggregate pulse allowlist. No paths, identity or activation authority.
+
+    The producer owns current-scope selection and evidence reconciliation. The
+    dashboard only sanitizes its redacted pulse, never discovers scoped stores.
+    """
+    raw = _mapping(raw)
+    planning = _mapping(raw.get('planning'))
+    relationships = _mapping(raw.get('relationships'))
+    categories = _mapping(relationships.get('categories'))
+    admission = _mapping(raw.get('admission'))
+    evaluation = _mapping(raw.get('evaluation'))
+    status = _enum(planning.get('status'), ('available', 'NOT_COMPUTABLE'))
+    available = status == 'available'
+    milestone_count = min(_bounded(planning.get('milestone_count')), 40) if available else 0
+    reasons = _mapping(planning.get('blocked_reasons')) if available else {}
+    return {
+        'label': 'TELEMETRY',
+        'planning': {'status': status,
+                     'dependency_count': min(_bounded(planning.get('dependency_count')), 20) if available else 0,
+                     'project_count': min(_bounded(planning.get('project_count')), 5) if available else 0,
+                     'milestone_count': milestone_count,
+                     'milestone_verified_count': min(_bounded(planning.get('milestone_verified_count')), milestone_count),
+                     'blocked_reasons': {key: min(_bounded(reasons.get(key)), 5) for key in _BLOCKED_REASONS}},
+        'relationships': {'status': _enum(relationships.get('status'), ('OBSERVED', 'INFERRED', 'NOT_COMPUTABLE')),
+                          'categories': {key: _bounded(categories.get(key)) for key in _RELATIONSHIP_CATEGORIES}},
+        'admission': {'status': _enum(admission.get('status'), ('idle', 'admitted', 'queued', 'saturated', 'stopped', 'unavailable')),
+                      'waiting_count': _bounded(admission.get('waiting_count')),
+                      'active_count': _bounded(admission.get('active_count'))},
+        'evaluation': {'stage': 'Stage1', 'status': _enum(evaluation.get('status'), ('evaluated', 'insufficient_data', 'incompatible', 'NOT_COMPUTABLE')),
+                       'sample_count': _bounded(evaluation.get('sample_count')),
+                       'label': 'INFERRED', 'action_selection': 'unchanged'},
+    }
+
+
+def summarize_phase2_agenda(agenda: dict | None) -> dict:
+    """Producer helper for an explicitly selected current-scope agenda only.
+
+    Never called by the dashboard reader. The runtime producer must establish
+    authenticated scope before supplying this value and publishing its pulse.
+
+    Five runnable slots, four dependencies per slot and eight milestones per slot
+    bound both inspection and output. Counts describe retained local telemetry only.
+    """
+    rows = _rows((agenda or {}).get('steps'), 5)
+    reasons = dict.fromkeys(_BLOCKED_REASONS, 0)
+    projects = set()
+    dependencies = milestones = verified = 0
+    for row in rows:
+        deps = row.get('depends_on')
+        if type(deps) is list:
+            dependencies += sum(type(v) is str and 0 < len(v) <= 160 for v in deps[:4])
+        project = _mapping(row.get('project')).get('project_id')
+        if type(project) is str and 0 < len(project) <= 128:
+            projects.add(project)
+        reason = row.get('blocked_reason')
+        if row.get('status') in ('blocked', 'suspended'):
+            category = 'manual' if type(reason) is str and reason.startswith('manual:') else _enum(reason, _BLOCKED_REASONS, 'other')
+            reasons[category] += 1
+        evidence = _mapping(row.get('evidence'))
+        sequence = evidence.get('sequence')
+        observed = evidence.get('label') == 'OBSERVED' and type(sequence) is int and sequence >= 0
+        for value in list(_mapping(row.get('milestones')).values())[:8]:
+            if type(value) is str and value in ('pending', 'observed', 'blocked'):
+                milestones += 1
+                verified += int(value == 'observed' and observed)
+    meta = _mapping((agenda or {}).get('metadata'))
+    relationships = _mapping(meta.get('relationships'))
+    categories = _mapping(relationships.get('categories'))
+    admission = _mapping(meta.get('admission'))
+    evaluation = _mapping(meta.get('stage1_evaluation'))
+    return {
+        'label': 'TELEMETRY',
+        'planning': {'status': 'available' if agenda is not None and type(agenda.get('steps')) is list else 'NOT_COMPUTABLE',
+                     'dependency_count': dependencies, 'project_count': len(projects),
+                     'milestone_count': milestones, 'milestone_verified_count': verified,
+                     'blocked_reasons': reasons},
+        'relationships': {'status': _enum(relationships.get('status'), ('OBSERVED', 'INFERRED', 'NOT_COMPUTABLE')),
+                          'categories': {key: _bounded(categories.get(key)) for key in _RELATIONSHIP_CATEGORIES}},
+        'admission': {'status': _enum(admission.get('status'), ('idle', 'admitted', 'queued', 'saturated', 'stopped', 'unavailable')),
+                      'waiting_count': _bounded(admission.get('waiting_count')),
+                      'active_count': _bounded(admission.get('active_count'))},
+        'evaluation': {'stage': 'Stage1', 'status': _enum(evaluation.get('status'), ('evaluated', 'insufficient_data', 'incompatible', 'NOT_COMPUTABLE')),
+                       'sample_count': _bounded(evaluation.get('sample_count')),
+                       'label': 'INFERRED', 'action_selection': 'unchanged'},
+    }
 
 
 def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -> dict:
@@ -99,4 +205,5 @@ def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -
             'outcomes': {key: _count(counters.get(key)) for key in _COUNTERS},
             'last_verified_sequence': max((g['verified_sequence'] for g in goals if g['verified_sequence'] is not None), default=None),
             'useful_outcomes': {'status': 'NOT_COMPUTABLE', 'count': None},
+            'phase2': project_phase2(_read(mind / 'agency-status.json', 16_384)),
             'charter': charter}

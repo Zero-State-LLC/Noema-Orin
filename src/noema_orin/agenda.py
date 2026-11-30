@@ -125,7 +125,7 @@ class AgendaStep:
     goal_kind: str
     target_room: str | None = None
     target_id: str | None = None
-    status: str = "pending"  # pending | active | done | blocked
+    status: str = "pending"  # pending | active | suspended | resumable | done | blocked
     created_seq: int = 0
     expires_seq: int = 0
     priority: float = 0.5
@@ -134,6 +134,12 @@ class AgendaStep:
     completed_seq: int | None = None
     blocked_reason: str | None = None
     evidence: dict[str, Any] = field(default_factory=dict)
+    depends_on: list[str] = field(default_factory=list)
+    resource_requirements: dict[str, float] = field(default_factory=dict)
+    project: dict[str, str] = field(default_factory=dict)
+    milestones: dict[str, str] = field(default_factory=dict)
+    progress: dict[str, Any] = field(default_factory=dict)
+    alternative_group: str | None = None
 
     def __post_init__(self) -> None:
         if not self.step_id:
@@ -141,6 +147,21 @@ class AgendaStep:
                                    self.created_seq, self.expires_seq], separators=(",", ":"))
             self.step_id = hashlib.sha256(identity.encode()).hexdigest()[:24]
         self.evidence = _evidence(self.evidence)
+        valid_dependencies = (isinstance(self.depends_on, list) and len(self.depends_on) <= 4
+                              and all(isinstance(v, str) and 0 < len(v) <= 160 for v in self.depends_on))
+        valid_resources = (isinstance(self.resource_requirements, dict) and len(self.resource_requirements) <= 8
+                           and all(isinstance(k, str) and 0 < len(k) <= 64 and _number(v) is not None and v >= 0
+                                   for k, v in self.resource_requirements.items()))
+        if not valid_dependencies or not valid_resources:
+            self.status, self.blocked_reason = "blocked", "invalid_plan"
+        self.depends_on = list(dict.fromkeys(self.depends_on)) if valid_dependencies else []
+        self.resource_requirements = dict(self.resource_requirements) if valid_resources else {}
+        self.project = {k: v[:128] for k, v in _mapping(self.project).items()
+                        if k in ("project_id", "role", "need", "completion_criterion") and isinstance(v, str)}
+        self.milestones = {k[:64]: v for k, v in list(_mapping(self.milestones).items())[:8]
+                           if isinstance(k, str) and v in ("pending", "observed", "blocked")}
+        self.progress = _evidence(self.progress)
+        self.alternative_group = self.alternative_group[:64] if isinstance(self.alternative_group, str) else None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -166,6 +187,12 @@ class AgendaStep:
                 completed_seq=int(raw["completed_seq"]) if raw.get("completed_seq") is not None else None,
                 blocked_reason=str(raw["blocked_reason"])[:160] if raw.get("blocked_reason") else None,
                 evidence=_evidence(raw.get("evidence")),
+                depends_on=raw.get("depends_on", []),
+                resource_requirements=raw.get("resource_requirements", {}),
+                project=raw.get("project", {}),
+                milestones=raw.get("milestones", {}),
+                progress=raw.get("progress", {}),
+                alternative_group=raw.get("alternative_group"),
             )
         except (TypeError, ValueError, OverflowError):
             return None
@@ -287,7 +314,7 @@ class AgendaManager:
 
     def _invalidate_scope(self, reason: str, *, unfinished_only: bool = False) -> None:
         for step in self.steps + self.receipt_steps:
-            if unfinished_only and step.status not in ("pending", "active"):
+            if unfinished_only and step.status in ("done", "blocked"):
                 continue
             step.status = "blocked"
             step.blocked_reason = reason
@@ -296,27 +323,104 @@ class AgendaManager:
     def set_strategy(self, summary: dict[str, Any]) -> None:
         self.strategy = _strategy(summary) if not self._binding_required or self._binding_verified else {}
 
-    def active_step(self, current_seq: int) -> AgendaStep | None:
-        """Return the highest-priority unexpired pending/active step, marking overdue ones blocked."""
+    def suspend(self, step_id: str, reason: str = "operator") -> bool:
+        """Keep meaningful alternatives in their original slots and TTLs."""
+        step = next((s for s in self.steps if s.step_id == step_id), None)
+        if step is None or step.status in ("done", "blocked"):
+            return False
+        step.status, step.blocked_reason = "suspended", "manual:" + str(reason)[:120]
+        return True
+
+    def resume(self, step_id: str) -> bool:
+        step = next((s for s in self.steps if s.step_id == step_id), None)
+        if step is None or step.status != "suspended":
+            return False
+        step.status, step.blocked_reason = "resumable", None
+        return True
+
+    def active_step(self, current_seq: int, *, observed_budgets: dict | None = None) -> AgendaStep | None:
+        """Select one eligible intention, never execute a sequence or reserve resources.
+
+        Budgets are caller-supplied current observations, never cached across turns.
+        Age since last attempt adds bounded fairness to priority. Stable list order
+        resolves equal scores, preserving legacy unattempted equal-priority goals.
+        """
         if self._binding_required and not self._binding_verified:
             return None
         seq = int(current_seq or 0)
-        for step in self.steps + self.receipt_steps:
+        all_steps = {s.step_id: s for s in self.receipt_steps + self.steps}
+        for step in all_steps.values():
+            if step.status not in ("done", "blocked") and step.expires_seq > 0 and seq >= step.expires_seq:
+                step.status, step.blocked_reason = "blocked", "expired"
+                step.evidence = {"label": "NOT_COMPUTABLE", "reason": "expired", "sequence": seq}
+
+        dependency_cache: dict[str, str | None] = {}
+
+        def dependency_error(step: AgendaStep, path: frozenset[str]) -> str | None:
+            if step.step_id in path:
+                return "dependency_cycle"
+            if step.step_id in dependency_cache:
+                return dependency_cache[step.step_id]
+            for identity in step.depends_on:
+                parent = all_steps.get(identity)
+                if parent is None:
+                    dependency_cache[step.step_id] = "dependency_missing"
+                    return "dependency_missing"
+                error = dependency_error(parent, path | {step.step_id})
+                if error:
+                    dependency_cache[step.step_id] = error
+                    return error
+                if parent.status == "blocked":
+                    dependency_cache[step.step_id] = "dependency_failed"
+                    return "dependency_failed"
+            dependency_cache[step.step_id] = None
+            return None
+
+        eligible = []
+        for index, step in enumerate(self.steps):
             if step.status in ("done", "blocked"):
                 continue
-            if step.expires_seq > 0 and seq >= step.expires_seq:
-                step.status = "blocked"
-                step.blocked_reason = "expired"
-                step.evidence = {"label": "NOT_COMPUTABLE", "reason": "expired", "sequence": seq}
-        for step in self.steps:
-            if step.status not in ("pending", "active"):
+            error = dependency_error(step, frozenset())
+            if error:
+                step.status, step.blocked_reason = "blocked", error
                 continue
-            step.status = "active"
-            return step
-        return None
+            if step.blocked_reason and step.blocked_reason.startswith("manual:"):
+                continue
+            reason = None
+            if any(all_steps[p].status != "done" or all_steps[p].evidence.get("label") != "OBSERVED"
+                   for p in step.depends_on):
+                reason = "dependency_pending"
+            budgets = _mapping(observed_budgets)
+            for resource, required in step.resource_requirements.items():
+                available = _number(budgets.get(resource))
+                if available is None:
+                    reason = reason or "resource_unknown"
+                elif available < required:
+                    reason = reason or "resource_shortage"
+            if reason:
+                step.status, step.blocked_reason = "suspended", reason
+                continue
+            if step.status == "suspended":
+                step.status = "resumable"
+            step.blocked_reason = None
+            # Age is measured from attempts, not selections, so polling is pure.
+            age = max(0, seq - (step.last_attempt_seq if step.last_attempt_seq is not None else step.created_seq))
+            priority = _number(step.priority)
+            if priority is None:
+                step.status, step.blocked_reason = "blocked", "invalid_plan"
+                continue
+            eligible.append((-(max(0, min(1, priority)) + 2 * min(age, STEP_TTL_SEQS) / STEP_TTL_SEQS), index, step))
+        if not eligible:
+            return None
+        chosen = min(eligible, key=lambda row: row[:2])[2]
+        for step in self.steps:
+            if step is not chosen and step.status == "active":
+                step.status = "pending"
+        chosen.status = "active"
+        return chosen
 
-    def needs_refresh(self, turn_count: int, current_seq: int) -> bool:
-        if self.active_step(current_seq) is None:
+    def needs_refresh(self, turn_count: int, current_seq: int, *, observed_budgets: dict | None = None) -> bool:
+        if self.active_step(current_seq, observed_budgets=observed_budgets) is None:
             return True
         turns = int(turn_count)
         if turns < self.last_refresh_turn:
@@ -343,7 +447,7 @@ class AgendaManager:
         and attributable canonical delta no goal completes. Missing restart evidence
         stays NOT_COMPUTABLE. Result prose and model claims are never evidence.
         """
-        active = self.active_step(current_seq)
+        active = self.active_step(current_seq, observed_budgets=_mapping(_mapping(canonical).get("resources")))
         if self._binding_required and not self._binding_verified:
             return
         # A session report can arrive after later planner turns expired this
@@ -351,7 +455,7 @@ class AgendaManager:
         # action, never an actually expired action or identity-invalidated goal.
         step = active if step_id is None else next(
             (step for step in self.steps + self.receipt_steps if step.step_id == step_id and (
-                step.status in ("pending", "active") or
+                step.status in ("pending", "active", "suspended", "resumable") or
                 (step.status == "blocked" and step.blocked_reason == "expired" and
                  int(current_seq) < step.expires_seq))), None)
         if step is None:
@@ -370,6 +474,14 @@ class AgendaManager:
         def unknown(reason: str) -> None:
             step.evidence = _evidence({**summary, "reason": reason})
 
+        if step.depends_on:
+            parents = {s.step_id: s for s in self.receipt_steps + self.steps}
+            if any(p not in parents or parents[p].status != "done" or
+                   parents[p].evidence.get("label") != "OBSERVED" or
+                   parents[p].completed_seq is None or parents[p].completed_seq > seq
+                   for p in step.depends_on):
+                unknown("dependency_not_completed")
+                return
         if not isinstance(outcome, dict) or outcome.get("ok") is not True:
             unknown("outcome_not_accepted")
             return
@@ -409,6 +521,8 @@ class AgendaManager:
         step.completed_seq = seq
         step.blocked_reason = None
         step.evidence = _evidence({**summary, "label": "OBSERVED", "basis": basis})
+        step.progress = dict(step.evidence)
+        step.milestones = {name: "observed" for name in step.milestones}
 
     @staticmethod
     def _consequence(step: AgendaStep, action: str, target_id: str | None,
@@ -596,13 +710,13 @@ class AgendaManager:
                 pass
         # Preserve the actual unfinished objects, including IDs, attempts and original
         # TTL. Replanning must not erase useful work or renew it indefinitely.
-        self.active_step(seq)
+        self.active_step(seq, observed_budgets=_mapping(_mapping(canonical).get("resources")))
         for step in self.steps:
             if step.status in ("pending", "active") and step.target_id in claimed:
                 step.status = "blocked"
                 step.blocked_reason = "claimed_by_peer"
                 step.evidence = {"label": "OBSERVED", "reason": "claimed_by_peer", "sequence": seq}
-        unfinished = [s for s in self.steps if s.status in ("pending", "active")]
+        unfinished = [s for s in self.steps if s.status in ("pending", "active", "suspended", "resumable")]
         terminal = sorted((s for s in self.steps if s.status in ("done", "blocked")),
                           key=lambda s: (max(s.created_seq, s.completed_seq or 0, s.last_attempt_seq or 0),
                                          s.created_seq, s.step_id))
@@ -622,11 +736,18 @@ class AgendaManager:
                 existing.add(key(candidate))
         # Retain at least the newest terminal record when capacity allows, without
         # ever evicting an unfinished goal for history.
-        slots = MAX_AGENDA_STEPS - len(unfinished)
+        referenced = {identity for s in unfinished for identity in s.depends_on}
+        # Preserve the transitive prerequisite closure within the same five slots.
+        for _ in range(MAX_AGENDA_STEPS):
+            referenced.update(identity for s in terminal if s.step_id in referenced for identity in s.depends_on)
+        required_history = [s for s in terminal if s.step_id in referenced]
+        # Dependencies occupy existing slots, never the independent receipt-only pool.
+        slots = MAX_AGENDA_STEPS - len(unfinished) - len(required_history)
+        optional_history = [s for s in terminal if s.step_id not in referenced]
         history_limit = min(2, max(0, slots - int(bool(additions))))
-        history = terminal[-history_limit:] if history_limit else []
-        self.steps = (unfinished + additions[:slots - len(history)] + history)[:MAX_AGENDA_STEPS]
-        self.active_step(seq)
+        history = required_history + (optional_history[-history_limit:] if history_limit else [])
+        self.steps = (unfinished + additions[:max(0, slots - history_limit)] + history)[:MAX_AGENDA_STEPS]
+        self.active_step(seq, observed_budgets=_mapping(_mapping(canonical).get("resources")))
         self.epoch += 1
         self.last_refresh_turn = int(turn_count)
         self.updated_seq = seq

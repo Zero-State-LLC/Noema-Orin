@@ -166,3 +166,16 @@ class StrategyEvaluator:
             from .charters import get_charter
             charter = get_charter(role)
         return evaluate_strategy(canonical, charter, traits)
+
+
+def institutional_projection(canonical: dict, role: str, traits: dict | None = None,
+                             *, options: list | None = None) -> dict:
+    """Opt-in Phase II pure projection. Persistence/activation belongs to caller.
+
+    Unlike legacy strategic telemetry this includes sequence provenance. The
+    options argument must already be filtered by current role authorization.
+    Project identity is stable across refresh, but feasibility must be rechecked.
+    """
+    from .institutional import assess_institution, propose_projects
+    return {"assessment": assess_institution(canonical),
+            "projects": propose_projects(canonical, role, traits, options=options)}

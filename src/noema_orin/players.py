@@ -242,7 +242,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--session-seconds", type=float, default=1800)
     ap.add_argument("--cooldown", type=float, default=20)
     ap.add_argument("--turn-gap", type=float, default=8, help="seconds of model time reserved per cohort member (T19)")
+    ap.add_argument("--agency-phase2", action="store_true", help="source-only Phase II preflight, currently blocked by the authenticated scope client contract")
     ns = ap.parse_args(argv)
+    if ns.agency_phase2:
+        # SDK observe() can auto-ENTER and exposes no authenticated genesis.
+        # Do not initialize credentials, adapters or legacy cognition as a probe.
+        print(json.dumps({"status": "AUTHENTICATED_SCOPE_CLIENT_CONTRACT_REQUIRED", "claim_label": "NOT_COMPUTABLE"}), flush=True)
+        return 4
     roles = dict(line.split("\t") for line in (ns.root / "roles.tsv").read_text().split("\n") if "\t" in line)
     role = roles.get(ns.member)
     role_for(role)
