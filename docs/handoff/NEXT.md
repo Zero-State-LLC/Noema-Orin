@@ -19,6 +19,11 @@ is still 0.2.0. No service restart, private migration, live call or dashboard
 selection occurred. Full bounded evidence and commands:
 [INACTIVE-INSTALLATION.md](../agency/rollout/INACTIVE-INSTALLATION.md).
 
+SDK **0.3.1** was released at 22:34:06Z from SDK `d7e0886`; its only behavior
+change is SDK #68, room-contract array presence. The inactive candidate stays
+pinned to the approved 0.3.0 wheel. Moving it to 0.3.1 needs its own approval
+and fresh verification of the release-built wheel.
+
 SDK publication is complete, not a pending gate: official v0.3.0 release and
 PyPI publication succeeded at source9a8ba281, with full331 public-wheel tests.
 The source handoff checkpoints below are historical. Parent #310 stays open.
