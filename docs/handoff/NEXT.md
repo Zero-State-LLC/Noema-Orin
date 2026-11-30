@@ -1,4 +1,37 @@
-# NEXT (2026-11-30 16:06Z, source-only authenticated civilization integration)
+# NEXT: staged living-civilization rollout (2026-11-30)
+
+## Current work, supersedes historical checkpoints below
+
+D-120 / Spec310 / tickets311..313: source prerequisites implemented on
+`feat/living-civilization-rollout`, based on merged foundation main5b34105.
+SDK PR64 and nonpublishing version PR65 are normally merged, SDK main9a8ba281.
+SDK0.3.0 is **not published or installed**. Existing Orin units retain0.2.0.
+
+Read [rollout/DELIVERY.md](../agency/rollout/DELIVERY.md) for exact artifacts,
+commands, acceptance counts, original failures, current metadata and next gates.
+Host-wide exclusion, boot-domain SQLite admission, safe standalone exec deadline,
+strict observed-identity-first composition, inactive manifest and dashboard
+truthfulness are source candidates. Existing live CLI still exits4 before client,
+credentials or stores. No production migration, install, restart or activation.
+
+Local repaired owning profiles:952 tests/1 skip with SDK,952/239 skips without
+SDK. Direct-wheel real exec/composition21 pass without install. Actual paired
+campaign67/16 files/schema+stability PASS. Initial948-test Linux receipts are
+historical. Independent review found Controller-death host-lock loss, repaired
+with worker-owned owner/deadline supervision and a retained flock duplicate.
+Actual SIGKILL/SIGSTOP controls pass on macOS and Linux3.12. A local Docker3.10
+full run hit one pre-HTTP startup deadline and is not passing crash evidence.
+Final native13-job CI and fresh independent review must clear the repaired head
+before landing. Record remote receipts on the PR, not in recursive docs commits.
+Source merge is not rollout approval.
+
+Next gate is separate SDK publication and isolated inactive m03 installation.
+Before activation, bounded live entrypoint, trusted hardware probe, backend-side
+accounting/cancellation and authenticated private charter/migration/stop review
+remain requirements. Live effectiveness NOT_COMPUTABLE. Maint, offline research,
+Draft0146 and Stage2 ranking/veto remain excluded. Rollback cannot undo world acts.
+
+## Historical source-only authenticated integration, 2026-11-30 16:06Z
 
 ## Current continuation, supersedes historical checkpoints below
 

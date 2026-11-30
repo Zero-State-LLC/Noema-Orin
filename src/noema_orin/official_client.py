@@ -19,6 +19,13 @@ _SELECTORS = (
 )
 
 
+def prepare_rollout_runtime(client, adapter, **policy):
+    """Source-only strict preparation, not installation or live CLI admission."""
+    from .rollout_runtime import prepare
+
+    return prepare(client, adapter, **policy)
+
+
 def read_authenticated_observation(client, expected_scope):
     """Qualify candidate SDK compatibility, without entering or opening stores.
 

@@ -63,6 +63,7 @@ class OrinAdapter:
         self.outcome_journal = None
         self._welcome_proposal = None
         self.phase2_enabled = False
+        self.rollout_runtime = None
         self.phase2_state = "disabled"
         self.persistence_scope = None
         self.stop = None
@@ -79,6 +80,7 @@ class OrinAdapter:
         from pathlib import Path
 
         self.phase2_enabled = True
+        self.rollout_runtime = None
         self._phase2_root, self._phase2_base_mind = Path(root), Path(mind)
         self.charter_config_dir = Path(mind)
         self._phase2_inputs = {"controller_id": controller_id, "profile": profile, "protocol": protocol}
@@ -127,7 +129,10 @@ class OrinAdapter:
         from .scope import PersistenceScope
 
         try:
-            scope = PersistenceScope.from_canonical(canonical, **self._phase2_inputs)
+            runtime = getattr(self, "rollout_runtime", None)
+            scope = PersistenceScope.from_canonical(
+                canonical, **self._phase2_inputs,
+                expected=runtime.scope if runtime is not None else None)
             sequence = canonical.get("sequence")
             if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
                 raise ValueError("missing observation sequence")
@@ -159,8 +164,13 @@ class OrinAdapter:
             self.world_map = WorldMap.scoped(self._phase2_root, scope=scope)
             from .admission import SQLiteAdmission
             shared_key = scope.shared_path(self._phase2_root).parent.name
+            boot_policy = {}
+            if getattr(self, "rollout_runtime", None) is not None:
+                from .host_admission import system_boot_domain
+                boot_policy = {"require_boot_domain": True, "boot_domain_provider": system_boot_domain}
             self.inference_admission = SQLiteAdmission(self.world_map.db, scope=shared_key,
-                                                       capacities={"inference": 1}, lease_seconds=90)
+                                                       capacities={"inference": 1}, lease_seconds=90,
+                                                       **boot_policy)
             from .civic_projects import SharedProjects
             self.shared_projects = SharedProjects(self.world_map.db, scope=shared_key)
             self._inference_request_id = None
@@ -337,6 +347,10 @@ class OrinAdapter:
             raise RuntimeError("inference_unavailable")
         result = None
         try:
+            runtime = getattr(self, "rollout_runtime", None)
+            if runtime is not None:
+                self.resource_pressure = None
+                self.resource_pressure = runtime.pressure()
             if self._inference_request_id is None:
                 self._inference_request_id = uuid.uuid4().hex
             result = gate.acquire("inference", scope.controller_id, self._inference_request_id,
@@ -344,6 +358,9 @@ class OrinAdapter:
             if not result.granted:
                 raise RuntimeError("inference_" + result.reason)
             self._check_phase2_stop()
+            if runtime is not None:
+                return runtime.run(self, system, user, num_predict=num_predict,
+                                   tier=tier, response_format=response_format)
             return self._chat_unadmitted(system, user, num_predict=num_predict,
                                          tier=tier, response_format=response_format)
         finally:
