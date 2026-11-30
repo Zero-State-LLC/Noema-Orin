@@ -184,6 +184,7 @@ class OrinAdapter:
             self.build_room = saved.get("build_room")
             self.outcome_journal = OutcomeJournal(mind)
             self.outcome_journal.begin_session()
+            self.agenda_manager.attach_dependency_receipts(self.outcome_journal.dependency_receipts)
             self.transition_log = TransitionLog.from_env(mind, scope=scope)
             if self.transition_log is not None:
                 self.transition_log.new_session()

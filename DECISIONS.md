@@ -709,3 +709,8 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 ## D-121: Stage 1 offline qualification reporting (2026-11-30)
 - **Intent.** The operator confirmed the existing offline consequence-evaluation report as the only interface for the first Adaptive Edge Cognition slice. Continue D-080 and [Spec #194](https://github.com/Zero-State-LLC/Noema-Orin/issues/194) through [ticket #315](https://github.com/Zero-State-LLC/Noema-Orin/issues/315).
 - **Boundaries.** Report matched candidate and training-prevalence Brier scores by allowlisted action, with known-label coverage and explicit denominators. Preserve existing report fields and holdout behavior. No new estimator, policy threshold, ranking, veto, private-data access or operational change.
+
+## D-122: recoverable dependency waits (2026-11-30)
+- **Intent.** The operator accepted the three design rounds and confirmed a tests-first Controller-local slice through the existing agenda and receipt journal. [Spec #317](https://github.com/Zero-State-LLC/Noema-Orin/issues/317).
+- **Rule.** A verified result proven strictly before prerequisite expiry can clear only its direct dependency edge, even if delivered later. The original dependent keeps its own identity, expiry and normal checks. Rejection, missing or contradictory proof, and expired or manually held dependents do not resume through this mechanism. Preserve the wait and resolution as bounded local history.
+- **Boundaries.** Do not reattach abandoned SDK sessions, broaden canonical authority, extend receipt limits, replay actions, enable the resident CLI, deploy, or activate a canary.
