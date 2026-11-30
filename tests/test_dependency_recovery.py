@@ -113,6 +113,22 @@ class DependencyRecoveryTests(unittest.TestCase):
         self.assertIsNone(self.agenda.active_step(102, observed_budgets={"energy": 8}))
         self.assertEqual(self.history()["state"], "disputed")
 
+    def test_foreign_rejection_cannot_dispute_a_verified_recovery(self):
+        self.scenario()
+        self.reconcile(observation(3, 40))
+        self.assertEqual(self.history()["state"], "recovered")
+        result = self.reconcile(observation(3, genesis_id="foreign"), ok=False)
+        self.assertEqual(result["mismatch"], 1)
+        for incomplete in (None, "invalid"):
+            self.reconcile(incomplete, ok=False)
+            self.assertEqual(self.history()["state"], "recovered")
+        self.assertEqual(self.history()["state"], "recovered")
+        self.assertIs(self.agenda.active_step(102, observed_budgets={"energy": 8}), self.child)
+        # The equivalent contradiction with validated original identity still disputes it.
+        self.reconcile(observation(3), ok=False)
+        self.assertEqual(self.history()["state"], "disputed")
+        self.assertIsNone(self.agenda.active_step(103, observed_budgets={"energy": 8}))
+
     def test_scope_mismatch_unknown_and_manual_or_expired_dependents_fail_closed(self):
         self.scenario(dependent_expiry=104)
         self.assertEqual(self.reconcile(observation(3, 40, genesis_id="different"))["mismatch"], 1)

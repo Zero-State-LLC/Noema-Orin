@@ -380,12 +380,6 @@ class OutcomeJournal:
                     or (not outcome["ok"] and not _definitive_rejection(result, command, outcome))):
                 counts["unknown"] += 1
                 continue
-            if duplicate and row.get("outcome") is not None and row["outcome"].get("ok") != outcome["ok"]:
-                if row.get("dependency_proof") is not None and not row.get("dependency_disputed"):
-                    row["dependency_disputed"] = True
-                    self._save()
-                counts["unknown"] += 1
-                continue
             status = "accepted" if outcome["ok"] else "rejected"
             observation = _get(command, "observation")
             after = None
@@ -419,6 +413,17 @@ class OutcomeJournal:
                 # Keep the receipt unresolved and make no durable fact or progress write.
                 counts["mismatch"] += 1
                 counts["unknown"] += row["status"] == "unknown"
+                continue
+            if duplicate and row.get("outcome") is not None and row["outcome"].get("ok") != outcome["ok"]:
+                # Disputing established proof is itself a durable scope-sensitive write.
+                # Require a direct, validated observation (not an absent or fallback snapshot).
+                if (not outcome["ok"] and isinstance(observation, Mapping)
+                        and isinstance(observation.get("canonical", observation), Mapping)
+                        and after and row.get("dependency_proof") is not None
+                        and not row.get("dependency_disputed")):
+                    row["dependency_disputed"] = True
+                    self._save()
+                counts["unknown"] += 1
                 continue
             if outcome["ok"] and not duplicate:
                 for text, kind, room in row["markers"]:
