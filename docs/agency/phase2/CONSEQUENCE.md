@@ -167,3 +167,9 @@ evaluator and scoped-metadata tests ran without skips. `git diff --check` passed
 ```bash
 PYTHONPATH=src:tests python3 -m unittest test_consequence test_consequence_evaluation test_scoped_transition_metadata test_transitions -v
 ```
+
+## Strict Phase II terminal labels
+
+Independent P2 `4740552156` showed that aggregate journal counters cannot certify every result in a cumulative report. The scoped adapter now supplies `validated_turns` as original proposal-bearing report ordinals, only after exact journal matching, raw scope validation and definitive outcome reconciliation. Explicit `settled=True` plus a validated after-observation is required for accepted training labels. Transport ambiguity, absent commands, journal overflow and unsettled acceptance abstain. A definitive action rejection may be known without a settled after-observation.
+
+Filtering happens after ordinal pairing, never by compressing the report. A missing append or incomplete report causes count-mismatch abstention. Valid rows in mixed reports remain labelable without shifting invalid rows into their places. Strict labels deduplicate after successful writes, leaving a failed write retryable. The legacy `validated_turns=None` writer contract is unchanged. Generic journal compatibility for `settled=None` is not promoted into a terminal training label. These labels remain Controller-local telemetry, not canonical settlement authority or Stage 2 permission.

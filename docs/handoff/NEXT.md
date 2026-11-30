@@ -1,4 +1,14 @@
-# NEXT (2026-11-30 14:24Z, Phase II independent P1 repaired and exact source requalified)
+# NEXT (2026-11-30 14:40Z, Phase II terminal-label repair qualified)
+
+## Current continuation, supersedes historical checkpoints below
+
+- **Source:** PR #305, stacked on unmerged PR #297 `e47055d`, branch `feat/cognitive-depth-phase2`, isolated worktree `.jcode/scratch/noema-agency-phase2`. D-118 / Spec #298 / tickets #299–304. Exact qualified code/tests/scripts pin `de48e16e809c2e0acad7ed750ff22aa1ef174495`. No live installation or activation occurred.
+- **OBSERVED acceptance:** repository REVIEW 861 tests OK with SDK source (one skip, 74.837 s) and without SDK (220 explicit skips, 19.287 s), completed 14:38:03Z. Archived-source physical Orin 861 OK, zero skips, 135.489 s, completed 14:39:18Z, empty HOME and existing interpreter only. Phase II 13/13 and foundation 48/48 pass on both hosts, matching digests in `docs/agency/phase2/DELIVERY.md`. Test-process RSS 54552 KiB is not fleet/model performance.
+- **Independent repair:** P1 raw receipt scope loss and P2 `4740552156` per-result label bypass are repaired. Eleven new actual-SDK tests captured RED before P2 edits. Training labels now require individually matched, validated terminal receipts at original ordinals. Unknown/overflow abstain, mixed rows preserve holes, lost appends abstain, strict labels deduplicate after successful writes. Generic legacy journal semantics remain compatible. All implementers stopped, no unverified Astra/cheaper-model assignment claimed.
+- **Next work:** publish source plus documentation receipts, reply to P2 with exact evidence and request fresh independent review. Verify all 11 CI checks on the exact new published head. Historical 11/11 on `7aec466` does not qualify this code. Repair any valid new finding tests-first. Record verdicts in DELIVERY and this file, normal human review remains required. Docs-only commits must retain zero `src/`, `tests/`, `scripts/` diff against `de48e16`.
+- **Unchanged gates:** PR #297 OPEN at `e47055d`, engine #1004 OPEN at `fb8cd15`, fetched 14:38Z. No auto-merge/bypass. SDK authenticated genesis and safe read-only observation remain unavailable. `--agency-phase2` exits 4 before client/credentials/cognition, with no readiness/config/private Gateway substitution. Independent progressing-world settlement recovery, installation review, admission reboot/global-capacity/deadline limits and explicit named canary authorization remain gates. Live/causal effectiveness is NOT_COMPUTABLE.
+
+## Historical checkpoint, 2026-11-30 14:24Z
 
 ## Current Phase II continuation
 
