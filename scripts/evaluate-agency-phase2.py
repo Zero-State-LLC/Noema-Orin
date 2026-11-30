@@ -135,6 +135,7 @@ def _receipts(root):
         _check(dependent.status == 'suspended')
         journal = OutcomeJournal(_scope().private_path(root))
         journal.begin_session()
+        mgr.attach_dependency_receipts(journal.dependency_receipts)
         proposal = NS(action='REPAIR', target_id='fixture.target', arguments={})
         journal.note(_ob(2, 20), proposal, metadata={'goal_id': goal.step_id})
         mgr.retain_for_receipt(goal.step_id)
@@ -144,14 +145,15 @@ def _receipts(root):
         mgr.active_step(101)
         mgr.save(_scope().private_path(root))
         mgr = AgendaManager.from_disk(_scope().private_path(root))
+        mgr.attach_dependency_receipts(journal.dependency_receipts)
         receipt = NS(proposal=proposal, ok=True, failure=None, reason=None,
             result=NS(observation=_ob(3, 40), settled=True, raw={}, error=None))
         _check(journal.reconcile([receipt], memory, mgr)['accepted'] == 1)
         _check(mgr.steps[0].status == 'done' and mgr.steps[0].expires_seq == 100)
         _check(mgr.steps[0].milestones['repair'] == 'observed')
-        # Expiry already terminally blocked the dependent. A late receipt does not revive it.
-        _check(mgr.active_step(102) is None)
-        _check(mgr.steps[1].blocked_reason == 'dependency_failed')
+        # Earlier canonical proof arrived late. Only the original, still-live dependent recovers.
+        _check(mgr.active_step(102) is mgr.steps[1])
+        _check(mgr.steps[1].step_id == dependent.step_id and mgr.steps[1].expires_seq == 200)
         snapshot = mgr.steps[0].to_dict()
         _check(journal.reconcile([receipt], memory, mgr)['duplicate'] == 1)
         _check(snapshot == mgr.steps[0].to_dict())

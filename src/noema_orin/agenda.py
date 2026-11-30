@@ -120,6 +120,25 @@ def _strategy(raw: object) -> dict[str, Any]:
     return result
 
 
+def _recovery_history(raw: object, depends_on: list[str]) -> dict:
+    history = {}
+    for parent in depends_on:
+        entry = _mapping(_mapping(raw).get(parent))
+        ids = entry.get("attempts")
+        state = entry.get("state")
+        since = entry.get("since")
+        if (not isinstance(ids, list) or not 0 < len(ids) <= MAX_RECEIPT_STEPS
+                or any(type(i) is not str or not re.fullmatch(r"[a-f0-9]{64}", i) for i in ids)
+                or state not in ("waiting", "recovered", "rejected", "unavailable", "expired", "disputed")
+                or type(since) is not int or since < 0):
+            continue
+        history[parent] = {"attempts": list(dict.fromkeys(ids)), "state": state, "since": since}
+        for key in ("resolved", "outcome_seq"):
+            if type(entry.get(key)) is int and entry[key] >= 0:
+                history[parent][key] = entry[key]
+    return history
+
+
 @dataclass
 class AgendaStep:
     goal_kind: str
@@ -140,6 +159,7 @@ class AgendaStep:
     milestones: dict[str, str] = field(default_factory=dict)
     progress: dict[str, Any] = field(default_factory=dict)
     alternative_group: str | None = None
+    dependency_recovery: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.step_id:
@@ -155,6 +175,7 @@ class AgendaStep:
         if not valid_dependencies or not valid_resources:
             self.status, self.blocked_reason = "blocked", "invalid_plan"
         self.depends_on = list(dict.fromkeys(self.depends_on)) if valid_dependencies else []
+        self.dependency_recovery = _recovery_history(self.dependency_recovery, self.depends_on)
         self.resource_requirements = dict(self.resource_requirements) if valid_resources else {}
         self.project = {k: v[:128] for k, v in _mapping(self.project).items()
                         if k in ("project_id", "role", "need", "completion_criterion") and isinstance(v, str)}
@@ -164,7 +185,10 @@ class AgendaStep:
         self.alternative_group = self.alternative_group[:64] if isinstance(self.alternative_group, str) else None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        out = asdict(self)
+        if not self.dependency_recovery:
+            out.pop("dependency_recovery")
+        return out
 
     @classmethod
     def from_dict(cls, raw: object) -> "AgendaStep | None":
@@ -193,6 +217,7 @@ class AgendaStep:
                 milestones=raw.get("milestones", {}),
                 progress=raw.get("progress", {}),
                 alternative_group=raw.get("alternative_group"),
+                dependency_recovery=raw.get("dependency_recovery", {}),
             )
         except (TypeError, ValueError, OverflowError):
             return None
@@ -225,6 +250,11 @@ class AgendaManager:
         self._binding_required = binding is not None
         # Disk identity is not independent evidence of the current world.
         self._binding_verified = False
+        self._dependency_receipts = None
+
+    def attach_dependency_receipts(self, lookup) -> None:
+        """Use the receipt authority for this agenda's current scoped session."""
+        self._dependency_receipts = lookup
 
     @classmethod
     def from_disk(cls, mind: Path) -> "AgendaManager":
@@ -338,6 +368,49 @@ class AgendaManager:
         step.status, step.blocked_reason = "resumable", None
         return True
 
+    def reconcile_dependency_waits(self) -> None:
+        """Retain verified edge dispositions before the journal session rotates."""
+        parents = {s.step_id: s for s in self.receipt_steps + self.steps}
+        for step in self.steps:
+            if (step.dependency_recovery and step.status not in ("done", "blocked")
+                    and not (step.blocked_reason or "").startswith("manual:")
+                    and (step.expires_seq <= 0 or self.updated_seq < step.expires_seq)):
+                self._update_dependency_recovery(step, parents, self.updated_seq, start_wait=False)
+
+    def _update_dependency_recovery(self, step: AgendaStep, parents: dict, seq: int, *, start_wait=True) -> None:
+        lookup = self._dependency_receipts
+        if lookup is None:
+            return
+        for parent_id in step.depends_on:
+            parent = parents.get(parent_id)
+            entry = step.dependency_recovery.get(parent_id)
+            expired = parent is not None and parent.status == "blocked" and parent.blocked_reason == "expired"
+            if entry is None and not (start_wait and expired):
+                continue
+            states = lookup(parent) if parent is not None else {}
+            if entry is None:
+                attempts = [eid for eid, state in states.items() if state == "unknown"]
+                if attempts:
+                    step.dependency_recovery[parent_id] = {"attempts": attempts, "state": "waiting", "since": seq}
+                continue
+            if seq < entry["since"] or entry["state"] not in ("waiting", "recovered"):
+                continue  # An older receipt's sequence cannot advance local scheduling history.
+            receipt = parent.evidence.get("evidence_id") if parent is not None else None
+            if receipt in entry["attempts"] and states.get(receipt) == "disputed":
+                entry.update(state="disputed", resolved=seq)
+            elif entry["state"] == "recovered":
+                continue  # Retention expiry is not evidence that a recovered outcome was false.
+            elif (parent is not None and parent.status == "done" and parent.evidence.get("label") == "OBSERVED"
+                  and type(parent.completed_seq) is int and parent.completed_seq < parent.expires_seq
+                  and receipt in entry["attempts"] and states.get(receipt) == "verified"):
+                entry.update(state="recovered", resolved=seq, outcome_seq=parent.completed_seq)
+            else:
+                candidates = [states.get(eid) for eid in entry["attempts"]]
+                if any(state == "unknown" for state in candidates):
+                    continue
+                entry.update(state="rejected" if all(s == "rejected" for s in candidates) else "unavailable",
+                             resolved=seq)
+
     def active_step(self, current_seq: int, *, observed_budgets: dict | None = None) -> AgendaStep | None:
         """Select one eligible intention, never execute a sequence or reserve resources.
 
@@ -348,11 +421,19 @@ class AgendaManager:
         if self._binding_required and not self._binding_verified:
             return None
         seq = int(current_seq or 0)
+        if self._dependency_receipts is not None:
+            self.updated_seq = max(self.updated_seq, seq)
         all_steps = {s.step_id: s for s in self.receipt_steps + self.steps}
         for step in all_steps.values():
             if step.status not in ("done", "blocked") and step.expires_seq > 0 and seq >= step.expires_seq:
                 step.status, step.blocked_reason = "blocked", "expired"
                 step.evidence = {"label": "NOT_COMPUTABLE", "reason": "expired", "sequence": seq}
+                for entry in step.dependency_recovery.values():
+                    if entry["state"] == "waiting":
+                        entry.update(state="expired", resolved=seq)
+        for step in self.steps:
+            if step.status not in ("done", "blocked") and not (step.blocked_reason or "").startswith("manual:"):
+                self._update_dependency_recovery(step, all_steps, seq)
 
         dependency_cache: dict[str, str | None] = {}
 
@@ -370,7 +451,10 @@ class AgendaManager:
                 if error:
                     dependency_cache[step.step_id] = error
                     return error
-                if parent.status == "blocked":
+                recovery = step.dependency_recovery.get(identity, {}).get("state")
+                if recovery == "waiting" and self._dependency_receipts is not None:
+                    continue
+                if parent.status == "blocked" or recovery not in (None, "recovered"):
                     dependency_cache[step.step_id] = "dependency_failed"
                     return "dependency_failed"
             dependency_cache[step.step_id] = None
@@ -381,14 +465,14 @@ class AgendaManager:
             if step.status in ("done", "blocked"):
                 continue
             error = dependency_error(step, frozenset())
+            if step.blocked_reason and step.blocked_reason.startswith("manual:"):
+                continue
             if error:
                 step.status, step.blocked_reason = "blocked", error
                 continue
-            if step.blocked_reason and step.blocked_reason.startswith("manual:"):
-                continue
             reason = None
             if any(all_steps[p].status != "done" or all_steps[p].evidence.get("label") != "OBSERVED"
-                   for p in step.depends_on):
+                   or step.dependency_recovery.get(p, {}).get("state") == "waiting" for p in step.depends_on):
                 reason = "dependency_pending"
             budgets = _mapping(observed_budgets)
             for resource, required in step.resource_requirements.items():
@@ -440,14 +524,17 @@ class AgendaManager:
         before: dict[str, Any] | None = None,
         evidence_id: str | None = None,
         step_id: str | None = None,
-    ) -> None:
-        """Reconcile a settled action against canonical AFTER and BEFORE observations.
+    ) -> bool | None:
+        """Reconcile a settled action; return True only for a newly completed goal.
 
         Legacy proposal-time callers remain safe: without an exact accepted outcome
         and attributable canonical delta no goal completes. Missing restart evidence
         stays NOT_COMPUTABLE. Result prose and model claims are never evidence.
         """
-        active = self.active_step(current_seq, observed_budgets=_mapping(_mapping(canonical).get("resources")))
+        # A receipt's historical observation is not a fresh scheduling turn.
+        explicit_scoped = step_id is not None and self._dependency_receipts is not None
+        active = None if explicit_scoped else self.active_step(
+            current_seq, observed_budgets=_mapping(_mapping(canonical).get("resources")))
         if self._binding_required and not self._binding_verified:
             return
         # A session report can arrive after later planner turns expired this
@@ -458,7 +545,7 @@ class AgendaManager:
                 step.status in ("pending", "active", "suspended", "resumable") or
                 (step.status == "blocked" and step.blocked_reason == "expired" and
                  int(current_seq) < step.expires_seq))), None)
-        if step is None:
+        if step is None or (explicit_scoped and step.expires_seq > 0 and int(current_seq) >= step.expires_seq):
             return
         act = str(action or "").upper()
         seq = int(current_seq)
@@ -479,6 +566,7 @@ class AgendaManager:
             if any(p not in parents or parents[p].status != "done" or
                    parents[p].evidence.get("label") != "OBSERVED" or
                    parents[p].completed_seq is None or parents[p].completed_seq > seq
+                   or step.dependency_recovery.get(p, {}).get("state") not in (None, "recovered")
                    for p in step.depends_on):
                 unknown("dependency_not_completed")
                 return
@@ -523,6 +611,7 @@ class AgendaManager:
         step.evidence = _evidence({**summary, "label": "OBSERVED", "basis": basis})
         step.progress = dict(step.evidence)
         step.milestones = {name: "observed" for name in step.milestones}
+        return True
 
     @staticmethod
     def _consequence(step: AgendaStep, action: str, target_id: str | None,

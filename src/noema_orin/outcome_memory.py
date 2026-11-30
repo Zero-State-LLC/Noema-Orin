@@ -309,6 +309,27 @@ class OutcomeJournal:
         self._save()
         return eid
 
+    def dependency_receipts(self, goal) -> dict[str, str]:
+        """Expose only original attempt IDs and proof states, never report payloads."""
+        if self.session is None:
+            return {}  # A persisted report is not an authenticated live session.
+        states = {}
+        for row in self.rows:
+            before = _get(row.get("before"), "sequence")
+            eid = row.get("id")
+            if (row.get("goal_bound") is not True or row.get("goal_id") != goal.step_id
+                    or type(before) is not int or not goal.created_seq <= before < goal.expires_seq
+                    or not isinstance(eid, str) or len(eid) != 64):
+                continue
+            if row.get("dependency_disputed") is True:
+                states[eid] = "disputed"
+            elif (type(goal.completed_seq) is int
+                  and _get(row.get("dependency_proof"), "seq") == goal.completed_seq):
+                states[eid] = "verified"
+            else:
+                states[eid] = row["status"] if row["status"] != "accepted" else "unavailable"
+        return states
+
     def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None, *,
                   on_evidence=None, observation_validator=None, on_terminal=None) -> dict:
         """Reconcile exact receipts, validating raw scope before lossy projection.
@@ -360,6 +381,9 @@ class OutcomeJournal:
                 counts["unknown"] += 1
                 continue
             if duplicate and row.get("outcome") is not None and row["outcome"].get("ok") != outcome["ok"]:
+                if row.get("dependency_proof") is not None and not row.get("dependency_disputed"):
+                    row["dependency_disputed"] = True
+                    self._save()
                 counts["unknown"] += 1
                 continue
             status = "accepted" if outcome["ok"] else "rejected"
@@ -411,6 +435,12 @@ class OutcomeJournal:
             # IDs supply the equivalent idempotency boundary for goal completion.
             goal_allowed = not row.get("goal_bound") or row.get("goal_id") is not None
             after_identity = _digest(after) if after is not None else None
+            proof = row.get("dependency_proof")
+            direct_settled = (outcome["ok"] and _get(command, "settled") is True
+                              and isinstance(observation, Mapping) and after is not None)
+            if (direct_settled and isinstance(proof, dict) and proof.get("seq") == after.get("sequence")
+                    and proof.get("digest") != after_identity):
+                row["dependency_disputed"] = True
             if (after is not None and agenda_manager is not None and goal_allowed
                     and row.get("agenda_after") != after_identity):
                 kwargs = {"canonical": after, "before": row["before"], "outcome": outcome,
@@ -418,8 +448,10 @@ class OutcomeJournal:
                           "target_id": row["target_id"], "current_seq": after.get("sequence") or 0}
                 if row.get("goal_id") is not None:
                     kwargs["step_id"] = row["goal_id"]
-                agenda_manager.mark_progress(**kwargs)
+                completed = agenda_manager.mark_progress(**kwargs)
                 row["agenda_after"] = after_identity
+                if direct_settled and row.get("goal_id") and proof is None and completed is True:
+                    row["dependency_proof"] = {"seq": after["sequence"], "digest": after_identity}
             if (outcome["ok"] and _get(command, "settled") is True
                     and after is not None and on_evidence is not None):
                 # Optional scoped consumers receive only the same matched accepted
@@ -441,6 +473,9 @@ class OutcomeJournal:
                 # Preserve the original report ordinal. Overflow and all early
                 # unknown/mismatch branches never certify a training label.
                 on_terminal(index, result)
+        update_waits = getattr(agenda_manager, "reconcile_dependency_waits", None)
+        if callable(update_waits):
+            update_waits()
         counts["overflow_unknown"] = self.overflow
         counts["unknown"] += self.overflow
         return {"label": "TELEMETRY", **counts, "confirmed_tracks": confirmed_tracks}

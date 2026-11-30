@@ -1,6 +1,12 @@
-# NEXT: staged living-civilization rollout (2026-11-30)
+# NEXT: Adaptive Edge Cognition and staged rollout (2026-11-30)
 
-## Current work, supersedes historical checkpoints below
+## Current work
+
+D-122 / [Spec #317](https://github.com/Zero-State-LLC/Noema-Orin/issues/317) / [ticket #318](https://github.com/Zero-State-LLC/Noema-Orin/issues/318): the first agenda/journal slice distinguishes a recoverable dependency wait from a terminal failure. It keeps the original dependent and deadline. Completed proof can survive a reload; an abandoned SDK report cannot be reattached. See [verification and limitations](../agency/phase2/EVALUATION.md#verified-late-prerequisite-recovery). Confirm exact-head CI and independent review before source landing.
+
+D-120 / #314 merged at `4103fef9e27aacd22be866435d712fc6ab71b5cc`. That is source only; no rollout gates below are waived. D-121 / #316 remains separate.
+
+## Historical D-120 source qualification checkpoint
 
 D-120 / Spec310 / tickets311..313: source prerequisites implemented on
 `feat/living-civilization-rollout`, based on merged foundation main5b34105.

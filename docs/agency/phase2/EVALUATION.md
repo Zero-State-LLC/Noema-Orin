@@ -38,7 +38,11 @@ The report's `sessions` metrics count scripted observation stages, not live sess
 | World outage/backpressure | Actual Stage 1 whole-session chronological evaluator trains only on earlier fixture session, holds out later session, excludes STALE_HEAD/missing labels from outcome scoring, reports model and baseline metrics; actual admission rejects unknown/saturated pressure |
 | Queue fairness and stop | Existing scoped WorldMap SQLite connection, actual queue, bounded priority head-start loses to older waiter, fenced release, next waiter admitted, real set Event denies further acquisition |
 
-An expired prerequisite already makes a dependent terminally `dependency_failed`. A later receipt completes the original prerequisite but does not revive the failed dependent. This measured behavior is explicitly asserted, not silently called recovery. Normal pre-expiry accepted dependency unlock is separately asserted in restoration.
+## Verified late prerequisite recovery
+
+D-122 adds one scoped exception to the historical terminal `dependency_failed` behavior. A still-live dependent can wait on a known original attempt even after its prerequisite expires. A matching settled receipt with direct canonical evidence before prerequisite expiry may clear only that edge. The fixture asserts the original dependent becomes eligible after agenda reload with the same SDK session owner, keeping its identity and deadline. Other prerequisites and ordinary current action filters still apply.
+
+History keeps the start of the wait, canonical outcome sequence and later resolution separate. Rejection, unavailable evidence, expiry and a same-outcome contradiction are not recovery. Duplicate delivery does not record a second recovery. A recorded recovery survives session rotation; a restarted Controller cannot use persisted bytes to reattach an abandoned SDK session. This remains a scripted evaluation, not a live recovery or causal effectiveness measurement.
 
 ## Bounded comparisons, not claimed improvement
 
