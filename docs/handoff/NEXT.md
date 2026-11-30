@@ -2,6 +2,37 @@
 
 ## Current work
 
+D-123 / #322: **isolated inactive m03 installation completed**, explicitly approved
+at 2026-11-30T22:01:57.303Z. Exact reviewed Orin wheel `cb14c852` and published
+SDK0.3.0 wheel `9cb416d0` are installed in private candidate
+`~/noema-inactive-m03-THY3CMwG/.venv`, not the running environment. Actual installed
+Orin acceptance passed22:07:36Z and SDK acceptance passed22:08:42Z. All73/29 package
+members match pinned artifacts, safe CLI gates refuse, and six resident PIDs,
+restart counts and production package bytes remained unchanged. Two rounds of
+independent review then exposed verifier-only bytecode, metadata-path and
+output-bound gaps, and one CI job exposed a test-fixture race. Tests-first
+repairs preserve all original controls. Final actual-host Orin and SDK
+acceptance both passed at 22:47:27Z, and the production comparison at 22:47:28Z
+again showed unchanged six resident processes/restarts and public package
+bytes. No wheel was reinstalled or selected. Production SDK
+is still 0.2.0. No service restart, private migration, live call or dashboard
+selection occurred. Full bounded evidence and commands:
+[INACTIVE-INSTALLATION.md](../agency/rollout/INACTIVE-INSTALLATION.md).
+
+SDK **0.3.1** was released at 22:34:06Z from SDK `d7e0886`; its only behavior
+change is SDK #68, room-contract array presence. The inactive candidate stays
+pinned to the approved 0.3.0 wheel. Moving it to 0.3.1 needs its own approval
+and fresh verification of the release-built wheel.
+
+SDK publication is complete, not a pending gate: official v0.3.0 release and
+PyPI publication succeeded at source9a8ba281, with full331 public-wheel tests.
+The source handoff checkpoints below are historical. Parent #310 stays open.
+Next prerequisites are bounded live entrypoint qualification, trusted hardware/
+backend accounting and cancellation, authenticated private charter/migration and
+named stop review, then **separate canary activation approval**. Do not select
+the candidate, alter units/configuration, activate or widen on installation
+approval alone. Useful outcomes and live effectiveness remain NOT_COMPUTABLE.
+
 D-122 / [Spec #317](https://github.com/Zero-State-LLC/Noema-Orin/issues/317) / [ticket #318](https://github.com/Zero-State-LLC/Noema-Orin/issues/318): the first agenda/journal slice distinguishes a recoverable dependency wait from a terminal failure. It keeps the original dependent and deadline. Completed proof can survive a reload; an abandoned SDK report cannot be reattached. See [verification and limitations](../agency/phase2/EVALUATION.md#verified-late-prerequisite-recovery). Confirm exact-head CI and independent review before source landing.
 
 D-121 / PR #316 merged at `509ced1e27bc30dd568c0af4b9469a7065afd917`. The [offline report fields](../agency/phase2/EVALUATION.md#stage-1-offline-consequence-report) do not authorize Stage 2. Parent Spec #194 remains open.

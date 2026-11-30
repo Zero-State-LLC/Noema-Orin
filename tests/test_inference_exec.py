@@ -24,7 +24,24 @@ def _serve(mode):
         try:
             raw = b''
             while b'\r\n\r\n' not in raw:
-                raw += peer.recv(4096)
+                chunk = peer.recv(4096)
+                if not chunk:
+                    raise ConnectionError
+                raw += chunk
+            # Drain the whole request body before replying and closing. Closing
+            # with unread bytes makes the kernel send RST, which can discard the
+            # response before the real client reads it (observed on Linux CI).
+            head, _, body = raw.partition(b'\r\n\r\n')
+            length = 0
+            for line in head.split(b'\r\n')[1:]:
+                name, _, value = line.partition(b':')
+                if name.strip().lower() == b'content-length':
+                    length = int(value.strip())
+            while len(body) < length:
+                chunk = peer.recv(65536)
+                if not chunk:
+                    raise ConnectionError
+                body += chunk
             if mode == 'headers':
                 while True:
                     peer.sendall(b'X')
