@@ -2,7 +2,7 @@
 
 ## Current work
 
-D-122 / #322: **isolated inactive m03 installation completed**, explicitly approved
+D-123 / #322: **isolated inactive m03 installation completed**, explicitly approved
 at 2026-11-30T22:01:57.303Z. Exact reviewed Orin wheel `cb14c852` and published
 SDK0.3.0 wheel `9cb416d0` are installed in private candidate
 `~/noema-inactive-m03-THY3CMwG/.venv`, not the running environment. Actual installed
