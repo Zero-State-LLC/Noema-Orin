@@ -74,10 +74,14 @@ class AgencySummaryTests(unittest.TestCase):
             self.assertIsNone(result['useful_outcomes']['count'])
             journal['pending'] = [{'status': 'accepted'}, {'status': 'rejected'}]
             (mind / 'outcome-journal.json').write_text(json.dumps(journal))
-            self.assertEqual(agency_summary(mind, role='custodian')['settlement'], 'idle')
-            journal['pending'] = [{'status': 'unknown', 'proposal': {'arguments': 'private'}}]
+            result = agency_summary(mind, role='custodian')
+            self.assertEqual(result['settlement'], 'idle')
+            self.assertEqual(result['pending_unknown_count'], 0)
+            journal['pending'].append({'status': 'unknown', 'proposal': {'arguments': 'private'}})
             (mind / 'outcome-journal.json').write_text(json.dumps(journal))
-            self.assertEqual(agency_summary(mind, role='custodian')['settlement'], 'unknown')
+            result = agency_summary(mind, role='custodian')
+            self.assertEqual(result['settlement'], 'unknown')
+            self.assertEqual(result['pending_unknown_count'], 1)
 
     def test_charter_requires_independent_complete_binding(self):
         with tempfile.TemporaryDirectory() as d:
@@ -86,6 +90,10 @@ class AgencySummaryTests(unittest.TestCase):
             config = dict(schema_version=1, charter_version=1, enabled=True, role='founder', **binding)
             (mind / 'charter.json').write_text(json.dumps(config))
             self.assertEqual(agency_summary(mind, role='founder')['charter']['status'], 'configured_not_active')
+            # Hosted canonical world is a string, with no genesis evidence.
+            hosted_binding = {'player_id': binding['player_id'], 'world_id': binding['world_id']}
+            self.assertEqual(agency_summary(mind, role='founder', live_binding=hosted_binding)['charter']['status'], 'configured_not_active')
+            self.assertEqual(agency_summary(mind, role='founder', live_binding={**hosted_binding, 'genesis_id': None})['charter']['status'], 'configured_not_active')
             self.assertEqual(agency_summary(mind, role='founder', live_binding=binding)['charter']['status'], 'active')
             for key in binding:
                 mismatch = {**binding, key: 'different'}

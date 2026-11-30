@@ -205,9 +205,12 @@ def route(
         goal = reach[0][1] if reach else None
     if goal is None and hasattr(world_map, "shared_work"):
         # T2/#156: consume cross-cohort damaged infra & scars discovered by surveyor/peers, skipping claimed targets.
+        from .memory import claim_scope
+
         seq_now = current_seq if current_seq is not None else canonical.get("sequence")
+        scope = claim_scope(canonical)
         claimed = (
-            set(world_map.active_claims(int(seq_now), exclude_member=me))
+            set(world_map.active_claims(int(seq_now), exclude_member=me, **({"scope": scope} if scope else {})))
             if seq_now is not None and hasattr(world_map, "active_claims")
             else set()
         )

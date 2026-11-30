@@ -655,11 +655,13 @@ def plan_founder_governance_and_commemorate(
     memory,
     options: list[dict[str, Any]],
 ) -> Any | None:
-    """Deterministic 1-shot OPEN_CHARTER governance rule and crystallized lore COMMEMORATE for m01 (T5/#159)."""
+    """Propose governance/lore acts without recording completion (T5/#159).
+
+    Completion markers belong to successful submission outcomes, not selection.
+    """
     if not home_org_id:
         return None
     res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
-    seq = canonical.get("sequence")
     # 1. Publish OPEN_CHARTER governance rule once when org has an occupied office and no published open charter.
     org = next(
         (o for o in (canonical.get("organizations") or []) if isinstance(o, dict) and o.get("org_id") == home_org_id),
@@ -681,8 +683,7 @@ def plan_founder_governance_and_commemorate(
             if isinstance(off, dict) and off.get("office_id") and off.get("status") != "RETIRED"
         ]
         if offices:
-            if memory is not None:
-                memory.remember(f"open_charter:{home_org_id}", kind="governance_rule", room=None, sequence=seq)
+            # Selection is not evidence that the governance rule was published.
             return _proposal(
                 "ORG_GOVERNANCE_RULE",
                 target_id=home_org_id,
@@ -713,8 +714,7 @@ def plan_founder_governance_and_commemorate(
             aid = str(lore.get("attractor_id") or "")
             if not aid or str(lore.get("basin") or "").lower() != "crystallized" or aid in commemorated:
                 continue
-            if memory is not None:
-                memory.remember(aid, kind="commemorated", room=(canonical.get("location") or {}).get("room_id"), sequence=seq)
+            # Persist commemorated only after a confirmed successful submission.
             return _proposal("COMMEMORATE", target_id=aid, arguments={"attractor_id": aid, "target_id": aid})
     return None
 

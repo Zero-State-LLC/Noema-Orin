@@ -208,10 +208,15 @@ def load_agenda(mind: Path) -> dict[str, Any]:
                 return data
         except (ValueError, OSError):
             pass
-    return {"held_track": None, "held_tracks": [], "build_room": None, "epoch": 0, "steps": [], "updated_seq": 0}
+    return {"held_track": None, "held_tracks": [], "build_room": None, "epoch": 0, "steps": [],
+            "updated_seq": 0, "last_refresh_turn": -10}
 
 
 def save_agenda(mind: Path, agenda: dict[str, Any]) -> None:
+    # Local import avoids a module-load cycle: AgendaManager owns this optional
+    # metadata schema while RSI continues to own the single existing JSON store.
+    from .agenda import _binding, _strategy
+
     held_tracks = _normalize_held_tracks(agenda.get("held_tracks"), agenda.get("held_track"))
     clean = {
         "held_track": held_tracks[-1] if held_tracks else None,
@@ -220,6 +225,9 @@ def save_agenda(mind: Path, agenda: dict[str, Any]) -> None:
         "epoch": int(agenda.get("epoch") or 0),
         "steps": list(agenda.get("steps") or [])[:5],
         "updated_seq": int(agenda.get("updated_seq") or 0),
+        "last_refresh_turn": int(agenda.get("last_refresh_turn", -10)),
+        "binding": _binding(agenda["binding"]) if agenda.get("binding") is not None else None,
+        "strategy": _strategy(agenda.get("strategy")),
     }
     atomic_write_json(mind / "agenda.json", clean)
 

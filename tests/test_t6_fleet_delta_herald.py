@@ -212,7 +212,10 @@ class SpeakerGroundedMarketDigestTests(unittest.TestCase):
                 self.assertIn("CRAFT_ITEM", digest_text)
                 self.assertIn("room.civic-exchange stall:", digest_text, "no room name recorded: fall back to the id")
                 self.assertLessEqual(len(digest_text), 280)
-                # Deduplicated once noticed until state changes
+                # D-117: generation is pure. Only confirmed publication suppresses the digest.
+                self.assertEqual(grounded_market_and_contract_digest(mem, wm, canon, org_name="Reach Compact"), digest_text)
+                from noema_orin.outcome_memory import communication_key
+                mem.remember(communication_key(digest_text), kind="noticed", room=None, sequence=516)
                 self.assertIsNone(grounded_market_and_contract_digest(mem, wm, canon, org_name="Reach Compact"))
                 # grounded_notice also surfaces market digest when world_map is supplied
                 wm.observe_market_and_equipment(

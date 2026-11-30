@@ -36,8 +36,7 @@ def run_archivist_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
                 continue
             sid = str(scar["scar_id"])
             if (scar.get("fossilized") or float(scar.get("strength") or 0.0) >= 0.85) and sid not in commemorated:
-                if ad.memory is not None:
-                    ad.memory.remember(sid, kind="commemorated", room=ctx.room_id, sequence=ctx.seq)
+                # A fossil is observed, but commemorating it is still only proposed.
                 ad.dwell = 0
                 return PlaybookResult(
                     "COMMEMORATE_FOSSIL",

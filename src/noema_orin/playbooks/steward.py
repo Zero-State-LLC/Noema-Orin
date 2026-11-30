@@ -29,13 +29,15 @@ def run_steward_playbook(ctx: PlaybookContext) -> PlaybookResult:
             return PlaybookResult(state, proposal)
         return None
 
-    # Bootstrap delegates only the existing welcome helper, never the founder
-    # runner whose fallback may issue generic contracts without an observed need.
+    # Bootstrap through the same offered ORG_CREATE conversion as the founder.
+    # _welcome only greets newcomers after an organization already exists.
     home = home_org(canonical)
-    if not home and any(o.get("action") == "ORG_CREATE" for o in options):
-        welcome = getattr(ad, "_welcome", lambda *_: None)(canonical, options)
-        if welcome is not None and welcome.action in allowed:
-            return PlaybookResult("STEWARD_BOOTSTRAP", welcome)
+    if not home:
+        creation = next((o for o in options if o["action"] == "ORG_CREATE"), None)
+        if creation is not None:
+            result = choose("STEWARD_BOOTSTRAP", creation)
+            if result:
+                return result
 
     if "resource_recovery" in needs:
         # Existing conversion/harvest affordances contain the engine's costs and
@@ -54,8 +56,11 @@ def run_steward_playbook(ctx: PlaybookContext) -> PlaybookResult:
                 if result:
                     return result
 
+    resources = canonical.get("resources") or {}
+    free_storage = resources.get("storage") if isinstance(resources, dict) else None
+    empty_hold = type(free_storage) in (int, float) and free_storage >= 16
     for option in options:
-        if option["action"] == "REPAIR" and option.get("target_id") in needs.get("infrastructure_repair", ()):
+        if not empty_hold and option["action"] == "REPAIR" and option.get("target_id") in needs.get("infrastructure_repair", ()):
             result = choose("STEWARD_REPAIR", option)
             if result:
                 return result

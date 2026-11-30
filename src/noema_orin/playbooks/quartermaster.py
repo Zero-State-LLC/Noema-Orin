@@ -48,8 +48,7 @@ def run_quartermaster_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
                     p = _proposal(o, ad.default_args, ad.memory)
                     if p is not None:
                         p.arguments = {**(p.arguments or {}), "amount": sup_amt}
-                        if ad.memory is not None and p.target_id:
-                            ad.memory.note_player(str(p.target_id), "supplied cargo from treasury", sign=1, sequence=ctx.seq)
+                        # Relationship evidence belongs to confirmed submission outcomes.
                     return PlaybookResult("SUPPLY_PEER", p)
 
     home_id = home_org(canonical)

@@ -2,6 +2,8 @@
 import copy
 import importlib.util
 import json
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -40,11 +42,62 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(before["location"], state["location"])
 
     def test_traits_only_bounded_priority_no_authority(self):
-        a = evaluate_strategy(snapshot(True), get_charter("founder"), {"care": -1e20})
-        b = evaluate_strategy(snapshot(True), get_charter("founder"), {"care": 1e20})
+        a = evaluate_strategy(snapshot(True), get_charter("founder"), {"caution": -1e20})
+        b = evaluate_strategy(snapshot(True), get_charter("founder"), {"caution": 1e20})
         self.assertEqual(a["needs"], b["needs"])
         self.assertTrue(all(0 <= p["priority"] <= 100 for p in b["priorities"]))
+        self.assertNotEqual(a["priorities"], b["priorities"])
         self.assertLessEqual(abs(a["priorities"][0]["priority"] - b["priorities"][0]["priority"]), 10)
+
+    def test_roles_rank_their_observed_mission_needs(self):
+        state = snapshot(True)
+        state["scars"] = [{"scar_id": "scar.1"}]
+        state["location"]["exits"] = []
+        self.assertEqual(evaluate_strategy(state, get_charter("custodian"))["priorities"][0]["need"], "infrastructure_repair")
+        self.assertEqual(evaluate_strategy(state, get_charter("archivist"))["priorities"][0]["need"], "evidence_review")
+        self.assertEqual(evaluate_strategy(state, get_charter("surveyor"))["priorities"][0]["need"], "route_observation")
+
+    def test_storage_is_free_capacity_not_material_amount(self):
+        state = snapshot()
+        state["resources"]["storage"] = 16
+        self.assertIn("storage", evaluate_strategy(state, get_charter("quartermaster"))["needs"]["resource_recovery"])
+        state["resources"]["storage"] = 0
+        summary = evaluate_strategy(state, get_charter("quartermaster"))
+        self.assertNotIn("resource_recovery", summary["needs"])
+        self.assertIn("capacity_relief", summary["needs"])
+
+    def test_apply_strategy_reorders_existing_goals_without_resetting_identity(self):
+        from noema_orin.agenda import AgendaManager, AgendaStep
+        from noema_orin.strategy import apply_strategy
+        repair = AgendaStep("REPAIR_INFRA", target_id="infra.1", priority=.1, created_seq=1, expires_seq=40)
+        craft = AgendaStep("CRAFT_FOR_FLEET", priority=.9)
+        mgr = AgendaManager(steps=[craft, repair])
+        summary = evaluate_strategy(snapshot(True), get_charter("custodian"), {"caution": 1})
+        apply_strategy(mgr, summary, snapshot(True))
+        self.assertIs(mgr.steps[0], repair)
+        self.assertEqual(repair.created_seq, 1)
+        before = [s.to_dict() for s in mgr.steps]
+        apply_strategy(mgr, summary, snapshot(True))
+        self.assertEqual(before, [s.to_dict() for s in mgr.steps])
+        with tempfile.TemporaryDirectory() as directory:
+            mgr.save(Path(directory))
+            restored = AgendaManager.from_disk(Path(directory))
+            apply_strategy(restored, summary, snapshot(True))
+            self.assertEqual(before, [s.to_dict() for s in restored.steps])
+        mgr.steps = [AgendaStep("POST_CONTRACT")]
+        apply_strategy(mgr, evaluate_strategy(snapshot(), get_charter("founder")), snapshot())
+        self.assertEqual(mgr.steps, [])
+
+    @unittest.skipUnless(importlib.util.find_spec("noema_client"), "needs noema-client")
+    def test_bootstrap_uses_existing_org_create_proposal_not_welcome(self):
+        state = snapshot()
+        state["organizations"] = []
+        ctx = context(state, [{"action": "ORG_CREATE"}], ["ORG_CREATE"])
+        ctx.adapter.default_args = {"ORG_CREATE": {"name": "Reach Compact"}}
+        ctx.adapter._welcome = lambda *_: self.fail("welcome does not create organizations")
+        result = run_steward_playbook(ctx)
+        self.assertEqual(result.proposal.action, "ORG_CREATE")
+        self.assertEqual(result.proposal.arguments["name"], "Reach Compact")
 
     def test_all_six_roles_and_unknown_evidence(self):
         for role in ("founder", "quartermaster", "custodian", "archivist", "speaker", "surveyor"):
@@ -66,6 +119,9 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(run_steward_playbook(context(snapshot(True), [option], ["REPAIR"])).proposal.action, "REPAIR")
         self.assertEqual(run_steward_playbook(context(snapshot(), [option], ["REPAIR"])).proposal.action, "WAIT")
         self.assertEqual(run_steward_playbook(context(snapshot(True), [option], [])).proposal.action, "WAIT")
+        empty = snapshot(True)
+        empty["resources"]["storage"] = 16
+        self.assertEqual(run_steward_playbook(context(empty, [option], ["REPAIR"])).proposal.action, "WAIT")
 
     @unittest.skipUnless(importlib.util.find_spec("noema_client"), "needs noema-client")
     def test_commission_only_observed_need_and_no_duplicate_open_contract(self):

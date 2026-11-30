@@ -7,7 +7,11 @@ observed_listings, observed_equipment, scarred_rooms, cohort_claims) weighted by
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+import hashlib
+import json
+import math
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -22,11 +26,95 @@ GOAL_COMPLETION_VERBS: dict[str, set[str]] = {
     "CRAFT_FOR_FLEET": {"CRAFT", "CONTRACT_FULFILL"},
     "RESTOCK_STALL": {"TRADE", "CONSTRUCT"},
     "SUPPLY_PEER": {"SUPPLY"},
-    "POST_CONTRACT": {"CONTRACT_POST", "ORG_GOVERNANCE_RULE"},
+    "POST_CONTRACT": {"CONTRACT_POST"},
     "INSPECT_SCAR": {"RECONSTRUCT", "RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE", "ATTEST", "COMMEMORATE"},
     "HERALD_DIGEST": {"ORG_OFFICE_ACT", "BOARD", "SHOUT"},
-    "SURVEY_FRONTIER": {"MOVE", "HARVEST", "ATTEST", "CONNECT"},
+    "SURVEY_FRONTIER": {"INSPECT"},
 }
+
+
+def _number(value: object) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
+
+
+def _mapping(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _rows(canonical: dict, key: str, identity: str) -> dict[str, dict] | None:
+    rows = canonical.get(key)
+    if not isinstance(rows, list):
+        return None  # An absent collection in a stub observation is not an empty baseline.
+    if any(not isinstance(row, dict) or not row.get(identity) for row in rows):
+        return None
+    indexed = {str(row[identity]): row for row in rows}
+    return indexed if len(indexed) == len(rows) else None
+
+
+def _entities(canonical: dict) -> dict[str, dict] | None:
+    location = _mapping(canonical.get("location"))
+    return _rows(location if "entities" in location else canonical, "entities", "entity_id")
+
+
+def _evidence(raw: object) -> dict[str, Any]:
+    """Persist only a bounded controller-local summary, never arbitrary result payloads."""
+    raw = _mapping(raw)
+    return {key: (value[:160] if isinstance(value, str) else value)
+            for key in ("label", "reason", "basis", "action", "target_id", "sequence", "evidence_id")
+            if isinstance((value := raw.get(key)), (str, int, float, bool)) and
+            (not isinstance(value, (int, float)) or _number(value) is not None)}
+
+
+def _binding(raw: object) -> dict[str, str]:
+    raw = _mapping(raw)
+    keys = ("world_id", "genesis_id")
+    if all(type(raw.get(key)) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", raw[key]) for key in keys):
+        return {key: raw[key] for key in keys}
+    return {}
+
+
+def _strategy(raw: object) -> dict[str, Any]:
+    """Keep only the bounded deterministic evaluator schema in the existing store."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    result: dict[str, Any] = {}
+    for key, limit in (("role", 32), ("current_play", 64), ("event_fingerprint", 64),
+                       ("blocked_reason", 160), ("evidence_status", 32)):
+        value = raw.get(key)
+        if isinstance(value, str):
+            result[key] = value[:limit]
+        elif key == "blocked_reason" and value is None:
+            result[key] = None
+    rows = raw.get("active_objectives")
+    if isinstance(rows, list):
+        result["active_objectives"] = []
+        for row in rows[:6]:
+            if not isinstance(row, dict) or not isinstance(row.get("key"), str):
+                continue
+            result["active_objectives"].append({
+                "key": row["key"][:64],
+                "status": row.get("status") if row.get("status") in ("OBSERVED", "NOT_COMPUTABLE") else "NOT_COMPUTABLE",
+                "blocked_reason": row["blocked_reason"][:160] if isinstance(row.get("blocked_reason"), str) else None,
+            })
+    needs = _mapping(raw.get("needs"))
+    result["needs"] = {key: [value[:128] for value in needs[key][:6] if isinstance(value, str)]
+                       for key in ("resource_recovery", "infrastructure_repair", "office_continuity",
+                                   "evidence_review", "route_observation") if isinstance(needs.get(key), list)}
+    rows = raw.get("priorities")
+    if isinstance(rows, list):
+        result["priorities"] = []
+        for row in rows[:6]:
+            if not isinstance(row, dict) or not isinstance(row.get("need"), str):
+                continue
+            priority = _number(row.get("priority"))
+            if priority is not None:
+                result["priorities"].append({"need": row["need"][:64], "priority": max(0, min(100, priority))})
+    return result
 
 
 @dataclass
@@ -38,6 +126,18 @@ class AgendaStep:
     created_seq: int = 0
     expires_seq: int = 0
     priority: float = 0.5
+    step_id: str = ""
+    last_attempt_seq: int | None = None
+    completed_seq: int | None = None
+    blocked_reason: str | None = None
+    evidence: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.step_id:
+            identity = json.dumps([self.goal_kind, self.target_room, self.target_id,
+                                   self.created_seq, self.expires_seq], separators=(",", ":"))
+            self.step_id = hashlib.sha256(identity.encode()).hexdigest()[:24]
+        self.evidence = _evidence(self.evidence)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -46,15 +146,26 @@ class AgendaStep:
     def from_dict(cls, raw: object) -> "AgendaStep | None":
         if not isinstance(raw, dict) or not raw.get("goal_kind"):
             return None
-        return cls(
-            goal_kind=str(raw["goal_kind"]),
-            target_room=str(raw["target_room"]) if raw.get("target_room") else None,
-            target_id=str(raw["target_id"]) if raw.get("target_id") else None,
-            status=str(raw.get("status") or "pending"),
-            created_seq=int(raw.get("created_seq") or 0),
-            expires_seq=int(raw.get("expires_seq") or 0),
-            priority=float(raw.get("priority") or 0.5),
-        )
+        try:
+            priority = float(raw.get("priority", 0.5))
+            if not math.isfinite(priority):
+                return None
+            return cls(
+                goal_kind=str(raw["goal_kind"]),
+                target_room=str(raw["target_room"]) if raw.get("target_room") else None,
+                target_id=str(raw["target_id"]) if raw.get("target_id") else None,
+                status=str(raw.get("status") or "pending"),
+                created_seq=int(raw.get("created_seq") or 0),
+                expires_seq=int(raw.get("expires_seq") or 0),
+                priority=priority,
+                step_id=str(raw.get("step_id") or "")[:160],
+                last_attempt_seq=int(raw["last_attempt_seq"]) if raw.get("last_attempt_seq") is not None else None,
+                completed_seq=int(raw["completed_seq"]) if raw.get("completed_seq") is not None else None,
+                blocked_reason=str(raw["blocked_reason"])[:160] if raw.get("blocked_reason") else None,
+                evidence=_evidence(raw.get("evidence")),
+            )
+        except (TypeError, ValueError, OverflowError):
+            return None
 
 
 class AgendaManager:
@@ -67,11 +178,18 @@ class AgendaManager:
         steps: list[AgendaStep] | None = None,
         last_refresh_turn: int = -AGENDA_REFRESH_TURNS,
         updated_seq: int = 0,
+        binding: dict[str, str] | None = None,
+        strategy: dict[str, Any] | None = None,
     ) -> None:
         self.epoch = int(epoch)
         self.steps: list[AgendaStep] = list(steps or [])[:MAX_AGENDA_STEPS]
         self.last_refresh_turn = int(last_refresh_turn)
         self.updated_seq = int(updated_seq)
+        self.binding = _binding(binding)
+        self.strategy = _strategy(strategy)
+        self._binding_required = binding is not None
+        # Disk identity is not independent evidence of the current world.
+        self._binding_verified = False
 
     @classmethod
     def from_disk(cls, mind: Path) -> "AgendaManager":
@@ -85,6 +203,9 @@ class AgendaManager:
             epoch=int(data.get("epoch") or 0),
             steps=parsed,
             updated_seq=int(data.get("updated_seq") or 0),
+            last_refresh_turn=int(data.get("last_refresh_turn", -AGENDA_REFRESH_TURNS)),
+            binding=data.get("binding"),
+            strategy=data.get("strategy"),
         )
 
     def save(
@@ -104,17 +225,57 @@ class AgendaManager:
                 "epoch": self.epoch,
                 "steps": [s.to_dict() for s in self.steps[:MAX_AGENDA_STEPS]],
                 "updated_seq": seq,
+                "last_refresh_turn": self.last_refresh_turn,
+                "binding": self.binding if self._binding_required else None,
+                "strategy": self.strategy,
             },
         )
 
+    def bind(self, canonical: dict[str, Any]) -> bool:
+        """Require observed world/genesis identity before using persistent goals.
+
+        Legacy callers that never opt in remain compatible. Once enabled, missing
+        identity cannot authorize either restored goals or fresh agenda generation.
+        Identity changes invalidate prior work rather than reinterpreting it.
+        """
+        self._binding_required = True
+        observed = _binding(canonical)
+        self._binding_verified = bool(observed)
+        if not observed:
+            self._invalidate_scope("identity_unverified", unfinished_only=True)
+            self.strategy = {}
+            return False
+        if observed != self.binding:
+            self._invalidate_scope("world_changed" if self.binding else "identity_unverified")
+            self.binding = observed
+            self.strategy = {}
+        return True
+
+    def _invalidate_scope(self, reason: str, *, unfinished_only: bool = False) -> None:
+        for step in self.steps:
+            if unfinished_only and step.status not in ("pending", "active"):
+                continue
+            step.status = "blocked"
+            step.blocked_reason = reason
+            step.evidence = {"label": "NOT_COMPUTABLE", "reason": reason}
+
+    def set_strategy(self, summary: dict[str, Any]) -> None:
+        self.strategy = _strategy(summary) if not self._binding_required or self._binding_verified else {}
+
     def active_step(self, current_seq: int) -> AgendaStep | None:
         """Return the highest-priority unexpired pending/active step, marking overdue ones blocked."""
+        if self._binding_required and not self._binding_verified:
+            return None
         seq = int(current_seq or 0)
         for step in self.steps:
             if step.status in ("done", "blocked"):
                 continue
             if step.expires_seq > 0 and seq >= step.expires_seq:
                 step.status = "blocked"
+                step.blocked_reason = "expired"
+                step.evidence = {"label": "NOT_COMPUTABLE", "reason": "expired", "sequence": seq}
+        for step in self.steps:
+            if step.status not in ("pending", "active"):
                 continue
             step.status = "active"
             return step
@@ -123,7 +284,12 @@ class AgendaManager:
     def needs_refresh(self, turn_count: int, current_seq: int) -> bool:
         if self.active_step(current_seq) is None:
             return True
-        return (int(turn_count) - self.last_refresh_turn) >= AGENDA_REFRESH_TURNS
+        turns = int(turn_count)
+        if turns < self.last_refresh_turn:
+            # Turn counters are session-local. Preserve goals across restarts but
+            # start their periodic-refresh cadence from the new session counter.
+            self.last_refresh_turn = turns
+        return (turns - self.last_refresh_turn) >= AGENDA_REFRESH_TURNS
 
     def mark_progress(
         self,
@@ -132,17 +298,136 @@ class AgendaManager:
         action: str,
         target_id: str | None,
         current_seq: int,
+        outcome: dict[str, Any] | None = None,
+        before: dict[str, Any] | None = None,
+        evidence_id: str | None = None,
+        step_id: str | None = None,
     ) -> None:
-        step = self.active_step(current_seq)
+        """Reconcile a settled action against canonical AFTER and BEFORE observations.
+
+        Legacy proposal-time callers remain safe: without an exact accepted outcome
+        and attributable canonical delta no goal completes. Missing restart evidence
+        stays NOT_COMPUTABLE. Result prose and model claims are never evidence.
+        """
+        active = self.active_step(current_seq)
+        if self._binding_required and not self._binding_verified:
+            return
+        # A session report can arrive after later planner turns expired this
+        # original goal. Only explicit original IDs may reconcile a pre-expiry
+        # action, never an actually expired action or identity-invalidated goal.
+        step = active if step_id is None else next(
+            (step for step in self.steps if step.step_id == step_id and (
+                step.status in ("pending", "active") or
+                (step.status == "blocked" and step.blocked_reason == "expired" and
+                 int(current_seq) < step.expires_seq))), None)
         if step is None:
             return
         act = str(action or "").upper()
-        room = (canonical.get("location") or {}).get("room_id")
-        verbs = GOAL_COMPLETION_VERBS.get(step.goal_kind, set())
-        room_ok = step.target_room is None or room == step.target_room
-        target_ok = step.target_id is None or target_id is None or str(target_id) == step.target_id
-        if act in verbs and room_ok and target_ok:
-            step.status = "done"
+        seq = int(current_seq)
+        receipt = str(evidence_id)[:160] if evidence_id is not None else None
+        if receipt and any(s.status == "done" and s.evidence.get("evidence_id") == receipt for s in self.steps):
+            return
+        step.last_attempt_seq = seq
+        self.updated_seq = max(self.updated_seq, seq)
+        summary = {"label": "NOT_COMPUTABLE", "action": act, "target_id": target_id,
+                   "sequence": seq, "evidence_id": receipt}
+
+        def unknown(reason: str) -> None:
+            step.evidence = _evidence({**summary, "reason": reason})
+
+        if not isinstance(outcome, dict) or outcome.get("ok") is not True:
+            unknown("outcome_not_accepted")
+            return
+        if act not in GOAL_COMPLETION_VERBS.get(step.goal_kind, set()):
+            unknown("action_mismatch")
+            return
+        if ("action" in outcome and outcome["action"] != act) or (
+                "target_id" in outcome and outcome["target_id"] != target_id):
+            unknown("outcome_identity_mismatch")
+            return
+        if step.target_id is not None and (target_id is None or str(target_id) != step.target_id):
+            unknown("target_mismatch")
+            return
+        if not isinstance(canonical, dict) or not isinstance(before, dict):
+            unknown("missing_observation")
+            return
+        if self._binding_required and (_binding(before) != self.binding or _binding(canonical) != self.binding):
+            unknown("world_mismatch")
+            return
+        before_seq, after_seq = before.get("sequence"), canonical.get("sequence")
+        if (type(before_seq) is not int or type(after_seq) is not int or
+                not step.created_seq <= before_seq < after_seq == seq):
+            unknown("noncausal_observation")
+            return
+        for key in ("world_id", "genesis_id", "genesis_hash"):
+            if key in before and key in canonical and before[key] != canonical[key]:
+                unknown("world_mismatch")
+                return
+        room = _mapping(canonical.get("location")).get("room_id")
+        if step.target_room is not None and room != step.target_room:
+            unknown("room_mismatch")
+            return
+        basis = self._consequence(step, act, target_id, before, canonical)
+        if basis is None:
+            unknown("insufficient_goal_evidence")
+            return
+        step.status = "done"
+        step.completed_seq = seq
+        step.blocked_reason = None
+        step.evidence = _evidence({**summary, "label": "OBSERVED", "basis": basis})
+
+    @staticmethod
+    def _consequence(step: AgendaStep, action: str, target_id: str | None,
+                     before: dict, after: dict) -> str | None:
+        """Recognize only existing canonical shapes. Unsupported receipts fail closed."""
+        target = str(target_id) if target_id is not None else None
+        if step.goal_kind == "REPAIR_INFRA" and action in {"REPAIR", "RESTORE", "REMEDIATE"}:
+            old, new = _entities(before), _entities(after)
+            if target and old is not None and new is not None and target in old and target in new:
+                a, b = _number(old[target].get("condition")), _number(new[target].get("condition"))
+                if a is not None and b is not None and b > a:
+                    return "target_condition_increased"
+        elif step.goal_kind == "CRAFT_FOR_FLEET" and action == "CRAFT":
+            old, new = _rows(before, "inventory", "item_id"), _rows(after, "inventory", "item_id")
+            if old is not None and new is not None and new.keys() - old.keys():
+                return "new_inventory_item"
+        elif step.goal_kind == "POST_CONTRACT" and action == "CONTRACT_POST":
+            old, new = _rows(before, "open_contracts", "contract_id"), _rows(after, "open_contracts", "contract_id")
+            if old is not None and new is not None:
+                for identity in sorted(new.keys() - old.keys()):
+                    row = new[identity]
+                    if target is not None and row.get("org_id") != target:
+                        continue
+                    if row.get("room_id") is not None and row["room_id"] != _mapping(after.get("location")).get("room_id"):
+                        continue
+                    if after.get("self") and row.get("poster_id") != after["self"]:
+                        continue
+                    return "new_posted_contract"
+        elif step.goal_kind == "RESTOCK_STALL" and action == "TRADE":
+            old, new = _rows(before, "shop_listings", "listing_id"), _rows(after, "shop_listings", "listing_id")
+            if old is not None and new is not None and target:
+                for identity in sorted(new.keys() - old.keys()):
+                    row = new[identity]
+                    fills = _number(row.get("fills_remaining"))
+                    if row.get("stall_id") == target and fills is not None and fills > 0:
+                        return "new_stocked_listing"
+        elif step.goal_kind == "INSPECT_SCAR" and action in {"RECONSTRUCT", "RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE"}:
+            old, new = _rows(before, "scars", "scar_id"), _rows(after, "scars", "scar_id")
+            if target and old is not None and new is not None and target in old and target in new:
+                a = _number(old[target].get("reconstruction_confidence"))
+                b = _number(new[target].get("reconstruction_confidence"))
+                if a is not None and b is not None and b > a:
+                    return "scar_reconstruction_confidence_increased"
+        elif step.goal_kind == "SURVEY_FRONTIER" and action == "INSPECT":
+            old_loc, new_loc = _mapping(before.get("location")), _mapping(after.get("location"))
+            room = new_loc.get("room_id")
+            if target and room == target and old_loc.get("room_id") and old_loc["room_id"] != room:
+                return "inspected_new_target_room"
+            old, new = _rows(old_loc, "exits", "to_room_id"), _rows(new_loc, "exits", "to_room_id")
+            if target == room and room == old_loc.get("room_id") and old is not None and new is not None and new.keys() - old.keys():
+                return "inspection_revealed_exits"
+        # SUPPLY_PEER and HERALD_DIGEST have no supported canonical receipt shape yet.
+        return None
 
     def refresh(
         self,
@@ -157,6 +442,10 @@ class AgendaManager:
         llm_refiner: Callable[[list[AgendaStep]], int | None] | None = None,
     ) -> list[AgendaStep]:
         """Build 3-5 prioritized concrete sub-goals from shared/map.db and persona traits."""
+        if self._binding_required:
+            self.bind(canonical)
+            if not self._binding_verified:
+                return list(self.steps)
         seq = int(current_seq or 0)
         exp = seq + STEP_TTL_SEQS
         t = traits or {}
@@ -164,8 +453,11 @@ class AgendaManager:
         thrift = float(t.get("thrift", 0.5))
         sociability = float(t.get("sociability", 0.5))
         here = (canonical.get("location") or {}).get("room_id")
+        from .memory import claim_scope
+
+        scope = claim_scope(canonical)
         claimed = (
-            set(world_map.active_claims(seq, exclude_member=me))
+            set(world_map.active_claims(seq, exclude_member=me, **({"scope": scope} if scope else {})))
             if world_map is not None and hasattr(world_map, "active_claims")
             else set()
         )
@@ -258,7 +550,7 @@ class AgendaManager:
                 )
             )
 
-        candidates.sort(key=lambda s: (-s.priority, s.goal_kind, str(s.target_room or "")))
+        candidates.sort(key=lambda s: (-s.priority, s.goal_kind, str(s.target_room or ""), str(s.target_id or "")))
         candidates = candidates[:MAX_AGENDA_STEPS]
         if llm_refiner is not None and len(candidates) > 1:
             try:
@@ -268,9 +560,35 @@ class AgendaManager:
                     candidates.insert(0, chosen)
             except Exception:
                 pass
-        if candidates:
-            candidates[0].status = "active"
-        self.steps = candidates
+        # Preserve the actual unfinished objects, including IDs, attempts and original
+        # TTL. Replanning must not erase useful work or renew it indefinitely.
+        self.active_step(seq)
+        for step in self.steps:
+            if step.status in ("pending", "active") and step.target_id in claimed:
+                step.status = "blocked"
+                step.blocked_reason = "claimed_by_peer"
+                step.evidence = {"label": "OBSERVED", "reason": "claimed_by_peer", "sequence": seq}
+        unfinished = [s for s in self.steps if s.status in ("pending", "active")]
+        terminal = [s for s in self.steps if s.status in ("done", "blocked")]
+        key = lambda s: (s.goal_kind, s.target_room, s.target_id)
+        existing = {key(s) for s in unfinished}
+        # Do not recreate a just-completed goal every refresh before its original TTL.
+        existing.update(key(s) for s in terminal if s.status == "done" and s.expires_seq > seq)
+        additions = []
+        for candidate in candidates:
+            if key(candidate) not in existing:
+                if self.binding:
+                    identity = json.dumps([candidate.step_id, self.binding], sort_keys=True, separators=(",", ":"))
+                    candidate.step_id = hashlib.sha256(identity.encode()).hexdigest()[:24]
+                additions.append(candidate)
+                existing.add(key(candidate))
+        # Retain at least the newest terminal record when capacity allows, without
+        # ever evicting an unfinished goal for history.
+        slots = MAX_AGENDA_STEPS - len(unfinished)
+        history_limit = min(2, max(0, slots - int(bool(additions))))
+        history = terminal[-history_limit:] if history_limit else []
+        self.steps = (unfinished + additions[:slots - len(history)] + history)[:MAX_AGENDA_STEPS]
+        self.active_step(seq)
         self.epoch += 1
         self.last_refresh_turn = int(turn_count)
         self.updated_seq = seq
