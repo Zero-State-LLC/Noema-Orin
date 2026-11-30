@@ -215,7 +215,7 @@ def load_agenda(mind: Path) -> dict[str, Any]:
 def save_agenda(mind: Path, agenda: dict[str, Any]) -> None:
     # Local import avoids a module-load cycle: AgendaManager owns this optional
     # metadata schema while RSI continues to own the single existing JSON store.
-    from .agenda import _binding, _strategy
+    from .agenda import MAX_RECEIPT_STEPS, _binding, _strategy
 
     held_tracks = _normalize_held_tracks(agenda.get("held_tracks"), agenda.get("held_track"))
     clean = {
@@ -224,6 +224,7 @@ def save_agenda(mind: Path, agenda: dict[str, Any]) -> None:
         "build_room": agenda.get("build_room"),
         "epoch": int(agenda.get("epoch") or 0),
         "steps": list(agenda.get("steps") or [])[:5],
+        "receipt_steps": list(agenda.get("receipt_steps") or [])[-MAX_RECEIPT_STEPS:],
         "updated_seq": int(agenda.get("updated_seq") or 0),
         "last_refresh_turn": int(agenda.get("last_refresh_turn", -10)),
         "binding": _binding(agenda["binding"]) if agenda.get("binding") is not None else None,

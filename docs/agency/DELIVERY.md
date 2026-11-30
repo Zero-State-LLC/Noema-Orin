@@ -1,6 +1,6 @@
 # Persistent agency delivery and continuation
 
-Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. The 669-test implementation `5909b196e53ea2c6fbb269322212035cbdef9ffb` and its documentation head `7545c6a` are historical qualification checkpoints. All 11 CI checks passed on `7545c6a`, then fresh automated review correctly found an ambiguous-transport lifecycle defect. The repair and exact-source requalification are recorded below. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
+Status: source implemented and published in Orin#297 for normal independent review, not installed or activated. D-117, specification Orin#292, implementation tickets #293 through #296. Qualification checkpoints and independent review repairs are recorded below. All 11 CI checks passed on `bf3c403`, whose tree equals documentation head `969134b`; fresh review then identified receipt-bound goal pruning during a long session. That new repair requires exact-source requalification and fresh final-head CI. Badri-Rajendran and prabu-openclaw have review requests. No review bypass, merge or live change is authorized by these results.
 
 ## What this candidate actually delivers
 
@@ -95,10 +95,18 @@ Exact source `3d8860f7a8b4a7026b4cacd2b0de185a6e2bd767` was requalified at 12:50
 
 The physical test used only archived source in `~/noema-orin-agency-3d8860f` with the existing interpreter. No live package installation, service restart, migration, credential or world change occurred. Final published-head CI and normal independent review remain separate gates.
 
+## Receipt-bound agenda review repair
+
+OBSERVED: finding 4739459150 at `969134b` reproduced by assertion RED against `bf3c403`: custodian refreshes at sequences 1, 50 and 100 discarded a goal created at 50 before session-end reconciliation of its accepted repair and condition increase at 51. Keeping the tail of the terminal list also preferred older retained records over newer expirations.
+
+The adapter now retains original goals only after successful final-proposal journaling. `receipt_steps` is bounded to the journal's 64-entry session capacity inside the existing private agenda store, separate from the five runnable slots. Refresh cannot erase these original receipt identities. Retention does not renew expiry, make archived goals runnable or bypass observation/binding checks. A matching accepted pre-expiry canonical consequence may complete its original goal exactly once, never the replacement. Save/reload coalesces current/history entries with the same ID. Ordinary terminal history uses sequence recency rather than list position. Older sessions may leave the explicitly bounded archive; this is not general recovery or mutation replay.
+
+Root standards review: existing store and bounded API ownership are preserved, no client capability or authority is invented, and public payloads are unchanged. Root specification review: original-goal identity survives refresh and persistence while rejection, unknown settlement and scope constraints remain required. These coordinator checks do not replace independent human review.
+
 ## A1-A12 traceability
 
 - A1, A2, A7, A12: `test_charters.py`, `test_charter_migration.py`, `test_agency_failures.py`.
-- A3, A4, A5: `test_agenda_outcomes.py`, `test_outcome_memory.py`, `test_adapter_outcomes.py`.
+- A3, A4, A5: `test_agenda_outcomes.py`, `test_outcome_memory.py`, `test_adapter_outcomes.py`, `test_receipt_retention.py`.
 - A6: bounded retained state, explicit expiry/block reasons and quiet monitoring are covered. General dependency scheduling, starvation prevention and every repeatedly failing-world scenario are not claimed solved.
 - A8, A11: existing policy, maint, RSI, world-stop and all-world-refused suites remain in the 679-test runs. No policy or RSI reward widening.
 - A9, A10: `test_agency_dashboard.py`, `test_agency_evaluation.py`, charter CLI and failure-injection tests.

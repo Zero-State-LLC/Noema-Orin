@@ -16,10 +16,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .rsi import load_agenda, save_agenda
-from .outcome_memory import observation_identity_conflicts
+from .outcome_memory import MAX_PENDING, observation_identity_conflicts
 
 AGENDA_REFRESH_TURNS = 10
 MAX_AGENDA_STEPS = 5
+# One bounded journal session can reference at most this many distinct goals.
+MAX_RECEIPT_STEPS = MAX_PENDING
 STEP_TTL_SEQS = 40
 
 GOAL_COMPLETION_VERBS: dict[str, set[str]] = {
@@ -181,9 +183,14 @@ class AgendaManager:
         updated_seq: int = 0,
         binding: dict[str, str] | None = None,
         strategy: dict[str, Any] | None = None,
+        receipt_steps: list[AgendaStep] | None = None,
     ) -> None:
         self.epoch = int(epoch)
         self.steps: list[AgendaStep] = list(steps or [])[:MAX_AGENDA_STEPS]
+        current = {step.step_id: step for step in self.steps}
+        retained = {step.step_id: current.get(step.step_id, step) for step in (receipt_steps or [])}
+        # Shared object identity prevents a restored active/receipt pair diverging.
+        self.receipt_steps = list(retained.values())[-MAX_RECEIPT_STEPS:]
         self.last_refresh_turn = int(last_refresh_turn)
         self.updated_seq = int(updated_seq)
         self.binding = _binding(binding)
@@ -200,9 +207,16 @@ class AgendaManager:
             step = AgendaStep.from_dict(raw)
             if step is not None:
                 parsed.append(step)
+        receipt_steps = []
+        raw_receipts = data.get("receipt_steps")
+        for raw in (raw_receipts[-MAX_RECEIPT_STEPS:] if isinstance(raw_receipts, list) else []):
+            step = AgendaStep.from_dict(raw)
+            if step is not None:
+                receipt_steps.append(step)
         return cls(
             epoch=int(data.get("epoch") or 0),
             steps=parsed,
+            receipt_steps=receipt_steps,
             updated_seq=int(data.get("updated_seq") or 0),
             last_refresh_turn=int(data.get("last_refresh_turn", -AGENDA_REFRESH_TURNS)),
             binding=data.get("binding"),
@@ -225,12 +239,31 @@ class AgendaManager:
                 "build_room": build_room,
                 "epoch": self.epoch,
                 "steps": [s.to_dict() for s in self.steps[:MAX_AGENDA_STEPS]],
+                "receipt_steps": [s.to_dict() for s in self.receipt_steps[-MAX_RECEIPT_STEPS:]],
                 "updated_seq": seq,
                 "last_refresh_turn": self.last_refresh_turn,
                 "binding": self.binding if self._binding_required else None,
                 "strategy": self.strategy,
             },
         )
+
+    def retain_for_receipt(self, step_id: str) -> bool:
+        """Keep the original journal-bound goal without making it runnable again.
+
+        The five runnable slots may expire or refresh before the client returns
+        its cumulative session report. Retain at most one journal session's worth
+        of distinct goals in the same agenda store, ordered by last submission.
+        This is not settlement evidence and never renews a goal's original TTL.
+        """
+        step = next((s for s in self.steps + self.receipt_steps if s.step_id == step_id), None)
+        if step is None:
+            return False
+        if self.receipt_steps and self.receipt_steps[-1] is step:
+            return False
+        self.receipt_steps = [s for s in self.receipt_steps if s.step_id != step_id]
+        self.receipt_steps.append(step)
+        self.receipt_steps = self.receipt_steps[-MAX_RECEIPT_STEPS:]
+        return True
 
     def bind(self, canonical: dict[str, Any]) -> bool:
         """Require observed world/genesis identity before using persistent goals.
@@ -253,7 +286,7 @@ class AgendaManager:
         return True
 
     def _invalidate_scope(self, reason: str, *, unfinished_only: bool = False) -> None:
-        for step in self.steps:
+        for step in self.steps + self.receipt_steps:
             if unfinished_only and step.status not in ("pending", "active"):
                 continue
             step.status = "blocked"
@@ -268,7 +301,7 @@ class AgendaManager:
         if self._binding_required and not self._binding_verified:
             return None
         seq = int(current_seq or 0)
-        for step in self.steps:
+        for step in self.steps + self.receipt_steps:
             if step.status in ("done", "blocked"):
                 continue
             if step.expires_seq > 0 and seq >= step.expires_seq:
@@ -317,7 +350,7 @@ class AgendaManager:
         # original goal. Only explicit original IDs may reconcile a pre-expiry
         # action, never an actually expired action or identity-invalidated goal.
         step = active if step_id is None else next(
-            (step for step in self.steps if step.step_id == step_id and (
+            (step for step in self.steps + self.receipt_steps if step.step_id == step_id and (
                 step.status in ("pending", "active") or
                 (step.status == "blocked" and step.blocked_reason == "expired" and
                  int(current_seq) < step.expires_seq))), None)
@@ -326,7 +359,8 @@ class AgendaManager:
         act = str(action or "").upper()
         seq = int(current_seq)
         receipt = str(evidence_id)[:160] if evidence_id is not None else None
-        if receipt and any(s.status == "done" and s.evidence.get("evidence_id") == receipt for s in self.steps):
+        if receipt and any(s.status == "done" and s.evidence.get("evidence_id") == receipt
+                           for s in self.steps + self.receipt_steps):
             return
         step.last_attempt_seq = seq
         self.updated_seq = max(self.updated_seq, seq)
@@ -569,8 +603,12 @@ class AgendaManager:
                 step.blocked_reason = "claimed_by_peer"
                 step.evidence = {"label": "OBSERVED", "reason": "claimed_by_peer", "sequence": seq}
         unfinished = [s for s in self.steps if s.status in ("pending", "active")]
-        terminal = [s for s in self.steps if s.status in ("done", "blocked")]
-        key = lambda s: (s.goal_kind, s.target_room, s.target_id)
+        terminal = sorted((s for s in self.steps if s.status in ("done", "blocked")),
+                          key=lambda s: (max(s.created_seq, s.completed_seq or 0, s.last_attempt_seq or 0),
+                                         s.created_seq, s.step_id))
+        def key(step: AgendaStep) -> tuple[str, str | None, str | None]:
+            return step.goal_kind, step.target_room, step.target_id
+
         existing = {key(s) for s in unfinished}
         # Do not recreate a just-completed goal every refresh before its original TTL.
         existing.update(key(s) for s in terminal if s.status == "done" and s.expires_seq > seq)

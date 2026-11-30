@@ -80,6 +80,16 @@ SDK-shaped no-answer results, delayed terminal receipts and definitive rejection
 release. Generic SDK ACTION_REJECTED classification alone cannot override
 explicit transport/store ambiguity.
 
+Receipt-bound goals use a separate bounded `receipt_steps` field in the existing
+private `agenda.json`, never additional runnable agenda slots or wire payloads.
+The limit matches one journal session's 64 entries. The final adapter only retains
+a goal after its proposal was successfully journaled. Refresh may expire the
+original goal but cannot erase its receipt reconciliation identity. Retention
+preserves the original TTL and binding, including invalidation on world changes.
+Unknown, restarted, unsettled, refused and cross-scope evidence cannot complete
+it. Newer retained history may evict older sessions within the explicit bound;
+it does not recover or authorize replay of those old commands.
+
 ## Executable local acceptance
 
 `tests/test_agency_failures.py` owns these checks:

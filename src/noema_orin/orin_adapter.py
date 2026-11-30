@@ -842,10 +842,19 @@ class OrinAdapter:
         if journal is not None:
             manager = getattr(self, "agenda_manager", None)
             step = manager.active_step(int(raw_canonical.get("sequence") or 0)) if manager is not None and hasattr(manager, "active_step") else None
-            journal.note(raw_canonical, proposal, metadata={
+            receipt_id = journal.note(raw_canonical, proposal, metadata={
                 "welcome": proposal is getattr(self, "_welcome_proposal", None),
                 "goal_id": getattr(step, "step_id", None),
             })
+            if (receipt_id is not None and step is not None
+                    and hasattr(manager, "retain_for_receipt")
+                    and manager.retain_for_receipt(step.step_id)
+                    and getattr(self, "mind_dir", None) is not None):
+                # The client returns receipts only at the session boundary. Goal
+                # refresh/expiry must not discard their original reconciliation key.
+                manager.save(self.mind_dir, held_tracks=getattr(self, "held_tracks", []),
+                             build_room=getattr(self, "build_room", None),
+                             updated_seq=int(raw_canonical.get("sequence") or 0))
         self._welcome_proposal = None
         return proposal
 
