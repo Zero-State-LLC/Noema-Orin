@@ -2,7 +2,13 @@
 
 Status: SOURCE QUALIFIED, NOT ACTIVATED. D-119 / Spec #306 / ticket #307. This candidate is stacked on PR #305 (`1c107edcd3e86586644891ffb56305563e77ac7e`), itself dependent on unmerged PR #297. It does not supersede either review or rollout gate.
 
-## Exact evidence
+## Repaired SDK pair and independent source review (16:14Z)
+
+OBSERVED: SDK independent finding4741806257 was repaired tests-first in `5ee1dc4cc59243e6dc50f4ce21d0c1e759bf3bd6`, with331 full tests, green exact-head CI and fresh no-major-issues receipt7284318287. Archived physical qualification was repeated with Orin `e688e9734776664707da256dbb85d89c8ad3eaa1` (documentation-only relative to qualified source0a10186) and that exact repaired SDK: **892 tests pass, zero skips,135.162 s**, completed16:12:39Z. Harness elapsed136.301 s, test-process RSS56,200 KiB. Foundation48/PhaseII13 digests below remain unchanged. No installation or live call.
+
+Orin PR308 has all11 exact-head CI checks successful on e688e97. Fresh independent summary7284157428 completed16:09:42Z with no findings on that exact head. Source clearance does not accept Draft RFC0145, release the SDK, merge the existing stack or authorize installation/canary. Later documentation-only heads require their own CI, with unchanged source/tests/scripts attribution.
+
+## Exact initial evidence
 
 | Evidence | Source identity | OBSERVED result |
 | --- | --- | --- |
@@ -36,4 +42,4 @@ The staged activation and rollback criteria in [Phase II ACTIVATION](../phase2/A
 
 OBSERVED: source correctness in isolated fixtures and on the physical test interpreter. INFERRED: this narrow interface is suitable for later gated integration. NOT_COMPUTABLE: live usefulness, causal improvement, production freshness, fleet resource cost, independent research readiness or full cross-repository rollout safety.
 
-Next: publish source review, monitor exact-head CI and independent findings, requalify against repaired candidate SDK, and preserve the blocked CLI until separate activation approval. No production action is part of this delivery.
+Next: monitor final documentation-head CI, retain cleared source-review receipts, obtain owning Draft contract acceptance and separately authorized compatibility promotion. Preserve the blocked CLI until separate activation approval. No production action is part of this delivery.
