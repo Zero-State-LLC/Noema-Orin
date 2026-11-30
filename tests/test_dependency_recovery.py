@@ -129,6 +129,20 @@ class DependencyRecoveryTests(unittest.TestCase):
         self.assertEqual(self.history()["state"], "disputed")
         self.assertIsNone(self.agenda.active_step(103, observed_budgets={"energy": 8}))
 
+    def test_dispute_survives_session_rotation_while_operator_has_suspended_goal(self):
+        self.scenario()
+        self.reconcile(observation(3, 40))
+        self.assertEqual(self.history()["state"], "recovered")
+        self.assertTrue(self.agenda.suspend(self.child.step_id, "operator"))
+        self.reconcile(observation(3), ok=False)
+        self.assertEqual(self.child.blocked_reason, "manual:operator")
+        self.assertEqual(self.history()["state"], "disputed")
+        self.journal.begin_session()
+        self.reload_agenda()
+        self.assertTrue(self.agenda.resume(self.child.step_id))
+        self.assertIsNone(self.agenda.active_step(102, observed_budgets={"energy": 8}))
+        self.assertEqual(self.child.blocked_reason, "dependency_failed")
+
     def test_scope_mismatch_unknown_and_manual_or_expired_dependents_fail_closed(self):
         self.scenario(dependent_expiry=104)
         self.assertEqual(self.reconcile(observation(3, 40, genesis_id="different"))["mismatch"], 1)

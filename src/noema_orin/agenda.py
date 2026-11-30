@@ -373,11 +373,15 @@ class AgendaManager:
         parents = {s.step_id: s for s in self.receipt_steps + self.steps}
         for step in self.steps:
             if (step.dependency_recovery and step.status not in ("done", "blocked")
-                    and not (step.blocked_reason or "").startswith("manual:")
                     and (step.expires_seq <= 0 or self.updated_seq < step.expires_seq)):
-                self._update_dependency_recovery(step, parents, self.updated_seq, start_wait=False)
+                # A hold freezes eligibility, not contradictory evidence. Retain
+                # disputes before the receipt session can be discarded.
+                held = (step.blocked_reason or "").startswith("manual:")
+                self._update_dependency_recovery(step, parents, self.updated_seq,
+                                                 start_wait=False, disputes_only=held)
 
-    def _update_dependency_recovery(self, step: AgendaStep, parents: dict, seq: int, *, start_wait=True) -> None:
+    def _update_dependency_recovery(self, step: AgendaStep, parents: dict, seq: int, *,
+                                    start_wait=True, disputes_only=False) -> None:
         lookup = self._dependency_receipts
         if lookup is None:
             return
@@ -398,8 +402,8 @@ class AgendaManager:
             receipt = parent.evidence.get("evidence_id") if parent is not None else None
             if receipt in entry["attempts"] and states.get(receipt) == "disputed":
                 entry.update(state="disputed", resolved=seq)
-            elif entry["state"] == "recovered":
-                continue  # Retention expiry is not evidence that a recovered outcome was false.
+            elif disputes_only or entry["state"] == "recovered":
+                continue  # A manual hold cannot gain recovery; retention expiry cannot dispute it.
             elif (parent is not None and parent.status == "done" and parent.evidence.get("label") == "OBSERVED"
                   and type(parent.completed_seq) is int and parent.completed_seq < parent.expires_seq
                   and receipt in entry["attempts"] and states.get(receipt) == "verified"):
