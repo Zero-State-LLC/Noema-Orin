@@ -137,6 +137,25 @@ time.sleep(30)
         lock.symlink_to(Path(self.temp.name) / 'outside')
         self.assertFalse(HostAdmission(self.root).acquire().granted)
 
+    def test_worker_duplicate_retains_lock_until_last_descriptor_closes(self):
+        gate = HostAdmission(self.root)
+        duplicate = getattr(gate, 'duplicate_for_worker', None)
+        self.assertTrue(callable(duplicate), 'worker must retain the actual host flock')
+        result = gate.acquire()
+        fd = duplicate(result.lease)
+        try:
+            self.assertFalse(os.get_inheritable(fd))
+            self.assertTrue(gate.release(result.lease))
+            other = HostAdmission(self.root)
+            self.assertEqual(other.acquire().reason, 'busy')
+            with self.assertRaises(ValueError):
+                duplicate(result.lease)
+        finally:
+            os.close(fd)
+        successor = other.acquire()
+        self.assertTrue(successor.granted)
+        other.release(successor.lease)
+
     def test_replaced_inode_and_bad_file_permissions_deny(self):
         gate = HostAdmission(self.root)
         result = gate.acquire()

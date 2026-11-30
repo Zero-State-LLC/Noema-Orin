@@ -4,12 +4,16 @@ D-120 source-only implementation. Not activation permission.
 
 ## Production API and integration contract
 
-`run_request(request: dict, *, timeout, stop=None)` launches
+`run_request(request: dict, *, timeout, stop=None, host_lock_fd=None)` launches
 `sys.executable -m noema_orin.inference_worker` via `subprocess.Popen` with
 `close_fds=True`, no `preexec_fn`, private stdin/stdout pipes and stderr to
 `/dev/null`. This is the production route, including threaded parents on macOS
-and Linux. No Python callable, adapter, scope, cognition, SQLite object, lock,
-client session or admission descriptor crosses the exec boundary.
+and Linux. No Python callable, adapter, scope, cognition, SQLite object or
+client session crosses the exec boundary. Only the explicit owner-liveness pipe
+and, in rollout composition, one duplicate of the held host flock are inherited.
+The lock duplicate stays open until actual worker exit. It is not unlocked by the
+worker or inherited into later execs. Nonsecret FD/PID/deadline control metadata
+uses argv. Request and response content stays on the capped private pipes.
 
 Exact request keys, all JSON primitives:
 
@@ -77,6 +81,16 @@ closes pipes, sends SIGKILL if necessary and waits/reaps before returning.
 No background request thread remains. Reaping before caller return prevents
 admission release while this local worker continues the request. An inherited
 legacy stop handler cannot intercept SIGKILL.
+
+Independent review of the initial source head found that parent kill bypassed
+that cleanup. The revised worker therefore checks its owner before backend
+access, monitors a dedicated EOF pipe and its own absolute monotonic deadline,
+and exits the whole process when either expires. Linux additionally installs
+`PR_SET_PDEATHSIG(SIGKILL)` and checks the parent PID after installation to cover
+the registration race. The Controller cannot release the inherited flock by
+merely dying. See [OWNER-DEATH.md](OWNER-DEATH.md) for actual-process RED/GREEN
+qualification and the distinction between a terminated process and an unreaped
+zombie. This repairs continuing local execution, not remote-server cancellation.
 
 **Unavoidable limitation:** user-space code cannot simultaneously guarantee a
 mathematical wall-clock bound and guaranteed reaping under arbitrary OS stalls,

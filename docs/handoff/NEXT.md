@@ -14,11 +14,16 @@ strict observed-identity-first composition, inactive manifest and dashboard
 truthfulness are source candidates. Existing live CLI still exits4 before client,
 credentials or stores. No production migration, install, restart or activation.
 
-Local owning dual profiles:948 tests/1 skip with SDK,948/239 skips without SDK.
-Linux ARM948/1 skip, actual paired campaign67/16 files/schema+stability PASS,
-foundation48/48 and PhaseII13/13. Source CI and independent review must clear exact
-PR head before landing. Record those remote receipts on the PR, not in a recursive
-series of documentation-only commits. Source merge is not a rollout approval.
+Local repaired owning profiles:952 tests/1 skip with SDK,952/239 skips without
+SDK. Direct-wheel real exec/composition21 pass without install. Actual paired
+campaign67/16 files/schema+stability PASS. Initial948-test Linux receipts are
+historical. Independent review found Controller-death host-lock loss, repaired
+with worker-owned owner/deadline supervision and a retained flock duplicate.
+Actual SIGKILL/SIGSTOP controls pass on macOS and Linux3.12. A local Docker3.10
+full run hit one pre-HTTP startup deadline and is not passing crash evidence.
+Final native13-job CI and fresh independent review must clear the repaired head
+before landing. Record remote receipts on the PR, not in recursive docs commits.
+Source merge is not rollout approval.
 
 Next gate is separate SDK publication and isolated inactive m03 installation.
 Before activation, bounded live entrypoint, trusted hardware probe, backend-side

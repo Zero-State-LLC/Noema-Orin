@@ -37,10 +37,12 @@ The live `--agency-phase2` CLI continues to exit4 before credentials/client/stor
 3. Acquire the same explicit host-wide root used by all cooperating Controllers.
    Contention denies without any backend attempt and releases the scoped lease.
 4. Run exactly one standalone exec inference worker around the whole existing
-   local/cloud/fallback chain. It receives primitive request/breaker fields only,
-   no SDK session, store, lock descriptor or Python callable. Total parent deadline
-   and stop cover all network stages and nonblocking bounded IPC. Worker kill/reap
-   precedes host and scoped admission release on every exit path.
+   local/cloud/fallback chain. It receives primitive request/breaker fields,
+   an owner-liveness pipe and one explicit host flock duplicate, not SDK sessions,
+   stores or Python callables. Total parent deadline and stop cover bounded IPC.
+   Worker-side owner/deadline supervision also terminates after Controller death,
+   while the inherited flock prevents a successor from overlapping local work.
+   Parent kill/reap precedes host and scoped lease release on normal/error exits.
 5. Only a validated complete response publishes backend flags, cloud count and
    breaker state. These are local telemetry, not accepted canonical work.
 

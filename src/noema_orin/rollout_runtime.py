@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 import time
 
@@ -50,9 +51,14 @@ class RolloutRuntime:
                             'open_until_ts': adapter.breaker.open_until_ts},
                 'cloud': getattr(adapter, 'stats_cloud', 0),
             }
-            # Fresh interpreter receives only explicit inference inputs. It does
-            # not copy SDK sessions, stores, native threads or host lock FDs.
-            payload = run_request(request, timeout=self.timeout, stop=adapter.stop)
+            # Fresh interpreter copies no SDK sessions, stores or native threads.
+            # The host flock duplicate intentionally survives Controller death.
+            worker_lock = self.host_gate.duplicate_for_worker(host.lease)
+            try:
+                payload = run_request(request, timeout=self.timeout, stop=adapter.stop,
+                                      host_lock_fd=worker_lock)
+            finally:
+                os.close(worker_lock)
             # Publish only known backend telemetry after a complete successful IPC.
             if (type(payload) is not dict or type(payload.get('answer')) is not dict
                     or type(payload.get('flags')) is not list or len(payload['flags']) != 3

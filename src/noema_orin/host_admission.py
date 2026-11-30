@@ -157,6 +157,19 @@ class HostAdmission:
                 if root_fd is not None:
                     os.close(root_fd)
 
+    def duplicate_for_worker(self, lease: HostLease) -> int:
+        """Retain the same flock until the inference process actually exits.
+
+        The caller closes this noninheritable duplicate after run_request has
+        reaped its child. Only that child explicitly inherits it through exec.
+        Closing the Controller's descriptors cannot release the child's lock.
+        """
+        with self._mutex:
+            if (lease is not self._lease or lease is None
+                    or lease.pid != os.getpid() or self._fd is None):
+                raise ValueError('host lease unavailable')
+            return os.dup(self._fd)
+
     def release(self, lease: HostLease) -> bool:
         with self._mutex:
             if lease is not self._lease or lease is None or lease.pid != os.getpid():

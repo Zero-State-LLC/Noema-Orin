@@ -4,7 +4,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import select
+import signal
 import sys
+import threading
+import time
 
 LIMIT = 1_048_576
 
@@ -73,6 +77,55 @@ def execute(request):
             'open_until': adapter.breaker.open_until_ts}
 
 
+def supervise_owner():
+    """Fail closed before backend access, including when the Controller dies.
+
+    The pipe is separate from stdin, which closes after request upload. The
+    watchdog is independent of the backend's socket timeout. On Linux a kernel
+    parent-death signal supplements EOF and covers a blocked interpreter.
+    """
+    args = sys.argv[1:]
+    if (len(args) != 8 or args[::2] !=
+            ['--owner-fd', '--owner-pid', '--deadline', '--host-lock-fd']):
+        raise ValueError('worker supervision required')
+    owner_fd, owner_pid, deadline = int(args[1]), int(args[3]), float(args[5])
+    if owner_fd < 3 or owner_pid <= 0 or not math.isfinite(deadline):
+        raise ValueError('invalid worker supervision')
+    os.set_inheritable(owner_fd, False)
+    lock_fd = int(args[7])
+    if lock_fd != -1:
+        if lock_fd < 3 or lock_fd == owner_fd:
+            raise ValueError('invalid worker lock')
+        os.set_inheritable(lock_fd, False)
+    if sys.platform == 'linux':
+        import ctypes
+        # PR_SET_PDEATHSIG is Linux UAPI 1. No preexec_fn in a threaded parent.
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0:
+            raise ValueError('worker supervision unavailable')
+    def expired():
+        if os.getppid() != owner_pid or time.monotonic() >= deadline:
+            return True
+        ready, _, _ = select.select([owner_fd], [], [], 0)
+        return bool(ready and not os.read(owner_fd, 1))
+    if expired():
+        os._exit(124)
+    def watch():
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or os.getppid() != owner_pid:
+                    break
+                ready, _, _ = select.select([owner_fd], [], [], remaining)
+                if ready and not os.read(owner_fd, 1):
+                    break
+        finally:
+            # Terminate the whole process, including a thread blocked in HTTP.
+            # Inherited flock descriptors close only at actual process exit.
+            os._exit(124)
+    threading.Thread(target=watch, name='inference-owner-watch', daemon=True).start()
+
+
 def main():
     # Preserve IPC privately before silencing legacy backend prints and errors.
     channel = os.dup(1)
@@ -81,6 +134,7 @@ def main():
     os.dup2(null, 2)
     os.close(null)
     try:
+        supervise_owner()
         raw = sys.stdin.buffer.read(LIMIT + 1)
         if len(raw) > LIMIT:
             raise ValueError

@@ -27,7 +27,7 @@ _WORKER_ENV = frozenset({
 })
 
 
-def run_request(request: dict, *, timeout, stop=None):
+def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
     """Exec a fresh inference-only interpreter. Safe from threaded parents.
 
     Request and response are private capped JSON pipes, never argv or logs.
@@ -54,14 +54,28 @@ def run_request(request: dict, *, timeout, stop=None):
     if time.monotonic() >= deadline:
         raise DeadlineError('inference_deadline_exceeded')
     child = None
+    owner_read = owner_write = None
     reason = None
     result = None
     try:
+        owner_read, owner_write = os.pipe()
+        inherited = (owner_read,)
+        if host_lock_fd is not None:
+            if type(host_lock_fd) is not int or host_lock_fd < 3:
+                raise ValueError('invalid host lock descriptor')
+            os.fstat(host_lock_fd)
+            inherited += (host_lock_fd,)
         child = subprocess.Popen(
-            [sys.executable, '-m', 'noema_orin.inference_worker'],
+            [sys.executable, '-m', 'noema_orin.inference_worker',
+             '--owner-fd', str(owner_read), '--owner-pid', str(os.getpid()),
+             '--deadline', repr(started + timeout),
+             '--host-lock-fd', str(host_lock_fd if host_lock_fd is not None else -1)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, close_fds=True, bufsize=0,
+            pass_fds=inherited,
             env={key: value for key, value in os.environ.items() if key in _WORKER_ENV})
+        os.close(owner_read)
+        owner_read = None
         os.set_blocking(child.stdin.fileno(), False)
         os.set_blocking(child.stdout.fileno(), False)
         offset = 0
@@ -104,6 +118,9 @@ def run_request(request: dict, *, timeout, stop=None):
     except Exception:
         reason = 'inference_worker_failed'
     finally:
+        for fd in (owner_read, owner_write):
+            if fd is not None:
+                os.close(fd)
         if child is not None:
             if child.stdin is not None:
                 child.stdin.close()
