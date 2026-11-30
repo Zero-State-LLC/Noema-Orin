@@ -1,6 +1,12 @@
-# NEXT: staged living-civilization rollout (2026-11-30)
+# NEXT: Adaptive Edge Cognition and staged rollout (2026-11-30)
 
-## Current work, supersedes historical checkpoints below
+## Current work
+
+D-121 / [#315](https://github.com/Zero-State-LLC/Noema-Orin/issues/315) adds matched per-action metrics to the existing Stage 1 offline report. The [report semantics](../agency/phase2/EVALUATION.md#stage-1-offline-consequence-report) are additive; no model, data access or action policy changed. Check exact-head CI and independent review on the source PR before landing. Do not close parent Spec #194 or promote Stage 2 on fixture evidence.
+
+D-120 / PR #314 merged at `4103fef9e27aacd22be866435d712fc6ab71b5cc`. Source landing does not authorize publication, installation or activation. The operational gates below still apply. Live effectiveness remains NOT_COMPUTABLE.
+
+## Historical D-120 source qualification checkpoint
 
 D-120 / Spec310 / tickets311..313: source prerequisites implemented on
 `feat/living-civilization-rollout`, based on merged foundation main5b34105.
