@@ -1,4 +1,13 @@
-# NEXT (2026-11-30 15:11Z, Copilot findings resolved and independent source review clear)
+# NEXT (2026-11-30 16:06Z, source-only authenticated civilization integration)
+
+## Current continuation, supersedes historical checkpoints below
+
+- D-119 / Spec #306 / ticket #307 is implemented on `feat/authenticated-civilization-integration`, explicitly stacked on PR #305 `1c107edcd3e86586644891ffb56305563e77ac7e`, itself dependent on unmerged PR #297. Exact source `0a10186e4fabb1d474ed0bcb724bb0c0aa04295e` adds only a strict official-client helper and tests, not activation.
+- OBSERVED: 892 tests pass in isolated physical Orin source qualification, zero skips, 134.815 s, paired with candidate SDK `dcefad847c9c87eef763b2df94cfe100ed226e7b`. Local REVIEW passes both client profiles; legacy SDK remains supported with explicit capability abstention. Foundation48 and PhaseII13 scenarios match both hosts. Full receipts and limitations: `docs/agency/civilization/DELIVERY.md`.
+- Owning Draft RFC-0145 / Specs PR #483 now proposes explicit OBSERVE `observation_schema=noema.hosted-observation/1`, a complete hosted schema and unchanged default legacy responses. Shape validation is not authentication. Runtime source candidate `732d3b0` has passed the Python repository guard; full native qualification is being finalized after the compatibility repair. SDK PR #64 independent finding `4741806257` requires preserving lazy AUTH_ACK identity across readonly failure/retry. That repair and paired requalification remain pending, so the earlier paired source receipt is not clearance for later SDK code.
+- Next work: publish this bounded stacked PR, fetch exact-head CI and independent review, integrate the reviewed SDK repair and rerun paired qualification. Preserve all existing source/contract/recovery/release/install/canary gates. `--agency-phase2` still exits 4 before credentials/client/cognition. No installation, restart, migration, live command, release or deployment occurred. Live effectiveness is NOT_COMPUTABLE.
+
+## Historical checkpoint, 2026-11-30 15:11Z
 
 ## Current continuation, supersedes historical checkpoints below
 
