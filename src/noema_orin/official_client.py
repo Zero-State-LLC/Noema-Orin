@@ -1,6 +1,8 @@
-"""Credential-free, loopback-only proof of the pinned first-party Controller client.
+"""Official-client compatibility boundaries and credential-free loopback proof.
 
-Not a production adapter or CLI route. Requires noema-client v0.2.0 and Python 3.11+.
+The strict identity helper qualifies candidate SDK source without enabling the
+resident CLI. The loopback proof remains non-production and pinned to 0.2.0.
+Neither interface authorizes live activation or grants world authority.
 """
 from __future__ import annotations
 
@@ -15,6 +17,52 @@ _SELECTORS = (
     "NOEMA_TOKEN", "NOEMA_SERVER", "NOEMA_CONFIG_DIR", "NOEMA_WORLD_ID",
     "NOEMA_ADMIN_TOKEN", "XDG_CONFIG_HOME",
 )
+
+
+def read_authenticated_observation(client, expected_scope):
+    """Qualify candidate SDK compatibility, without entering or opening stores.
+
+    Authentication remains the official client's transport responsibility. This
+    helper is not a portable identity proof and cannot authenticate an arbitrary
+    dictionary. It intentionally does not enable the gated resident CLI.
+    """
+    from .scope import PersistenceScope, require_scope
+
+    scope = require_scope(expected_scope)
+    if scope.profile != "hosted" or scope.protocol != "agent-protocol/v1":
+        raise ValueError("unsupported hosted observation scope")
+    observe = getattr(client, "observe_readonly", None)
+    if not callable(observe):
+        raise ValueError("official-client read-only observation capability required")
+    observation = observe(require_identity=True, expected_genesis_id=scope.genesis_id)
+    raw = getattr(observation, "raw", None)
+    if not isinstance(raw, Mapping) or raw.get("identity_schema") != "noema.observation-identity/1":
+        raise ValueError("supported authenticated observation identity required")
+    for key in ("world_id", "genesis_id", "player_id", "controller_id", "profile", "protocol"):
+        value = raw.get(key)
+        if (not isinstance(value, str) or not value or len(value) > 256
+                or value != value.strip() or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value)):
+            raise ValueError("complete observed identity namespace required")
+    for key in ("cycle", "sequence"):
+        if type(raw.get(key)) is not int or raw[key] < 0:
+            raise ValueError("invalid observation snapshot coordinates")
+    # Validate BEFORE SDK context projection can drop conflicting raw aliases.
+    PersistenceScope.from_canonical(
+        raw, profile=scope.profile, protocol=scope.protocol,
+        controller_id=scope.controller_id, expected=scope,
+    )
+    from noema_client.observations import prepare_context
+
+    context = prepare_context(observation, [], client.policy)
+    canonical = context["canonical"]
+    PersistenceScope.from_canonical(
+        canonical, profile=scope.profile, protocol=scope.protocol,
+        controller_id=scope.controller_id, expected=scope,
+    )
+    for key in ("cycle", "sequence"):
+        if type(canonical.get(key)) is not int or canonical[key] != raw[key]:
+            raise ValueError("projected observation snapshot conflict")
+    return context
 
 
 def _loopback_http(origin: str):
