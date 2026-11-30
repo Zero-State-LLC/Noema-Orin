@@ -2,9 +2,11 @@
 
 ## Current work
 
-D-121 / [#315](https://github.com/Zero-State-LLC/Noema-Orin/issues/315) adds matched per-action metrics to the existing Stage 1 offline report. The [report semantics](../agency/phase2/EVALUATION.md#stage-1-offline-consequence-report) are additive; no model, data access or action policy changed. Check exact-head CI and independent review on the source PR before landing. Do not close parent Spec #194 or promote Stage 2 on fixture evidence.
+D-122 / [Spec #317](https://github.com/Zero-State-LLC/Noema-Orin/issues/317) / [ticket #318](https://github.com/Zero-State-LLC/Noema-Orin/issues/318): the first agenda/journal slice distinguishes a recoverable dependency wait from a terminal failure. It keeps the original dependent and deadline. Completed proof can survive a reload; an abandoned SDK report cannot be reattached. See [verification and limitations](../agency/phase2/EVALUATION.md#verified-late-prerequisite-recovery). Confirm exact-head CI and independent review before source landing.
 
-D-120 / PR #314 merged at `4103fef9e27aacd22be866435d712fc6ab71b5cc`. Source landing does not authorize publication, installation or activation. The operational gates below still apply. Live effectiveness remains NOT_COMPUTABLE.
+D-121 / PR #316 merged at `509ced1e27bc30dd568c0af4b9469a7065afd917`. The [offline report fields](../agency/phase2/EVALUATION.md#stage-1-offline-consequence-report) do not authorize Stage 2. Parent Spec #194 remains open.
+
+D-120 / PR #314 merged at `4103fef9e27aacd22be866435d712fc6ab71b5cc`. SDK 0.3.0 publication landed separately. No activation gate is waived; live effectiveness remains NOT_COMPUTABLE.
 
 ## Historical D-120 source qualification checkpoint
 

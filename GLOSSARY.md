@@ -59,3 +59,11 @@ _Avoid_: Action count, model-reported success
 **Unknown settlement**:
 The Controller's lack of sufficient evidence to determine the outcome of a proposed action. It authorizes neither a completion fact nor blind replay of a mutation.
 _Avoid_: Failed action, accepted action
+
+**Late receipt delivery**:
+Receipt of verified goal-outcome evidence after the prerequisite's expiry when canonical evidence establishes that the goal outcome occurred before expiry. It is distinct from a goal outcome that occurred after expiry or whose timing is unknown.
+_Avoid_: Late settlement
+
+**Recoverable dependency wait**:
+An unexpired dependent goal waiting on the outcome of an unresolved attempt tied to its expired prerequisite. Recovery reconsiders the original dependent without changing its identity or expiry; it is not permission to reopen terminal work or replay an action.
+_Avoid_: Reopened goal, replacement goal
