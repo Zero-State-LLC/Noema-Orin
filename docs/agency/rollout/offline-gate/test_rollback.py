@@ -5,7 +5,7 @@ import unittest
 from noema_orin.charter_migration import migrate
 from noema_orin.rollout_evidence import FixtureWindow
 from noema_orin.terminal_reservation import FixtureReservation
-from rehearsal_gate import eligible_turn
+from rehearsal_gate import eligible_selected_turn
 from gate_fixtures import BEFORE, HEALTHY, KEY, temp_root
 
 
@@ -40,11 +40,11 @@ class RollbackRehearsal(unittest.TestCase):
         self.assertEqual(self.migration(), 'APPLIED')
         self.assertTrue(self.turn(1))
 
-    def turn(self, now, stopped=False, charter=True):
-        return eligible_turn(self.window, now=now, stopped=stopped, store_path=self.store_path, expected=KEY,
-                             charter_path=self.charter if charter else None,
-                             first=BEFORE, last=HEALTHY, boot='synthetic-boot', now_us=2010,
-                             max_age_us=100, max_interval_us=2000, some_limit=5, full_limit=2)
+    def turn(self, now, stopped=False):
+        return eligible_selected_turn(self.window, now=now, stopped=stopped, mind=self.mind, **BINDING,
+                                      store_path=self.store_path, expected=KEY, first=BEFORE, last=HEALTHY,
+                                      boot='synthetic-boot', now_us=2010, max_age_us=100,
+                                      max_interval_us=2000, some_limit=5, full_limit=2)
 
     def migration(self, *, rollback=False, apply=True):
         return migrate(self.mind, self.binding_path, **BINDING, apply=apply, rollback=rollback)
@@ -100,6 +100,25 @@ class RollbackRehearsal(unittest.TestCase):
         self.charter.unlink()
         self.assertFalse(self.turn(4))
         self.assertTrue(self.window.permit_effect(now=5, stopped=False))
+
+    def test_rejects_charters_the_canonical_loader_rejects(self):
+        enabled = json.loads(self.charter.read_text())
+        malformed = {
+            'missing schema': '{"enabled": true}',
+            'duplicate field': '{"enabled": false,' + json.dumps(enabled)[1:],
+            'wrong scope': json.dumps(enabled | {'genesis_id': 'other'}),
+            'deep nesting': '{"enabled": true, "other":' + '[' * 2000 + '0' + ']' * 2000 + '}',
+        }
+        for label, text in malformed.items():
+            with self.subTest(label=label):
+                self.charter.write_text(text)
+                self.assertFalse(self.turn(2))
+        foreign = self.mind.parent / 'other-charter.json'
+        foreign.write_text(json.dumps(enabled))
+        self.charter.unlink()
+        self.charter.symlink_to(foreign)
+        self.assertFalse(self.turn(2))
+        self.assertTrue(self.window.permit_effect(now=3, stopped=False))
 
 
 if __name__ == '__main__':
