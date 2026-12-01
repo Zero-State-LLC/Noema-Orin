@@ -41,7 +41,8 @@ All four NOEMA repositories, `noema-client==0.3.2` on PyPI, Cloudflare rehearsal
    Confirm `https://noema.guru/ready` is `ACTIVE` / `HEALTHY` before touching any unit.
 
 2. **Isolated physical-Orin qualification of `0c7353b` + `noema-client==0.3.2` (zero impact on running units)**:
-   - Sync `Noema-Orin` `main` (`0c7353b` or later docs head) to a clean staging directory on Orin (e.g. `~/noema-canary-032-src/`), create an isolated venv (`~/noema-canary-032/.venv`), install `noema-client==0.3.2` from PyPI + the repo editable/wheel, and run `bash scripts/check.sh` + `pytest tests_optional/test_official_client_loopback.py` on the physical Orin (`1,019` unit tests + `14` loopback tests, 0 skips).
+   - Sync `Noema-Orin` `main` (`0c7353b` or later docs head) to a clean staging directory on Orin (e.g. `~/noema-canary-032-src/`), create an isolated venv (`~/noema-canary-032/.venv`), install `noema-client==0.3.2` from PyPI + the repo editable/wheel, and run `PYTHONPATH=src python -m unittest discover -s tests` + `NOEMA_ORIN_ASSERT_INSTALLED=1 PYTHONPATH=<noema-client v0.3.2>/tests python -m unittest discover -s tests_optional -p test_official_client.py` on the physical Orin (`1,019` unit tests + `14` loopback tests, 0 skips). The optional suite needs `fake_server` from the noema-client `v0.3.2` tests directory, as in CI.
+   - **DONE 2026-12-01 19:50Z:** physical Orin, `0c7353b` + `noema-client 0.3.2` in `~/noema-canary-032/.venv`, empty HOME: 1,019 tests OK in 159.4 s, then 14 optional tests OK in 7.3 s. Running units untouched (still 0.2.0). Pre-flight at 19:47Z: all 8 units active, 1.9 GiB available, `/ready` ACTIVE/HEALTHY at sequence 116847.
 
 3. **Canary upgrade on `noema-player@m03` (requires explicit operator go-ahead on the Orin-attached surface)**:
    - Back up current `~/noema-players/.venv` state / verify rollback copy (`noema-client 0.2.0` + prior `Noema-Orin` commit).
