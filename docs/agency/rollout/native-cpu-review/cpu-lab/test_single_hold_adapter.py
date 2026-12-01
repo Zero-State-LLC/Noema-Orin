@@ -4,8 +4,9 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from native_ledger_peer import UnauthenticatedFrame, sign
+from native_ledger_peer import Peer, UnauthenticatedFrame, sign
 from run_cpu_single_hold import FixtureReservation, Key, LaunchRegistry, Ledger, SingleHoldPeer
 
 
@@ -51,6 +52,52 @@ class SingleHoldAdapterTests(unittest.TestCase):
         self.assertFalse(self.event('W 1'))
         self.assertEqual(self.witness.state(self.key), 'RETIRED')
         self.assertEqual(FixtureReservation(self.path).status(self.peer.key), 'RUNNING')
+
+    def test_rotation_after_witness_completion_retains_normative_hold(self):
+        self.reach_publication()
+        event = Peer.event
+
+        def rotate_after_witness(peer, fields):
+            self.assertEqual(fields, ['W', '1'])
+            accepted = event(peer, fields)
+            self.assertTrue(accepted)
+            self.assertIsNotNone(self.launches.launch('cpu', expected=self.key.generation))
+            return accepted
+
+        with patch.object(Peer, 'event', rotate_after_witness):
+            self.assertFalse(self.event('W 1'))
+        self.assertEqual(self.witness.state(self.key), 'COMPLETED')
+        self.assertEqual(FixtureReservation(self.path).status(self.peer.key), 'RUNNING')
+
+    def test_rotation_after_witness_claim_prevents_authorization(self):
+        event = Peer.event
+
+        def rotate_after_witness(peer, fields):
+            self.assertEqual(fields[0], 'C')
+            accepted = event(peer, fields)
+            self.assertTrue(accepted)
+            self.assertIsNotNone(self.launches.launch('cpu', expected=self.key.generation))
+            return accepted
+
+        with patch.object(Peer, 'event', rotate_after_witness):
+            self.assertFalse(self.event(f'C 1 0 alice cpu {self.key.generation} same'))
+        self.assertEqual(FixtureReservation(self.path).status(self.peer.key), 'RESERVED')
+
+    def test_registry_lock_is_held_during_normative_publication(self):
+        self.reach_publication()
+        record = self.store.record_terminal
+
+        def before_record(key, outcome):
+            with closing(sqlite3.connect(self.witness.path, timeout=0)) as challenger:
+                with self.assertRaises(sqlite3.OperationalError) as error:
+                    challenger.execute('BEGIN IMMEDIATE')
+                self.assertEqual(error.exception.sqlite_errorcode, sqlite3.SQLITE_BUSY)
+            return record(key, outcome)
+
+        with patch.object(self.store, 'record_terminal', before_record):
+            self.assertTrue(self.event('W 1'))
+        self.assertEqual(FixtureReservation(self.path).status(self.peer.key), 'COMPLETED')
+        self.assertIsNotNone(self.launches.launch('cpu', expected=self.key.generation))
 
     def test_witness_alone_does_not_release(self):
         self.reach_publication()

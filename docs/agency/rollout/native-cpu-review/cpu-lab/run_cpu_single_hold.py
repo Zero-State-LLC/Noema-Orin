@@ -19,6 +19,7 @@ class SingleHoldPeer(Peer):
     def __init__(self, witness, launch, key, store):
         super().__init__(witness, launch, [key])
         self.store = store
+        self.registry = LaunchRegistry(witness.path)
         self.key = WorkKey(key.owner, key.backend, key.generation, key.request)
         self.allow_close.set()
         self.release.set()
@@ -30,14 +31,19 @@ class SingleHoldPeer(Peer):
             return False
         if not super().event(fields):
             return False
-        if op == 'C':
-            return self.store.claim(self.key)
-        if op == 'W':
-            task = self.tasks[int(args[0])]
-            if task.key != self.keys[0]:
-                return False
-            return self.store.record_terminal(self.key, 'COMPLETED')
-        return True
+        if op not in ('C', 'W'):
+            return True
+        if op == 'W' and self.tasks[int(args[0])].key != self.keys[0]:
+            return False
+        try:
+            # The witness transaction is already closed. Revalidate with the same
+            # write lock as launch CAS and keep it until the #333 operation ends.
+            with self.registry.writer(self.launch):
+                if op == 'C':
+                    return self.store.claim(self.key)
+                return self.store.record_terminal(self.key, 'COMPLETED')
+        except (PermissionError, sqlite3.Error):
+            return False
 
 
 class ObservedPeer(SingleHoldPeer):
