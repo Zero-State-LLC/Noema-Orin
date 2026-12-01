@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import hashlib
 import http.client
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -40,14 +41,26 @@ def server(root, database, generation, log_name, *, hosts=None, reject=False, bi
             env['NOEMA_CPU_NATIVE_LEDGER_FD'] = str(ledger_fd)
         if fault_probe is not None:
             env['NOEMA_CPU_NATIVE_FAULT_PROBE'] = fault_probe
+        key_fd = None
         if ledger_key is not None:
-            env['NOEMA_CPU_NATIVE_LEDGER_KEY'] = ledger_key.hex()
+            # H6: "<root key hex> <launch nonce hex>\n" over an inherited pipe, never the environment.
+            key_fd, writer = os.pipe()
+            try:
+                os.write(writer, ledger_key)
+            finally:
+                os.close(writer)
+            env['NOEMA_CPU_NATIVE_LEDGER_KEY_FD'] = str(key_fd)
         if draft is not None:
             args += ['--model-draft', str(draft), '--n-gpu-layers-draft', '0', '--spec-draft-n-max', '4', '--spec-draft-n-min', '1', '--spec-type', 'draft-simple']
         if env_extra:
             env.update(env_extra)
-        daemon = subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                  pass_fds=() if ledger_fd is None else (ledger_fd,))
+        inherited = tuple(fd for fd in (ledger_fd, key_fd) if fd is not None)
+        try:
+            daemon = subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                      pass_fds=inherited)
+        finally:
+            if key_fd is not None:
+                os.close(key_fd)
         try:
             if reject:
                 try:

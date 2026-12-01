@@ -39,7 +39,7 @@ def run():
             bridge = Thread(target=peer.serve, args=(rx,), daemon=True)
             bridge.start()
             try:
-                with server(root, manifest, 'unused', 'native-durable', ledger_fd=tx.fileno(), ledger_key=peer.mac_key, **options) as (_, endpoint):
+                with server(root, manifest, 'unused', 'native-durable', ledger_fd=tx.fileno(), ledger_key=peer.key_material(), **options) as (_, endpoint):
                     tx.close()
                     barrier = Barrier(2, timeout=3)
                     def run_request(i):
