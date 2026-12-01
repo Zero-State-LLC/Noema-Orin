@@ -1,0 +1,4 @@
+# Embedded llama.cpp patches must stay byte-exact: blank context lines carry a
+# leading space that git diff --check reports, and stripping it changes the
+# published SHA-256 and breaks git apply.
+docs/agency/rollout/native-cpu-review/*.patch -whitespace
