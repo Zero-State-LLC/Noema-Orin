@@ -1,14 +1,12 @@
 """Disposable rollback: configuration can revert; history and receipts cannot."""
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from noema_orin.charter_migration import migrate
 from noema_orin.rollout_evidence import FixtureWindow
 from noema_orin.terminal_reservation import FixtureReservation
 from rehearsal_gate import eligible_turn
-from test_gate import BEFORE, HEALTHY, KEY
+from gate_fixtures import BEFORE, HEALTHY, KEY, temp_root
 
 
 BINDING = dict(role='custodian', player_id='player.fixture.m03', world_id='world.fixture',
@@ -17,7 +15,7 @@ BINDING = dict(role='custodian', player_id='player.fixture.m03', world_id='world
 
 class RollbackRehearsal(unittest.TestCase):
     def setUp(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = temp_root(self)
         self.mind = root / 'mind-fixture'
         self.stage = root / 'staged-sentinel'
         self.resident = root / 'resident-sentinel'
@@ -42,8 +40,9 @@ class RollbackRehearsal(unittest.TestCase):
         self.assertEqual(self.migration(), 'APPLIED')
         self.assertTrue(self.turn(1))
 
-    def turn(self, now, stopped=False):
+    def turn(self, now, stopped=False, charter=True):
         return eligible_turn(self.window, now=now, stopped=stopped, store_path=self.store_path, expected=KEY,
+                             charter_path=self.charter if charter else None,
                              first=BEFORE, last=HEALTHY, boot='synthetic-boot', now_us=2010,
                              max_age_us=100, max_interval_us=2000, some_limit=5, full_limit=2)
 
@@ -80,6 +79,27 @@ class RollbackRehearsal(unittest.TestCase):
         self.assertEqual(self.charter.read_bytes(), active)
         self.assertEqual(self.protected_bytes(), before)
         self.assertFalse(self.turn(3))
+
+
+    # #344 N1: rollback alone, with no stop, denies the next turn through the charter check.
+    def test_rollback_without_stop_denies_turns(self):
+        self.assertTrue(self.turn(2))  # control: enabled charter, open window
+        self.assertEqual(self.migration(rollback=True), 'ROLLED_BACK')
+        self.assertIs(json.loads(self.charter.read_text())['enabled'], False)
+        self.assertFalse(self.turn(3))
+        self.assertFalse(self.turn(4))
+        # The window itself is still open: only the disabled charter denies.
+        self.assertTrue(self.window.permit_effect(now=5, stopped=False))
+        self.assertEqual(FixtureReservation(self.store_path).status(KEY), 'COMPLETED')
+
+    def test_unreadable_or_non_boolean_charter_denies_turns(self):
+        self.charter.write_text('{"enabled": "true"}')
+        self.assertFalse(self.turn(2))
+        self.charter.write_text('not json')
+        self.assertFalse(self.turn(3))
+        self.charter.unlink()
+        self.assertFalse(self.turn(4))
+        self.assertTrue(self.window.permit_effect(now=5, stopped=False))
 
 
 if __name__ == '__main__':

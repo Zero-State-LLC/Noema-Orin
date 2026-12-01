@@ -1,12 +1,10 @@
 """A late real fixture receipt does not reset a stopped or capped window."""
-from pathlib import Path
-import tempfile
 import unittest
 
 from noema_orin.rollout_evidence import FixtureWindow
 from noema_orin.terminal_reservation import FixtureReservation, WorkKey
 from rehearsal_gate import eligible_turn
-from test_gate import BEFORE, HEALTHY, KEY
+from gate_fixtures import BEFORE, HEALTHY, KEY, temp_root
 
 
 PREVIOUS = WorkKey('scope', 'cpu', 'generation', 'predecessor')
@@ -15,7 +13,7 @@ FALLBACK = WorkKey('scope', 'other', 'next', 'fallback')
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
-        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'holds.db'
+        self.path = temp_root(self) / 'holds.db'
         self.store = FixtureReservation.initialize(self.path)
         self.assertTrue(self.store.reserve(PREVIOUS))
         self.assertTrue(self.store.record_terminal(PREVIOUS, 'NEVER_STARTED'))

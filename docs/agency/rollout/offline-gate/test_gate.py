@@ -1,30 +1,17 @@
 """Pressure and exact terminal evidence meet only in the off-board rehearsal."""
-from pathlib import Path
-import tempfile
-import unittest
 from unittest.mock import patch
+import unittest
 
 from noema_orin.pressure_probe_fixture import Snapshot
+from noema_orin.rollout_evidence import FixtureWindow
 from noema_orin.terminal_reservation import FixtureReservation, WorkKey
-from rehearsal_gate import evaluate
-
-
-def snapshot(boot, at, some, full):
-    return Snapshot(boot, at, f'some avg10=0.00 avg60=0.00 avg300=0.00 total={some}\n'
-                              f'full avg10=0.00 avg60=0.00 avg300=0.00 total={full}\n')
-
-
-BEFORE = snapshot('synthetic-boot', 1000, 20, 10)
-HEALTHY = snapshot('synthetic-boot', 2000, 50, 20)  # 3% some, 1% full
-HOT_SOME = snapshot('synthetic-boot', 2000, 190, 20)
-HOT_FULL = snapshot('synthetic-boot', 2000, 65, 35)
-OTHER_BOOT = snapshot('other-boot', 2000, 50, 20)
-KEY = WorkKey('scope', 'cpu', 'generation', 'first')
+from gate_fixtures import BEFORE, HEALTHY, HEALTHY_EVIDENCE, HOT_FULL, HOT_SOME, KEY, OTHER_BOOT, temp_root
+from rehearsal_gate import eligible_turn, evaluate
 
 
 class GateTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = temp_root(self)
         self.path = self.root / 'hold.db'
         self.store = FixtureReservation.initialize(self.path)
         self.assertTrue(self.store.reserve(KEY))
@@ -81,6 +68,57 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.result(key=pending), 'BLOCKED_TERMINAL')
         self.assertTrue(self.store.record_terminal(pending, 'NEVER_STARTED'))
         self.assertEqual(self.result(key=pending), 'ELIGIBLE_OFFLINE_ONLY')
+
+
+    def test_non_path_store_is_refused(self):
+        self.assertTrue(self.store.record_terminal(KEY, 'COMPLETED'))
+        self.assertEqual(self.result(), 'ELIGIBLE_OFFLINE_ONLY')
+        self.assertEqual(self.result(store_path=str(self.path)), 'BLOCKED_TERMINAL')
+
+
+class OutstandingHoldTests(unittest.TestCase):
+    """ADVERSARY #344 B1: a stale terminal key cannot satisfy the gate while another hold is held."""
+
+    def setUp(self):
+        self.path = temp_root(self) / 'holds.db'
+        self.store = FixtureReservation.initialize(self.path)
+        self.prior = WorkKey('scope', 'cpu', 'generation', 'prior')
+        self.current = WorkKey('scope', 'cpu', 'generation', 'current')
+        self.assertTrue(self.store.reserve(self.prior))
+        self.assertTrue(self.store.record_terminal(self.prior, 'NEVER_STARTED'))
+
+    def result(self, expected):
+        return evaluate(store_path=self.path, expected=expected, stopped=False, **HEALTHY_EVIDENCE)
+
+    def test_prior_never_started_with_current_running_is_blocked_and_grants_no_turns(self):
+        self.assertEqual(self.result(self.prior), 'ELIGIBLE_OFFLINE_ONLY')  # control: nothing held yet
+        self.assertTrue(self.store.reserve(self.current))
+        self.assertTrue(self.store.claim(self.current))
+        self.assertEqual(self.store.status(self.current), 'RUNNING')
+        self.assertEqual(self.store.status(self.prior), 'NEVER_STARTED')
+        self.assertEqual(self.result(self.prior), 'BLOCKED_TERMINAL')
+        self.assertEqual(self.result(self.current), 'BLOCKED_TERMINAL')
+        window = FixtureWindow(start=0, duration=10, max_turns=3)
+        for now in (1, 2, 3):
+            self.assertFalse(eligible_turn(window, now=now, stopped=False, store_path=self.path,
+                                           expected=self.prior, **HEALTHY_EVIDENCE))
+        self.assertFalse(window.permit_effect(now=4, stopped=False))  # no turn was ever begun
+        self.assertEqual(self.store.status(self.current), 'RUNNING')
+        # Settling the outstanding hold makes the exact proof sufficient again.
+        self.assertTrue(self.store.record_terminal(self.current, 'COMPLETED'))
+        self.assertEqual(self.result(self.prior), 'ELIGIBLE_OFFLINE_ONLY')
+        self.assertTrue(eligible_turn(window, now=5, stopped=False, store_path=self.path,
+                                      expected=self.current, **HEALTHY_EVIDENCE))
+
+    def test_prior_terminal_with_current_reserved_is_blocked(self):
+        self.assertTrue(self.store.reserve(self.current))
+        self.assertEqual(self.store.status(self.current), 'RESERVED')
+        self.assertEqual(self.result(self.prior), 'BLOCKED_TERMINAL')
+
+    def test_unreadable_store_fails_closed(self):
+        self.assertEqual(self.result(self.prior), 'ELIGIBLE_OFFLINE_ONLY')
+        self.path.write_bytes(b'not a database')
+        self.assertEqual(self.result(self.prior), 'BLOCKED_TERMINAL')
 
 
 if __name__ == '__main__':
