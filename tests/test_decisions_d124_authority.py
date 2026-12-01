@@ -3,9 +3,10 @@
 The D-124 entry is checked line by line against an allowlist of known line
 types; every other line fails:
 
-- the `## D-124:` heading and blank lines;
-- one Authority bullet that records the 2026-12-01 owner confirmations and
-  cites commit `9462493`;
+- the exact `## D-124:` heading (pinned as D124_HEADING, also by SHA-256);
+- one exact Authority bullet (pinned as AUTHORITY_LINE, also by SHA-256)
+  that records the 2026-12-01 owner confirmations and cites commit
+  `9462493`;
 - one exact header for the terminal-proof rule (owner decision, text verbatim
   from commit `9462493`), then a blank line, then exactly one `  > ` quote
   line holding that commit's text, then a blank line;
@@ -39,10 +40,18 @@ STAMP_734 = 'Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat).'
 RECORDED_HEADER = ("- **Terminal proof received before backend death. "
                    "Owner decision (Danny, 2026-12-01 7:31 AM PT, confirmed in chat). "
                    "Text verbatim from commit `9462493`:**")
-AUTHORITY = re.compile(r'^- \*\*Authority \(ADVERSARY M2\)\.\*\* .*'
-                       r'owner decisions? \(Danny, 2026-12-01 7:31 AM PT, confirmed in chat'
-                       r'.*7:34 AM PT, confirmed in chat'
-                       r'.*commit `9462493`.*$')
+D124_HEADING = '## D-124: native CPU receipt lab boundaries for #337 (2026-12-01)'
+D124_HEADING_SHA256 = '37528a1922c92b51effb6f2a98ec7c89ac3267d38289e98fdcdfeaefebafc69a'
+AUTHORITY_LINE = (
+    '- **Authority (ADVERSARY M2).** The terminal-proof rule and the five bullets that follow it are owner '
+    'decisions (Danny, 2026-12-01 7:31 AM PT, confirmed in chat). The Timeout hold release, Crash after receipt, '
+    'NEVER_STARTED tombstones, #337 closure, Global single hold, and Enforcement timing bullets are owner '
+    'decisions (Danny, 2026-12-01 7:34 AM PT, confirmed in chat). The terminal-proof text is copied verbatim from '
+    'commit `9462493` ("Record owner-confirmed D-124 rule for terminal frames received before death", '
+    '2026-12-01 6:03 AM PT, on PR #340), which the owner confirmed as his own decision. A later change to these '
+    'bullets needs a new owner confirmation cited here.'
+)
+AUTHORITY_LINE_SHA256 = '7e7e67f61dc29a018fddc11e75952b39e2558bcd30e57a186421ff32216d558f'
 OWNER_DECISION = re.compile(r"^- \*\*([A-Za-z0-9_ ,`#()-]+)\.\*\* "
                             r"(Owner decision \(Danny, 2026-12-01 7:3[14] AM PT, confirmed in chat\)\.) \S.*$")
 KNOWN_OWNER_DECISION_LINES = [
@@ -97,11 +106,11 @@ def violations(entry):
     index = 0
     while index < len(lines):
         line = lines[index]
-        if index == 0 and line.startswith('## D-124: '):
+        if index == 0 and line == D124_HEADING:
             pass
         elif line == '':
             pass
-        elif AUTHORITY.match(line):
+        elif line == AUTHORITY_LINE:
             authority += 1
         elif line == RECORDED_HEADER:
             recorded += 1
@@ -144,6 +153,11 @@ class D124AuthorityTests(unittest.TestCase):
             name, stamp, body = _stamp_and_body(line)
             self.assertIn(name, KNOWN_OWNER_DECISION_BODY_SHA256)
             self.assertEqual(sha256(body.encode()).hexdigest(), KNOWN_OWNER_DECISION_BODY_SHA256[name], name)
+        self.assertEqual(sha256(D124_HEADING.encode()).hexdigest(), D124_HEADING_SHA256)
+        self.assertEqual(sha256(AUTHORITY_LINE.encode()).hexdigest(), AUTHORITY_LINE_SHA256)
+        entry = d124()
+        self.assertTrue(entry.startswith(D124_HEADING + '\n'))
+        self.assertIn('\n' + AUTHORITY_LINE + '\n', entry)
 
     def test_every_d124_line_is_an_allowed_type(self):
         self.assertEqual(violations(d124()), [])
@@ -189,6 +203,15 @@ class D124AuthorityTests(unittest.TestCase):
                 'the hold is retained', 'the hold is released')),
             'stays normative flipped to is advisory': entry.replace(normative, normative.replace(
                 'stays normative', 'is advisory')),
+            'Authority did not confirm': entry.replace(
+                'which the owner confirmed as his own decision',
+                'which the owner did not confirm as his own decision'),
+            'Authority does not need confirmation': entry.replace(
+                'needs a new owner confirmation',
+                'does not need a new owner confirmation'),
+            'Authority five bullets to four': entry.replace('the five bullets', 'the four bullets'),
+            'Authority drops Crash after receipt': entry.replace('Crash after receipt, ', ''),
+            'D-124 heading edit': entry.replace(D124_HEADING, D124_HEADING.replace('#337', '#336')),
         }
         for name, mutant in mutants.items():
             with self.subTest(name):
