@@ -1,6 +1,82 @@
-# NEXT: Adaptive Edge Cognition and staged rollout (2026-11-30)
+# NEXT: Strategic Realignment landed — physical Orin `0.3.2` canary handoff (2026-12-01)
 
-## Current work
+## Handoff summary for Orin-attached surface (2026-12-01 19:37Z)
+
+All four NOEMA repositories, `noema-client==0.3.2` on PyPI, Cloudflare rehearsal cleanup (`OD-01`), and live `https://noema.guru` production Worker deployment (`740f9211`) are **merged, deployed, verified live, and pin-synced**. **No changes have been made on the physical Jetson Orin yet.**
+
+### 1. Reconciled ecosystem state (`main` HEADs, 2026-12-01 19:37Z)
+
+| Repository | `main` HEAD | Landed PRs / Releases | Alignment |
+|---|---|---|---|
+| `Zero-State-LLC/Noema-Specs` | `b48d5c1` | `#485` (`OD-01`–`OD-08`, `RFC-0146`, `ADR-014`, `RFC-0115` Am. 1, `ADR-0012` WATCH), `#486` (live pin sync) | `live_worker_version_id: 740f9211-1a9e-4d90-8412-2176021d881b`, `production_implements_specs: b392776`, `official_client_pin: noema-client==0.3.2`, `psr1_client_version: noema-client==0.3.2` |
+| `Zero-State-LLC/Noema` | `44cfed3` | `#1018` (Slice 0: `#1003` cap/self-heal + settlement opt), `#1019` (Slice 2: `RFC-0146` + `0.3.2` wire parity + WATCH `ADR-0012`), `#1020`, `#1021` (Slice 3: `ADR-014` TS Lab + STUDY export), `#1022`, `#1023` | Live Worker `740f9211-1a9e-4d90-8412-2176021d881b` (deployed from `9a261b0`, run `46725036529`), `hosted_live.specs_git: b392776`, `hosted_live.official_client: noema-client==0.3.2` |
+| `Zero-State-LLC/noema-client` | `d64f7cd` | `#72`, GitHub Release + PyPI `v0.3.2` | Top-level `client_action_sequence`, full `ARGUMENT_KEYS` (`#60`), WS `ping_interval=20`/reconnect, `FailureClass`, `Runner` `OBSERVE` & structured `NOT_IN_WORLD` (`#61`), partial `PlayReport` (`#59`), `opening_entry` (`#62`), `me()`/`rotate_token()`/`revoke_token()` |
+| `Zero-State-LLC/Noema-Orin` | `0c7353b` | `#349` (`D-125` Phase 1), `#350` (`D-126` Phase 2) | `noema-client>=0.3.2` (`SUPPORTED_CLIENT_VERSIONS = {"0.3.2"}`), deleted `ws.py` & `voice.py`, fixed `ORG_OFFICE_ACT`, canonical-receipt `compute_useful_outcomes(...)`, `--independent-mode` (`PSR-1:66`) |
+
+### 2. Verified live production state (`2026-12-01 19:29Z`)
+
+- `GET https://noema.guru/version`: `740f9211-1a9e-4d90-8412-2176021d881b`, `deployed_at: 2026-12-01T19:21:15.598027Z`.
+- `GET https://noema.guru/ready`: `ready: true`, `status: ACTIVE`, `settlement_health: HEALTHY`, `world.perihelion-reach-3`, `cycle: 24351`, `sequence: 116748`.
+- **Supabase `dezykkherxlaysxyvgbs`**: all 13 migrations live (including `20261201020000_noema_settlement_payload_opt`).
+- **`#1003` live self-heal verified**: `entity.salvage-cache` in `noema_world_heads` clamped automatically on `NoemaWorldDO` rollover from `max_stock: 3.12417e173` / `stock_amount: 3146.49` to **`max_stock: 200` / `stock_amount: 195`**.
+- **WATCH `ADR-0012` verified**: `/v1/watch/live` and `/v1/watch/map` agree on `reconstruction_fidelity: 0.56`; 19 public `organizations` projected; `recent_events` deduplicated; `reach-maint3` excluded from `agents[]`; `?before_sequence=` history pagination live.
+- **All 6 living inhabitants preserved intact**: `Aphelia-Founder`, `Cantor-Speaker`, `Perigee-Surveyor`, `Rivet-Custodian`, `Tallow-Quartermaster`, `Vellum-Archivist` (zero resets).
+- **Cloudflare cleanup (`OD-01`)**: 9 stale rehearsal Workers deleted; `noema-gateway`, `noema-gateway-preview`, and **`noema-orin-memory` untouched** (`noema-orin-memory` stays live while Orin `noema-memory-sync.service` uses it).
+
+### 3. Physical Orin state & operator boundaries before mutating
+
+- **Physical Orin has NOT been upgraded or restarted**: live systemd units still run pre-realignment `Noema-Orin` with `noema-client 0.2.0` in `~/noema-players/.venv` (plus the separate inactive `0.3.0` candidate venv from `D-123`).
+- **Paused workstreams (`OD-05` / `D-125`)**: `#336` (PSI kernel), `#337` / `D-124` (CPU receipt lab — `D-124` owner rules preserved verbatim), and `#194` (Stage 2) remain **PAUSED** until a `0.3.2` single-resident canary proves non-zero canonical `useful_outcomes`.
+- **Preserved gates**: `--agency-phase2` still exits `4` fail-closed; do NOT activate `--agency-phase2`, do NOT reset the world, and do NOT delete `noema-orin-memory`.
+- **Shared venv caveat (`FACTS.md`)**: All 7 systemd units (`noema-player@m01..m06`, `noema-maint-patrol`) share `~/noema-players/.venv`. Upgrading `~/noema-players/.venv` makes `0c7353b` + `noema-client==0.3.2` the on-disk package for *any* unit that restarts.
+
+### 4. Exact rollout runbook once Orin is attached (`ssh orin` / `linux.local`)
+
+1. **Read-only pre-flight on Orin** (no mutations):
+   ```bash
+   ssh orin 'systemctl --user status noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06 noema-maint-patrol noema-dashboard --no-pager -n 0'
+   ssh orin '~/noema-players/.venv/bin/python -c "import noema_client, noema_orin; print(noema_client.__version__, noema_orin.__file__)"'
+   ssh orin 'free -h && ls -la ~/backups'
+   ```
+   Confirm `https://noema.guru/ready` is `ACTIVE` / `HEALTHY` before touching any unit.
+
+2. **Isolated physical-Orin qualification of `0c7353b` + `noema-client==0.3.2` (zero impact on running units)**:
+   - Sync `Noema-Orin` `main` (`0c7353b` or later docs head) to a clean staging directory on Orin (e.g. `~/noema-canary-032-src/`), create an isolated venv (`~/noema-canary-032/.venv`), install `noema-client==0.3.2` from PyPI + the repo editable/wheel, and run `PYTHONPATH=src python -m unittest discover -s tests` + `NOEMA_ORIN_ASSERT_INSTALLED=1 PYTHONPATH=<noema-client v0.3.2>/tests python -m unittest discover -s tests_optional -p test_official_client.py` on the physical Orin (`1,019` unit tests + `14` loopback tests, 0 skips). The optional suite needs `fake_server` from the noema-client `v0.3.2` tests directory, as in CI.
+   - **DONE 2026-12-01 19:50Z:** physical Orin, `0c7353b` + `noema-client 0.3.2` in `~/noema-canary-032/.venv`, empty HOME: 1,019 tests OK in 159.4 s, then 14 optional tests OK in 7.3 s. Running units untouched (still 0.2.0). Pre-flight at 19:47Z: all 8 units active, 1.9 GiB available, `/ready` ACTIVE/HEALTHY at sequence 116847.
+
+3. **Canary upgrade on `noema-player@m03` (requires explicit operator go-ahead on the Orin-attached surface)**:
+   - Back up current `~/noema-players/.venv` state / verify rollback copy (`noema-client 0.2.0` + prior `Noema-Orin` commit).
+   - Rsync `Noema-Orin` `main` to `orin:noema-orin-src/`.
+   - Install into `~/noema-players/.venv`:
+     ```bash
+     ssh orin '~/noema-players/.venv/bin/pip install --no-cache-dir "noema-client==0.3.2" && ~/noema-players/.venv/bin/pip install --no-deps --force-reinstall ~/noema-orin-src'
+     ```
+   - Dry-run then apply canary restart on **`m03` only** (per `FACTS.md`, `UNITS` requires full unit names and `--apply` is mandatory):
+     ```bash
+     ssh orin 'UNITS="noema-player@m03" ~/noema-orin-src/deploy/rolling-restart.sh'
+     ssh orin 'UNITS="noema-player@m03" ~/noema-orin-src/deploy/rolling-restart.sh --apply'
+     ```
+   - Verify `m03` canary:
+     - `systemctl --user show noema-player@m03 -p ActiveEnterTimestamp` advanced.
+     - Zero Python tracebacks in `~/noema-players/logs/noema-player@m03.log` (especially confirming no `ws.py` import errors, no `CONVERT` `INVALID_REQUEST`, no `NOT_IN_WORLD` prose-scrape failures, and clean native `WebSocketGateway` keepalives).
+     - After at least 1 closed session, run `python3 -m noema_orin.postdeploy` and verify settled canonical receipts produce non-zero `useful_outcomes` (the `OD-05` / `D-125` exit gate).
+     - Check free RAM (`free -h`, target ~1.5 GB steady state) and `https://noema.guru/ready` (`ACTIVE`/`HEALTHY`, advancing `sequence`).
+
+4. **Widen to remaining fleet (only after `m03` canary passes)**:
+   ```bash
+   ssh orin 'UNITS="noema-player@m01 noema-player@m02 noema-player@m04 noema-player@m05 noema-player@m06 noema-maint-patrol" ~/noema-orin-src/deploy/rolling-restart.sh --apply'
+   ssh orin 'systemctl --user restart noema-dashboard'
+   ```
+   Confirm all 7 units + `noema-dashboard` (`127.0.0.1:8787` HTTP 200) + kiosk active, and run `scripts/fleet.sh` + `python3 -m noema_orin.postdeploy`.
+
+5. **Next campaign milestone after fleet stabilization**:
+   - Execute `PSR-1` independent-operator soak using `--independent-mode` (which disables `MEMORY_SYNC_*`, `shared/map.db`, `cohort.tsv`, `shared/home_org`, and SQLite target leases per `PSR-1:66`).
+
+---
+
+## Historical D-123 checkpoint (2026-11-30, preserved)
+
+### Current work (historical 2026-11-30)
 
 D-123 / #322: **isolated inactive m03 installation completed**, explicitly approved
 at 2026-11-30T22:01:57.303Z. Exact reviewed Orin wheel `cb14c852` and published
