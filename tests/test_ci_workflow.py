@@ -1,14 +1,12 @@
-"""CI workflow guards (D-087 amendment).
-
-GitHub runs `run:` steps with `bash -e {0}`, which has no pipefail: the production-client suite pipes
-unittest into `tee`, so a failing suite exited 0 through the pipe. The workflow now sets pipefail for
-every step; this keeps it that way.
-"""
+"""CI workflow and client-pin parity guards (D-087, D-126)."""
 import pathlib
 import re
 import unittest
 
-CI = pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+PYPROJECT = ROOT / "pyproject.toml"
+PINNED_SHA = "d64f7cdf5bbbc413b0f17e7873dd441df07513e1"
 
 
 class WorkflowShell(unittest.TestCase):
@@ -23,6 +21,27 @@ class WorkflowShell(unittest.TestCase):
             s = line.strip()
             if s.startswith("shell:") and "bash" in s:
                 self.assertIn("pipefail", s, line)
+
+
+class ClientPinParity(unittest.TestCase):
+    def test_pyproject_declares_noema_client_032_with_py311_marker(self):
+        text = PYPROJECT.read_text()
+        self.assertIn("noema-client>=0.3.2; python_version >= '3.11'", text)
+
+    def test_ci_unifies_all_client_jobs_on_v032_sha(self):
+        text = CI.read_text()
+        for stale in ("89a1fcac4c7c8ec9da7442e2392af85fac733fd8", "91dc935b"):
+            self.assertNotIn(stale, text)
+        refs = re.findall(r"ref:\s*([0-9a-f]{40})", text)
+        self.assertEqual(len(refs), 3)
+        self.assertEqual(set(refs), {PINNED_SHA})
+
+    def test_supported_client_versions_match_032(self):
+        from noema_orin.official_client import SUPPORTED_CLIENT_VERSIONS as LOOPBACK_VERSIONS
+        from noema_orin.official_isolated import SUPPORTED_CLIENT_VERSIONS as ISOLATED_VERSIONS
+
+        self.assertEqual(LOOPBACK_VERSIONS, frozenset({"0.3.2"}))
+        self.assertEqual(ISOLATED_VERSIONS, frozenset({"0.3.2"}))
 
 
 if __name__ == "__main__":

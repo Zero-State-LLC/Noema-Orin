@@ -192,20 +192,23 @@ class StopFlag:
         return self._flag
 
 
+def _is_retryable_ws(exc: BaseException) -> bool:
+    try:
+        from noema_client.errors import NoemaTransportError
+        from noema_client.protocol import is_retryable_ws_error
+    except ImportError:
+        return "ConnectionClosed" in type(exc).__name__
+    return isinstance(exc, NoemaTransportError) or is_retryable_ws_error(exc)
+
+
 class PacedAdapter:
-    """Takes play()'s between-turn pause in decide(), on the unit's stop event (D-099).
+    """Stop-aware adapter wrapper and operator-stop (`SIGTERM`) report normalizer.
 
-    noema-client 0.2.0 sleeps between turns with time.sleep, and a session runs for up to 30 minutes. SIGTERM
-    only set `stop`, so systemd killed the unit 60 s later, mid-session, and that session lost its outcome
-    labels and its session line. The client now gets cooldown=0 and this wrapper waits instead. Once the unit
-    is stopping, decide() returns None at the next turn boundary and play() returns its report.
-
-    Turn timing is unchanged: there's no pause before a session's first turn, and a turn the pause carries past
-    the session's duration isn't taken, which is the client's own rule after its sleep. The session clock
-    starts when play() is called, so it never runs a session longer than the client would.
+    `noema-client 0.3.2`'s `play(..., stop_event=stop)` natively sleeps on `stop_event` between turns;
+    `decide()` stays non-blocking and only guards against starting a turn after `stop` is set.
     """
 
-    def __init__(self, inner, stop, pause: float, *, duration: float | None = None, clock=None) -> None:
+    def __init__(self, inner, stop, pause: float = 0.0, *, duration: float | None = None, clock=None) -> None:
         self.inner = inner
         self.stop = stop
         self.pause = max(0.0, float(pause))
@@ -217,29 +220,26 @@ class PacedAdapter:
         """Start a session. Call right before each client.play()."""
         self.decided = 0
         self.started = self.clock()
-        self.declined: str | None = None  # "stop" or "duration" once decide() has returned None
+        self.declined: str | None = None  # "stop" once decide() returns None due to operator stop
 
     def decide(self, context):
-        if self.decided and self.pause > 0:
-            self.stop.wait(self.pause)
         if self.stop.is_set():
             self.declined = "stop"
-            return None
-        if self.decided and self.duration is not None and self.clock() - self.started >= self.duration:
-            self.declined = "duration"
             return None
         self.decided += 1
         return self.inner.decide(context)
 
     def settle(self, report):
-        """Return `report` the way the client's own pause would have ended it.
-
-        A declined turn makes play() stop with NO_PROPOSAL and count one failed turn. Drop that turn and name
-        the real stop: DURATION_ELAPSED, or USER_INTERRUPT with detail SIGTERM when the unit was stopped.
-        """
+        """Normalize operator-stop termination (`SIGTERM`) without counting a declined turn as a rejection."""
         from noema_client.types import StopReason
 
-        if self.declined is None or getattr(report, "stop_reason", None) != StopReason.NO_PROPOSAL:
+        stop_reason = getattr(report, "stop_reason", None)
+        if stop_reason == StopReason.USER_INTERRUPT and getattr(report, "detail", None) is None and (
+            self.declined == "stop" or self.stop.is_set()
+        ):
+            report.detail = "SIGTERM"
+            return report
+        if self.declined is None or stop_reason != StopReason.NO_PROPOSAL:
             return report
         last = report[-1] if len(report) else None
         if last is not None and getattr(last, "proposal", "") is None and getattr(last, "reason", None) == "no_proposal":
@@ -248,8 +248,6 @@ class PacedAdapter:
             report.rejected = max(0, report.rejected - 1)
         if self.declined == "stop":
             report.stop_reason, report.detail = StopReason.USER_INTERRUPT, "SIGTERM"
-        else:
-            report.stop_reason, report.detail = StopReason.DURATION_ELAPSED, None
         return report
 
 
@@ -401,9 +399,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         return 0
     print(json.dumps({"member": ns.member, "role": role, "persona": persona["name"], "persona_version": persona["version"]}), flush=True)
     while not stop.is_set():
-        from . import ws
-
-        client = NoemaClient(config_home=home, policy=build_policy(role, independent_mode=independent), ws_connect=ws.connect)
+        client = NoemaClient(config_home=home, policy=build_policy(role, independent_mode=independent))
         if not getattr(client, "_credential", None):
             print(json.dumps({"member": ns.member, "role": role, "status": "NO_CREDENTIAL"}), flush=True)
             return 3
@@ -415,22 +411,17 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         close_shadow_session(adapter, None)  # turns left by a dropped session: learn budgets from them, score nothing
         paced.begin()
         try:
-            # D-099: the pause between turns is taken in paced.decide(), where SIGTERM can cut it short.
-            report = client.play(duration=ns.session_seconds, cooldown=0, adapter=paced)
-        except (ConnectionError, EOFError, OSError) as exc:
+            report = client.play(duration=ns.session_seconds, cooldown=cooldown, adapter=paced, stop_event=stop)
+        except Exception as exc:
+            if not isinstance(exc, (ConnectionError, EOFError, OSError)) and not _is_retryable_ws(exc):
+                raise
             print(json.dumps({"member": ns.member, "transport_drop": type(exc).__name__, "retry_in_s": cooldown}), flush=True)
             client.close() if hasattr(client, "close") else None
             stop.wait(cooldown)
             continue
-        except Exception as exc:  # websockets.ConnectionClosed* are not OSError subclasses
-            if "ConnectionClosed" not in type(exc).__name__:
-                raise
-            print(json.dumps({"member": ns.member, "transport_drop": type(exc).__name__, "retry_in_s": cooldown}), flush=True)
-            stop.wait(cooldown)
-            continue
         report = paced.settle(report)
-        cut_short = paced.declined == "stop"  # D-099: the unit's stop ended this session, not the agent or the world
         line = report.as_dict()
+        cut_short = paced.declined == "stop" or line.get("stop_reason") == "user_interrupt"  # D-099: unit stop ended session
         # D-101: an INCIDENT or a PAUSE ended this session. Its fitness measures the world, not the persona: 663 such
         # sessions were scored as baseline samples (window 3), and the baselines of m01, m03 and m04 fell to 0.1458
         # during the long INCIDENTs. A canary scored on such sessions could be rolled back and its patch quarantined

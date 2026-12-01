@@ -40,7 +40,7 @@ class FakeClient:
 
 def make(**over):
     kw = dict(world_id=WORLD, controller_token=TOKEN, admin_jwt=JWT, client_factory=FakeClient,
-              client_version="0.2.0",
+              client_version="0.3.2",
               credential_writer=lambda home: open(os.path.join(home, "cred"), "w").write(TOKEN))
     kw.update(over)
     return OfficialIsolatedClient(**kw)
@@ -64,6 +64,8 @@ class AdmissionTests(unittest.TestCase):
             make(controller_token="")
         with self.assertRaises(ValueError):
             make(client_version="0.1.23")
+        with self.assertRaises(ValueError):
+            make(client_version="0.2.0")
 
 
 class SeamTests(unittest.TestCase):

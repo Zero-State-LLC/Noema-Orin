@@ -30,30 +30,38 @@ def _command_result(ok, code=None):
                            raw={"protocol": "agent-protocol/v1", "type": "ACT_RESULT", "request_id": "r", "body": body})
 
 
+def _report(entry, turns=()):
+    if _HAS_CLIENT:
+        from noema_client.types import PlayReport, StopReason
+
+        return PlayReport(list(turns), stop_reason=StopReason.WORLD_INCIDENT, opening_entry=entry)
+    return SimpleNamespace(opening_entry=entry, turns=list(turns))
+
+
 class OpeningEntryKeepsItsCode(unittest.TestCase):
     def test_refused_entry_is_counted_as_enter_world_with_its_code(self):
         from noema_orin.telemetry import rejection_summary
 
-        turns = [_command_result(False, "WORLD_INCIDENT"),
-                 SimpleNamespace(ok=False, reason=None, failure=SimpleNamespace(value="WORLD_INCIDENT"),
-                                 proposal=SimpleNamespace(action="HARVEST", arguments={}), result=None)]
-        out = rejection_summary(turns)["by_verb_code"]
+        turn = SimpleNamespace(ok=False, reason=None, failure=SimpleNamespace(value="WORLD_INCIDENT"),
+                               proposal=SimpleNamespace(action="HARVEST", arguments={}), result=None)
+        report = _report(_command_result(False, "WORLD_INCIDENT"), [turn])
+        out = rejection_summary(report)["by_verb_code"]
         self.assertEqual(out, {"ENTER_WORLD:WORLD_INCIDENT": 1, "HARVEST:WORLD_INCIDENT": 1})
         self.assertNotIn("?:ACTION_REJECTED", out)
 
     def test_accepted_entry_is_not_a_rejection(self):
         from noema_orin.telemetry import rejection_summary
 
-        self.assertEqual(rejection_summary([_command_result(True)])["by_verb_code"], {})
+        self.assertEqual(rejection_summary(_report(_command_result(True)))["by_verb_code"], {})
 
     def test_masked_entry_refusal_is_caught(self):
-        """A body that says ok=false while the client says ok (noema-client#58) is a refusal here too."""
+        """A body that says ok=false while the client says ok (or 0.3.2 ok=False) is counted on opening_entry."""
         from noema_orin.telemetry import rejection_summary
 
         entry = _command_result(True)
         entry.raw["body"] = {"ok": False, "observation": {}, "error": {"code": "PLAYER_UNAVAILABLE"}}
         entry.error = entry.raw["body"]["error"]
-        self.assertEqual(rejection_summary([entry])["by_verb_code"], {"ENTER_WORLD:PLAYER_UNAVAILABLE": 1})
+        self.assertEqual(rejection_summary(_report(entry))["by_verb_code"], {"ENTER_WORLD:PLAYER_UNAVAILABLE": 1})
 
     def test_turn_results_are_unchanged(self):
         from noema_orin.telemetry import rejection_summary
@@ -67,7 +75,7 @@ class OpeningEntryKeepsItsCode(unittest.TestCase):
         from noema_orin.rsi import build_session_dossier
         from noema_orin.telemetry import rejection_summary
 
-        rej = rejection_summary([_command_result(False, "WORLD_INCIDENT")])
+        rej = rejection_summary(_report(_command_result(False, "WORLD_INCIDENT")))
         dossier = build_session_dossier(role="custodian", role_verbs={"REPAIR"}, turn_log=[{"action": "HARVEST"}],
                                         rejections=rej, stop_reason="world_incident")
         self.assertEqual((dossier["rejection_count"], dossier["world_failure_count"]), (0, 1))
@@ -112,11 +120,12 @@ class WorldEndedSessionIsNotScored(unittest.TestCase):
         class Gateway:
             def send_command(self, command, arguments=None, **_kw):
                 calls.append(str(command).upper())
+                if not killers:
+                    # 0.3.2 play() raises/returns immediately on ENTER_WORLD WORLD_INCIDENT before calling OBSERVE;
+                    # arm SIGTERM on the opening command so the outer loop exits during cooldown.
+                    killers.append(threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)))
+                    killers[-1].start()
                 if calls[-1] == "OBSERVE":
-                    if not killers:
-                        # the unit stops while it waits out the cooldown after the first session
-                        killers.append(threading.Timer(2.0, os.kill, (os.getpid(), signal.SIGTERM)))
-                        killers[-1].start()
                     return CommandResult(ok=True, observation=dict(observation), error=None, settled=True,
                                          http_status=200, failure=None, idempotency_key="k", request_id="r",
                                          world_status="INCIDENT")
@@ -149,6 +158,7 @@ class WorldEndedSessionIsNotScored(unittest.TestCase):
                                            "--cooldown", "12", "--turn-gap", "0.1"])
             finally:
                 for killer in killers:
+                    killer.cancel()
                     killer.join()
                 signal.signal(signal.SIGTERM, previous_handler)
                 planner.PINNED_HOME = pinned

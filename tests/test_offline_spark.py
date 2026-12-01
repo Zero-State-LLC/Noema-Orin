@@ -38,7 +38,7 @@ class HostedRefusesChamberTests(unittest.TestCase):
     def test_hosted_wrapper_refuses_chamber_world_origin_and_token(self):
         with self.assertRaises(ValueError):
             hosted.admit_world("offline.spark.lab-1")
-        common = dict(client_factory=object, client_version="0.2.0")
+        common = dict(client_factory=object, client_version="0.3.2")
         with self.assertRaises(ValueError):
             hosted.OfficialIsolatedClient(world_id="test.hosted-canonical.x",
                                           controller_token=CHAMBER_TOKEN, admin_jwt=HOSTED_JWT, **common)

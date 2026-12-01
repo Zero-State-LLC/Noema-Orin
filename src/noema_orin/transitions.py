@@ -39,31 +39,59 @@ MAX_CODE_CHARS = 80
 DEFAULT_MAX_MB = 16
 DEFAULT_KEEP = 32
 
-# Client failure classes and server codes that describe the world or the connection, not the proposed
-# action: an outage, a pause, a lost connection, or a revision race with another writer. A turn that
-# failed this way is logged as it happened, but it is not a verdict on the action (Noema#983).
-NOT_ABOUT_ACTION = frozenset({
-    "RETRYABLE_TRANSPORT", "AUTH_REQUIRED", "WORLD_NOT_READY", "WORLD_PAUSED", "WORLD_INCIDENT",
-    "SETTLEMENT_FAILURE", "SETTLEMENT_RESYNC", "PROTOCOL", "SEAL",
+_WORLD_SERVER_CODES = frozenset({
     "INCIDENT", "PAUSED", "NOT_ACTIVE", "STALE_HEAD",
     # D-086: the session is not in the world (ENTER_WORLD failed, usually during an INCIDENT); any verb fails.
     "NOT_IN_WORLD",
-    # D-112: Noema#985's answer to a store failure on the settle, instead of an INCIDENT (not deployed on 11-29).
-    "SETTLEMENT_RETRY",
+    # D-112 / Noema#985: transient store retry & rate limiting at pre-admission.
+    "SETTLEMENT_RETRY", "PACE_LIMITED",
 })
-# D-112: a store failure on the settle. The engine passes the store's text through as the code (Postgres
-# `canceling statement due to statement timeout`, SQLSTATE 57014) or a bare gateway `HTTP_5xx`, and Noema#985 names
-# the same set (`isTransientStoreSettlementFail`). Every one of the 10 INCIDENTs from 11-27 to 11-29 began this way.
+_FALLBACK_FAILURE_CLASSES = frozenset({
+    "RETRYABLE_TRANSPORT", "RATE_LIMITED", "STORE_UNAVAILABLE",
+    "AUTH_REQUIRED", "WORLD_NOT_READY", "WORLD_PAUSED", "WORLD_INCIDENT",
+    "PLAYER_UNAVAILABLE", "WORLD_FORBIDDEN", "SETTLEMENT_FAILURE", "SETTLEMENT_RESYNC",
+    "COMMAND_RECEIPT_MISSING", "IDEMPOTENCY_CONFLICT", "PROTOCOL", "SEAL",
+})
+
+
+def _world_failure_classes() -> frozenset[str]:
+    try:
+        from noema_client.errors import FailureClass
+    except ImportError:
+        return _FALLBACK_FAILURE_CLASSES
+    return frozenset(
+        fc.value for fc in FailureClass
+        if fc not in {FailureClass.ACTION_REJECTED, FailureClass.INVALID_PROPOSAL}
+    )
+
+
+# Client failure classes and server codes that describe the world or the connection, not the proposed
+# action: an outage, store unavailability, rate limit, a lost connection, or a revision race with another
+# writer. A turn that failed this way is logged as it happened, but it is not a verdict on the action.
+NOT_ABOUT_ACTION = _world_failure_classes() | _WORLD_SERVER_CODES
+# D-112: a store failure on the settle (delegated to noema_client.transport.classify when installed).
 STORE_FAILURE_TEXT = "canceling statement due to statement timeout"
 _HTTP_5XX_RE = re.compile(r"^HTTP_5\d\d$", re.IGNORECASE)
 
 
 def store_failure(code: Any) -> bool:
-    """D-112: whether a refusal code is a store failure on the settle, which says nothing about the action."""
+    """D-112: whether a refusal code is a transient store failure on the settle, not about the action."""
     if not isinstance(code, str):
         return False
     c = code.strip()
-    return c == "57014" or STORE_FAILURE_TEXT in c.lower() or bool(_HTTP_5XX_RE.match(c))
+    if not c:
+        return False
+    try:
+        from noema_client.errors import FailureClass
+        from noema_client.transport import classify
+    except ImportError:
+        return (
+            c == "57014"
+            or STORE_FAILURE_TEXT in c.lower()
+            or bool(_HTTP_5XX_RE.match(c))
+            or c.upper() in {"STORE_UNAVAILABLE", "SETTLEMENT_RETRY", "SETTLEMENT_UNCERTAIN", "UNAVAILABLE"}
+        )
+    return classify({"error": {"code": c}}, None) == FailureClass.STORE_UNAVAILABLE
 
 
 def world_code(code: Any) -> bool:
@@ -74,9 +102,8 @@ def world_code(code: Any) -> bool:
 def outcome_of(result: Any) -> dict:
     """One client turn result as an outcome: `{"ok": True}` or `{"ok": False, "code": ..., "failure": ...}`.
 
-    noema-client 0.2.0 marks a WebSocket ACT_RESULT ok whenever it carries an observation, so a world
-    rejection (HTTP 200, body ok=false plus an observation) arrives as ok=True with the error attached
-    (noema-client#58). `masked_rejection` recovers the server's verdict from the result itself.
+    `noema-client 0.3.2` natively sets `ok=False` when a WebSocket `ACT_RESULT` carries `body.ok=False` (#58);
+    `masked_rejection` remains only as a defensive check for synthetic/legacy `ok=True` frames with `body.ok=False`.
     """
     masked = masked_rejection(result)
     out: dict = {"ok": bool(getattr(result, "ok", False)) and masked is None}
@@ -96,27 +123,21 @@ def outcome_of(result: Any) -> dict:
 
 
 def masked_rejection(result: Any) -> str | None:
-    """The server's error code when a turn the client reported ok was in fact rejected, else None.
-
-    The CommandResult keeps the error and the raw frame even when its `ok` is wrong, so this reads the
-    server's own verdict (`body.ok is False`, or an error code on the result) rather than guessing from
-    prose. Once the client honours `body.ok` (noema-client#58) such turns arrive with ok=False and this
-    returns None for them.
-    """
+    """Defensive guard for synthetic/legacy frames where `result.ok` is True despite `body.ok is False`."""
     if not getattr(result, "ok", False):
         return None
     command = getattr(result, "result", None)
-    if command is None:
-        return None
     raw = getattr(command, "raw", None)
     if not isinstance(raw, Mapping):
-        return None  # only the WebSocket path keeps the frame, and only it masks rejections
+        return None
     body = raw.get("body") if isinstance(raw.get("body"), Mapping) else {}
+    if body.get("ok") is not False:
+        return None
     error = getattr(command, "error", None)
+    if not isinstance(error, Mapping):
+        error = body.get("error") if isinstance(body.get("error"), Mapping) else {}
     code = str(error.get("code") or "") if isinstance(error, Mapping) else ""
-    if "ok" in body:
-        return (code or "ACTION_REJECTED") if body.get("ok") is False else None
-    return code or None
+    return code or "ACTION_REJECTED"
 
 
 def about_action(outcome: Any) -> bool:

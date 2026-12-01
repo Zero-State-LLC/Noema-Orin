@@ -76,11 +76,11 @@ class PacedAdapterTests(unittest.TestCase):
         self.assertIsNotNone(paced.decide({}))
         self.assertEqual((stop.waits, inner.calls), ([], 1), "the client never pauses before a session's first turn")
 
-    def test_pause_between_turns_is_taken_on_the_stop_event(self):
+    def test_decide_is_non_blocking_now_that_032_play_owns_wait(self):
         paced, inner, stop, clock = self._paced(pause=56)
         paced.decide({})
         paced.decide({})
-        self.assertEqual((stop.waits, inner.calls, clock.now), ([56], 2, 56))
+        self.assertEqual((stop.waits, inner.calls, clock.now), ([], 2, 0))
 
     def test_stopping_unit_declines_the_next_turn_without_asking_the_model(self):
         paced, inner, stop, _ = self._paced()
@@ -89,34 +89,14 @@ class PacedAdapterTests(unittest.TestCase):
         self.assertIsNone(paced.decide({}))
         self.assertEqual((inner.calls, paced.declined), (1, "stop"))
 
-    def test_stop_during_the_pause_ends_the_wait(self):
-        stop = threading.Event()
-        paced = PacedAdapter(Inner(), stop, 30)
-        paced.decide({})
-        timer = threading.Timer(0.1, stop.set)
-        timer.start()
-        began = time.monotonic()
-        try:
-            self.assertIsNone(paced.decide({}))
-        finally:
-            timer.join()
-        self.assertLess(time.monotonic() - began, 5, "the old time.sleep pause ran for the full 30 s")
-
-    def test_duration_declines_after_a_pause_like_the_client(self):
-        paced, inner, _, clock = self._paced(pause=20, duration=60)
-        taken = [paced.decide({}) is not None for _ in range(4)]
-        self.assertEqual(taken, [True, True, True, False])
-        self.assertEqual((inner.calls, paced.declined, clock.now), (3, "duration", 60))
-
     def test_begin_starts_a_fresh_session(self):
-        paced, _, stop, clock = self._paced(pause=20, duration=60)
-        for _ in range(4):
-            paced.decide({})
+        paced, inner, stop, clock = self._paced(pause=20, duration=60)
+        paced.decide({})
+        clock.now = 15
         paced.begin()
         self.assertEqual((paced.decided, paced.declined, paced.started), (0, None, clock.now))
-        waits_before = len(stop.waits)
         self.assertIsNotNone(paced.decide({}))
-        self.assertEqual(len(stop.waits), waits_before, "no pause before the new session's first turn")
+        self.assertEqual((stop.waits, inner.calls), ([], 2))
 
     def test_zero_pause_never_waits(self):
         paced, _, stop, _ = self._paced(pause=0)
@@ -162,30 +142,25 @@ def _waits(n):
 
 @unittest.skipUnless(_HAS_CLIENT, "needs noema-client")
 class PacedPlayTests(unittest.TestCase):
-    """The real noema-client play() loop, with the pause moved out of it."""
+    """Real noema-client 0.3.2 play(..., stop_event=stop) native pacing + PacedAdapter SIGTERM settling."""
 
-    def test_same_turns_and_stop_as_the_clients_own_pause(self):
-        from unittest import mock
-
-        from noema_client import client as client_mod
+    def test_stop_event_interrupts_cooldown_promptly_with_user_interrupt(self):
         from noema_client.adapters.scripted import ScriptedAdapter
         from noema_client.types import StopReason
 
-        for pause, duration in ((20, 60), (20, 61), (56, 1800), (7, 30)):
-            with self.subTest(pause=pause, duration=duration), tempfile.TemporaryDirectory() as d:
-                clock = Clock()
-
-                def sleep(seconds):
-                    clock.now += seconds
-
-                with mock.patch.object(client_mod.time, "monotonic", clock), mock.patch.object(client_mod.time, "sleep", sleep):
-                    native = _client(d).play(duration=duration, cooldown=pause, adapter=ScriptedAdapter(_waits(100)), enter=False)
-                clock = Clock()
-                paced = PacedAdapter(ScriptedAdapter(_waits(100)), FakeStop(clock), pause, duration=duration, clock=clock)
-                report = paced.settle(_client(d).play(duration=duration, cooldown=0, adapter=paced, enter=False))
-                self.assertEqual(native.stop_reason, StopReason.DURATION_ELAPSED)
-                self.assertEqual((report.stop_reason, report.attempted, report.rejected, len(report)),
-                                 (native.stop_reason, native.attempted, native.rejected, len(native)))
+        stop = threading.Event()
+        paced = PacedAdapter(ScriptedAdapter(_waits(10)), stop)
+        timer = threading.Timer(0.1, stop.set)
+        timer.start()
+        began = time.monotonic()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                report = paced.settle(_client(d).play(duration=1800, cooldown=30, adapter=paced, enter=False, stop_event=stop))
+        finally:
+            timer.join()
+        self.assertLess(time.monotonic() - began, 5, "stop_event must cancel the 30 s cooldown immediately")
+        self.assertEqual((report.stop_reason, report.detail), (StopReason.USER_INTERRUPT, "SIGTERM"))
+        self.assertEqual(len(report), 1)
 
     def test_sigterm_ends_play_as_user_interrupt_with_no_declined_turn(self):
         from noema_client.types import ActionProposal, StopReason
@@ -201,10 +176,10 @@ class PacedPlayTests(unittest.TestCase):
             return ActionProposal(action="WAIT")
 
         inner = Inner(make)
-        paced = PacedAdapter(inner, stop, 56, duration=1800, clock=clock)
+        paced = PacedAdapter(inner, stop)
         with tempfile.TemporaryDirectory() as d:
             client = _client(d)
-            report = paced.settle(client.play(duration=1800, cooldown=0, adapter=paced))
+            report = paced.settle(client.play(duration=1800, cooldown=56, adapter=paced, stop_event=stop))
         self.assertEqual((report.stop_reason, report.detail), (StopReason.USER_INTERRUPT, "SIGTERM"))
         self.assertEqual(report.as_dict()["stop_reason"], "user_interrupt")
         self.assertEqual((report.attempted, report.succeeded, report.rejected), (2, 2, 0))
@@ -215,7 +190,7 @@ class PacedPlayTests(unittest.TestCase):
     def test_settle_leaves_other_stops_alone(self):
         from noema_client.types import PlayReport, StopReason, TurnResult
 
-        paced = PacedAdapter(Inner(), FakeStop(Clock()), 20)
+        paced = PacedAdapter(Inner(), FakeStop(Clock()))
         incident = PlayReport([TurnResult(ok=False, stopped=True, reason="WORLD_INCIDENT")],
                               stop_reason=StopReason.WORLD_INCIDENT, attempted=1, rejected=1)
         self.assertIs(paced.settle(incident), incident)

@@ -103,6 +103,35 @@ class OutcomesOfStoreFailuresTeachNothing(unittest.TestCase):
         act = {"action": "WAIT", "target_id": None}
         self.assertEqual(model.predict(obs(5), act), baseline.predict(obs(5), act))
 
+    def test_032_store_and_transient_failure_classes_and_ambiguous_outcomes(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace as NS
+
+        from noema_orin.outcome_memory import OutcomeJournal
+        from noema_orin.transitions import world_code
+
+        self.assertTrue(store_failure("STORE_UNAVAILABLE"))
+        for code in ("STORE_UNAVAILABLE", "RATE_LIMITED", "PLAYER_UNAVAILABLE",
+                     "WORLD_FORBIDDEN", "COMMAND_RECEIPT_MISSING", "IDEMPOTENCY_CONFLICT"):
+            self.assertTrue(world_code(code), code)
+        d = _dossier({"HARVEST:STORE_UNAVAILABLE": 2, "HARVEST:RATE_LIMITED": 1, "HARVEST:FORBIDDEN": 1}, turns=10)
+        self.assertEqual((d["rejection_count"], d["world_failure_count"]), (1, 3))
+
+        before = {"sequence": 1, "self": "player.a", "world_id": "world.a", "location": {"room_id": "room.a"}}
+        prop = NS(action="COMMEMORATE", target_id="lore.a", arguments={})
+        for fc in ("STORE_UNAVAILABLE", "RATE_LIMITED", "COMMAND_RECEIPT_MISSING"):
+            with self.subTest(failure_class=fc), tempfile.TemporaryDirectory() as tmp:
+                j = OutcomeJournal(Path(tmp))
+                j.begin_session()
+                j.note(before, prop)
+                cmd = NS(ok=False, observation=None, error={"code": fc}, settled=None,
+                         http_status=503 if fc == "STORE_UNAVAILABLE" else 429,
+                         failure=fc, idempotency_key="k", request_id="r", raw={})
+                turn = NS(ok=False, failure=fc, proposal=prop, result=cmd, reason=None)
+                counts = j.reconcile([turn], None)
+                self.assertEqual((counts["unknown"], counts["rejected"]), (1, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

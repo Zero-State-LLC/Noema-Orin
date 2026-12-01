@@ -310,8 +310,8 @@ def _definitive_rejection(result: Any, command: Any, outcome: dict) -> bool:
     if isinstance(error, Mapping):
         codes.add(str(error.get("code") or ""))
     status = _get(command, "http_status")
-    if (failures & {"RETRYABLE_TRANSPORT", "PROTOCOL", "SETTLEMENT_FAILURE", "SETTLEMENT_RESYNC"}
-            or any(code in {"RETRYABLE_TRANSPORT", "SETTLEMENT_RETRY", "SETTLEMENT_RESYNC"}
+    if (failures & {"RETRYABLE_TRANSPORT", "RATE_LIMITED", "STORE_UNAVAILABLE", "COMMAND_RECEIPT_MISSING", "PROTOCOL", "SETTLEMENT_FAILURE", "SETTLEMENT_RESYNC"}
+            or any(code in {"RETRYABLE_TRANSPORT", "RATE_LIMITED", "STORE_UNAVAILABLE", "COMMAND_RECEIPT_MISSING", "SETTLEMENT_RETRY", "SETTLEMENT_RESYNC"}
                    or store_failure(code) for code in codes)
             or (type(status) is int and status >= 500)):
         return False

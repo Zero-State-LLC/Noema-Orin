@@ -16,7 +16,7 @@ from typing import Any, Callable, Mapping
 
 ISOLATED_PREFIX = "test.hosted-canonical."
 _SUFFIX_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,47}$", re.I)
-SUPPORTED_CLIENT_VERSIONS = frozenset({"0.2.0"})
+SUPPORTED_CLIENT_VERSIONS = frozenset({"0.3.2"})
 HOSTED_SERVER = "https://noema.guru"
 
 
