@@ -65,26 +65,28 @@ index 9f9393f..5d6396b 100644
 +endif()
 diff --git a/tools/server/noema-cpu-lab/NATIVE.md b/tools/server/noema-cpu-lab/NATIVE.md
 new file mode 100644
-index 0000000..46f97ed
+index 0000000..c4a5241
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/NATIVE.md
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,15 @@
 +# Separate native CPU lab target
 +
 +`noema-native-cpu-lab` is excluded from the normal build and has no install rule. Both `LLAMA_NOEMA_CPU_RECEIPT_LAB=ON` and `LLAMA_NOEMA_NATIVE_CPU_LAB=ON` plus an explicit build of `--target noema-native-cpu-lab` are required. `llama-server` does not select this entry point even when linked against the same opt-in implementation library.
 +
-+The target is currently a **trace-only test platform**. Its own entry point requires `NOEMA_CPU_NATIVE_TARGET=1` and `NOEMA_CPU_SHARED_BATCH_TRACE` pointing at an owned private scratch file. Start only with one absolute Unix socket beside the file in the same private directory, local model, exactly two parallel slots, `--n-gpu-layers 0`, and `--no-webui`. The target disables device/KV/operator and multimodal offloading, forbids speculative execution, and cannot enable the one-slot receipt writer or receipt fault mode. The trace uses native task identity and leaves the scratch file unchanged. It does not authenticate users, publish two-slot durable evidence, or qualify accelerators.
++The target is a **two-slot test platform**: trace-only by default, and the durable two-slot receipt bridge when `NOEMA_CPU_NATIVE_LEDGER_FD` is set (below). Its own entry point requires `NOEMA_CPU_NATIVE_TARGET=1` and `NOEMA_CPU_SHARED_BATCH_TRACE` pointing at an owned private scratch file. Start only with one absolute Unix socket beside the file in the same private directory, local model, exactly two parallel slots, `--n-gpu-layers 0`, and `--no-webui`. The target disables device/KV/operator and multimodal offloading, forbids speculative execution unless the lab-only `NOEMA_CPU_LAB_DRAFT_FENCE_TEST=1` is set, and cannot enable the one-slot receipt writer or receipt fault mode. The trace uses native task identity and leaves the scratch file unchanged. Trace mode alone publishes no durable evidence. Neither mode authenticates users or qualifies accelerators.
 +
 +With the additional `NOEMA_CPU_NATIVE_BIND_KEYS=1`, the scratch input is a private synthetic manifest instead of a database. Each line contains `selector owner backend generation request`, with unique selector and exact key; all keys share one backend generation. Only health and single-completion routes are registered in this mode. A one-shot `noema_trace_selector` selects a pre-provisioned exact key before enqueue. The scheduler snapshots both native task and full logical key by row, verifies them again before each render, and logs only native IDs and manifest row numbers. Slot reuse does not reassign bound keys. Selector claims are process-local and the file is read-only: restart does not preserve them. Neither manifest selectors nor trace output are production auth or terminal evidence.
 +
 +For the native retry witness, additionally set `NOEMA_CPU_NATIVE_RETRY_PROBE=1` in binding mode (incompatible with the cancellation probe). Once the scheduler makes an exact two-owner output batch, the probe injects a recoverable result **before** calling the backend, with an initial slice size of two. The existing retry path must shrink to one row, preserve the original offset, and complete the two real CPU slices with their original manifest bindings. The probe does not simulate a partially executed failing decode, prove GPU/KV rollback, or emit receipts.
 +
-+An opt-in `NOEMA_CPU_NATIVE_LEDGER_FD` in binding mode connects the scheduler to `native_ledger_peer.py` over an inherited connected Unix stream. It is incompatible with the cancel and synthetic retry probes. The trusted launcher provisions the bound scratch ledger, generation and manifest, then hands the native process one socket-pair end. The scheduler records exact claim before enqueue, immutable rows and active attempt before decode, successful CPU synchronization before accepting progress, and whole-batch fence and discard of the native view before close. Normal completion publishes only after the native slot resets and the durable ledger confirms there are no open references. One failed or timed-out event poisons the channel. Failed decodes are left unresolved, and cancellation receipts are not wired here. The lab uses scheduler-to-peer calls, not parsing logs or HTTP responses, and creates no additional listener. It is not production authentication or physical/GPU fencing.
++An opt-in `NOEMA_CPU_NATIVE_LEDGER_FD` in binding mode connects the scheduler to `native_ledger_peer.py` over an inherited connected Unix stream. It is incompatible with the cancel and synthetic retry probes. The trusted launcher provisions the bound scratch ledger, generation and manifest, then hands the native process one socket-pair end and a per-launch 32-byte key in `NOEMA_CPU_NATIVE_LEDGER_KEY` (64 hex digits; read once, then removed from the environment). Startup fails if the key is missing or malformed, if the built-in HMAC self-test (RFC 4231 case 2) fails, or if `SO_PEERCRED` on the socket does not show the same UID and the launching parent PID. Every frame carries a sequence number and an HMAC-SHA256 tag; the peer rejects a bad tag, a replayed or skipped sequence number, or an unsigned frame before touching the ledger, and each ACK is an HMAC bound to that frame's sequence number. This authenticates the channel between two same-UID processes in the lab. It does not authenticate the fence: the peer still takes `fenced=True` and `fenced_and_closed=True` from the scheduler (see #337 F7). The scheduler records exact claim before enqueue, immutable rows and active attempt before decode, successful CPU synchronization before accepting progress, and whole-batch fence and discard of the native view before close. Normal completion publishes only after the native slot resets and the durable ledger confirms there are no open references. Publication is tied to the batch that fenced the task: a completion from a batch that did not reach a clean fence and close, or from no pinned batch, drops its completion intent without an R frame and stays held. Fences synchronize the target context and, when present, the draft context. One failed or timed-out event poisons the channel. Failed decodes are left unresolved, and cancellation receipts are not wired here. The lab uses scheduler-to-peer calls, not parsing logs or HTTP responses, and creates no additional listener. It is not production authentication or physical/GPU fencing.
 +
-+Run the local `cpu-lab/run_cpu_native_durable.py` harness from the execution ledger with the existing fixture import path. It pauses both a mixed batch close and the first publication to inspect unresolved capacity directly. `run_cpu_peer_crash.py` adds the staggered peer test: A completes while B is running, the harness kills the backend before the peer commits B's next progress acknowledgement, then a native replacement completes fresh authorized work but cannot adopt B. `run_cpu_cancel_hold.py` disconnects A with a shared attempt durably active; A remains held and B receives its own completion. `run_cpu_lost_ack.py` drops the channel after committed claim or batch close but before ACK; neither proof releases the request or permits later dispatch. `run_cpu_native_tombstone.py` exercises both native claim/tombstone orderings by pausing the direct scheduler request immediately before or after durable claim commit. The tombstone is a fixture-launcher action, not an HTTP administrative route. `run_cpu_rejected_event.py` rejects each selected ledger event before its transaction (pin, submit, post-decode progress, publication) and verifies the exact durable prefix survives without a terminal receipt, including when HTTP already returned success. It does not induce a real SQLite storage fault or a native decode error. `run_cpu_sqlite_busy.py` holds a competing SQLite writer lock during publication, checks the real `SQLITE_BUSY` error and retained reservation, and compares against an unlocked control. It does not simulate disk corruption or I/O failure. Run these scripts with the local `cpu-lab` helpers and Orin fixture source on `PYTHONPATH`. Keep the existing single-slot server guard intact.
++Run the local `cpu-lab/run_cpu_native_durable.py` harness from the execution ledger with the existing fixture import path. It pauses both a mixed batch close and the first publication to inspect unresolved capacity directly. `run_cpu_peer_crash.py` adds the staggered peer test: A completes while B is running, the harness kills the backend before the peer commits B's next progress acknowledgement, then a native replacement completes fresh authorized work but cannot adopt B. `run_cpu_cancel_hold.py` disconnects A with a shared attempt durably active; A remains held and B receives its own completion. `run_cpu_lost_ack.py` drops the channel after committed claim or batch close but before ACK; neither proof releases the request or permits later dispatch. `run_cpu_native_tombstone.py` exercises both native claim/tombstone orderings by pausing the direct scheduler request immediately before or after durable claim commit. The tombstone is a fixture-launcher action, not an HTTP administrative route. `run_cpu_rejected_event.py` rejects each selected ledger event before its transaction (pin, submit, post-decode progress, publication) and verifies the exact durable prefix survives without a terminal receipt, including when HTTP already returned success. It does not induce a real SQLite storage fault. `run_cpu_decode_fault.py` uses the one-shot `NOEMA_CPU_NATIVE_FAULT_PROBE` to fail a native decode attempt, then a post-decode step right after a completion, and checks the faulted hold stays held while the next clean batch publishes; these are injected faults, not a real backend error or KV rollback. `run_cpu_sqlite_busy.py` holds a competing SQLite writer lock during publication, checks the real `SQLITE_BUSY` error and retained reservation, and compares against an unlocked control. It does not simulate disk corruption or I/O failure. `run_cpu_lost_ack.py` also withholds the ACK after committed R and W, and stalls one ACK past the 4 s deadline. `run_cpu_forged_receipt.py` covers a wrong key, a tampered frame, a forged ACK, a missing key and a socket pair created by a process other than the launcher. `run_cpu_edge_release.py` forces the empty-prompt branch (probe `empty_prompt`) and runs a context-limit stop. `run_cpu_draft_fence.py` keeps the default draft refusal and, with the opt-in, runs a CPU draft model in both lab paths. Run these scripts with the local `cpu-lab` helpers and Orin fixture source on `PYTHONPATH`. Keep the existing single-slot server guard intact.
++
++**Always-on queue change.** The decline/cancel race fix in `server-queue.cpp` and `server-queue.h` (task popped while yielding, then cancelled before it is declined) is not behind any `LLAMA_NOEMA` option. A build with both lab options OFF therefore differs from upstream 69812f63 in that path. It is an upstream-candidate change, not lab instrumentation, and the claim "default OFF build is stock" does not hold for these two files.
 diff --git a/tools/server/noema-cpu-lab/OWNERSHIP.md b/tools/server/noema-cpu-lab/OWNERSHIP.md
 new file mode 100644
-index 0000000..589b1ae
+index 0000000..3e89c46
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/OWNERSHIP.md
 @@ -0,0 +1,17 @@
@@ -104,7 +106,7 @@ index 0000000..589b1ae
 +
 +**Bound slice closure.** Pin the immutable ordered native task for each row, including repeated rows for one owner. Before execution, submit one contiguous attempt beginning at the consumed frontier. A retry requires the previous attempt to be fenced and no progress accepted; it does not assert that partially executed backend state is safe to replay. Successful resolution advances only that attempt's rows. No new attempt can include retired work. An in-flight attempt blocks discard and closure; after fencing it, the scheduler can explicitly discard the remaining suffix, without counting it as consumed. Whole-batch close still requires scheduler fence testimony. A `COMPLETED` receipt needs a consumed row for that exact task, not one for its peer. Schema v4 is for new scratch databases only; this model does not implement native GPU/KV rollback.
 +
-+**Next test seam.** Independently review the contract, then drive the native scheduler and durable ownership ledger in the same opt-in CPU test with two real requests: verify A's receipt while B is still held, then fault B and verify its hold survives replacement. Integration must restrict each generation writer to its own exact keys and prove process exclusivity before launch. The compiled server's existing receipt authority remains single-slot until that verification.
++**Next test seam.** Independently review the contract, then drive the native scheduler and durable ownership ledger in the same opt-in CPU test with two real requests: verify A's receipt while B is still held, then fault B and verify its hold survives replacement. Integration must restrict each generation writer to its own exact keys and prove process exclusivity before launch. That two-request native test now exists (`run_cpu_native_durable.py`, `run_cpu_peer_crash.py` and the other native harnesses in this directory): the separate native target publishes two-slot receipts through `native_ledger_peer.py` over an authenticated inherited channel. The standard `llama-server` entry point keeps the single-slot writer. The two-slot ledger allows one hold per owner and two in total, where the merged #333 fixture allows one hold overall; `test_333_mapping.py` pins which #333 invariants are kept and which are relaxed.
 diff --git a/tools/server/noema-cpu-lab/launch_generation.py b/tools/server/noema-cpu-lab/launch_generation.py
 new file mode 100644
 index 0000000..57738f8
@@ -188,18 +190,49 @@ index 0000000..57738f8
 +            yield db
 diff --git a/tools/server/noema-cpu-lab/native_ledger_peer.py b/tools/server/noema-cpu-lab/native_ledger_peer.py
 new file mode 100644
-index 0000000..5733bec
+index 0000000..a33b7e6
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/native_ledger_peer.py
-@@ -0,0 +1,76 @@
-+"""Trusted CPU lab peer for direct scheduler events, not a socket listener."""
+@@ -0,0 +1,128 @@
++"""Trusted CPU lab peer for direct scheduler events, not a socket listener.
++
++Each frame is `<seq> <op> <args...> <tag>` with tag = HMAC-SHA256(key,
++"N <seq> <op> <args...>") under a per-launch key the parent hands the native
++process in NOEMA_CPU_NATIVE_LEDGER_KEY. Sequence numbers start at 1 and must
++increase by one. An accepted frame is acknowledged with `Y` plus
++HMAC-SHA256(key, "A <seq> Y"); anything else gets `N`. This authenticates the
++channel, not the fence: fence testimony is still the scheduler's own claim.
++"""
++import hashlib
++import hmac
++import os
 +from threading import Event
 +from two_slot_ownership import Key, Task
 +
 +
++class UnauthenticatedFrame(AssertionError):
++    pass
++
++
++def frame_tag(key, body):
++    return hmac.new(key, b'N ' + body, hashlib.sha256).hexdigest().encode()
++
++
++def ack(key, seq):
++    return b'Y' + hmac.new(key, b'A %d Y' % seq, hashlib.sha256).hexdigest().encode()
++
++
++def sign(key, seq, frame):
++    """Reference encoder matching the native scheduler (tests only)."""
++    body = b'%d %s' % (seq, frame.encode('ascii'))
++    return body + b' ' + frame_tag(key, body) + b'\n'
++
++
 +class Peer:
-+    def __init__(self, ledger, launch, keys):
++    def __init__(self, ledger, launch, keys, mac_key=None):
 +        self.ledger, self.launch, self.keys = ledger, launch, keys
++        self.mac_key = mac_key if mac_key is not None else os.urandom(32)
++        self.seq = 0
 +        self.scheduler = ledger.scheduler(launch)
 +        self.tasks, self.attempts = {}, {}
 +        self.before_close, self.allow_close = Event(), Event()
@@ -257,15 +290,36 @@ index 0000000..5733bec
 +            return self.scheduler.publish(task)
 +        return False
 +
++    def authenticate(self, frame):
++        """Return the verified event fields, or raise before any ledger call."""
++        if not frame.endswith(b'\n') or len(frame) > 8192:
++            raise UnauthenticatedFrame('malformed scheduler frame')
++        body, _, tag = frame[:-1].rpartition(b' ')
++        seq, _, event = body.partition(b' ')
++        if not (body and event and seq.isdigit() and len(tag) == 64 and
++                hmac.compare_digest(tag, frame_tag(self.mac_key, body))):
++            raise UnauthenticatedFrame('unauthenticated scheduler frame')
++        if int(seq) != self.seq + 1:
++            raise UnauthenticatedFrame('replayed or out-of-order scheduler frame')
++        self.seq += 1
++        return event.decode('ascii').split()
++
++    def acknowledge(self, seq):
++        return ack(self.mac_key, seq)
++
 +    def serve(self, conn):
 +        try:
 +            with conn.makefile('rb') as channel:
 +                while frame := channel.readline(8193):
-+                    assert frame.endswith(b'\n') and len(frame) <= 8192
-+                    accepted = self.event(frame.decode('ascii').split())
-+                    conn.sendall(b'Y' if accepted else b'N')
++                    try:
++                        fields = self.authenticate(frame)
++                    except UnauthenticatedFrame:
++                        conn.sendall(b'N')
++                        raise
++                    accepted = self.event(fields)
++                    conn.sendall(self.acknowledge(self.seq) if accepted else b'N')
 +                    if not accepted:
-+                        raise AssertionError('durable fixture rejected scheduler event: ' + frame.decode())
++                        raise AssertionError('durable fixture rejected scheduler event: ' + ' '.join(fields) + ' ')
 +        except Exception as fault:
 +            self.error = fault
 diff --git a/tools/server/noema-cpu-lab/run_cpu_cancel_hold.py b/tools/server/noema-cpu-lab/run_cpu_cancel_hold.py
@@ -377,7 +431,7 @@ index 0000000..9a3ab09
 +    print(json.dumps(run(), indent=2))
 diff --git a/tools/server/noema-cpu-lab/run_cpu_decode_fault.py b/tools/server/noema-cpu-lab/run_cpu_decode_fault.py
 new file mode 100644
-index 0000000..09450ec
+index 0000000..9d6b788
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/run_cpu_decode_fault.py
 @@ -0,0 +1,77 @@
@@ -404,7 +458,7 @@ index 0000000..09450ec
 +        bridge = Thread(target=peer.serve, args=(rx,), daemon=True)
 +        bridge.start()
 +        try:
-+            with server(root, manifest, 'unused', name, ledger_fd=tx.fileno(), trace=True, bind_keys=True,
++            with server(root, manifest, 'unused', name, ledger_fd=tx.fileno(), ledger_key=peer.mac_key, trace=True, bind_keys=True,
 +                        native_target=True, binary=BINARY.with_name('noema-native-cpu-lab'),
 +                        fault_probe=probe) as daemon:
 +                tx.close()
@@ -458,20 +512,361 @@ index 0000000..09450ec
 +    for kind in ('decode', 'post_decode'):
 +        exercise(kind)
 +    print('PASS decode and post-decode faults retained the hold; next clean batch published only its own work')
+diff --git a/tools/server/noema-cpu-lab/run_cpu_draft_fence.py b/tools/server/noema-cpu-lab/run_cpu_draft_fence.py
+new file mode 100644
+index 0000000..d3707d5
+--- /dev/null
++++ b/tools/server/noema-cpu-lab/run_cpu_draft_fence.py
+@@ -0,0 +1,91 @@
++"""Draft-model work is fenced by the receipt paths themselves, not only by refusing drafts.
++
++Lab-only NOEMA_CPU_LAB_DRAFT_FENCE_TEST=1 lets a CPU draft model (the same
++TinyStories GGUF) load so the target+draft fence runs. Without it both lab
++paths still refuse draft execution. CPU only: this does not show accelerator
++drain.
++"""
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++import json
++import socket
++import tempfile
++from threading import Barrier, Thread
++
++from noema_orin.terminal_reservation import FixtureReservation
++from run_cpu_loopback import HERE
++from run_cpu_generation_recovery import key
++from run_cpu_native_durable import BINARY, MODEL, Key, Ledger, LaunchRegistry, Peer, body, request, server, wait_until
++
++OPT_IN = {'NOEMA_CPU_LAB_DRAFT_FENCE_TEST': '1'}
++NATIVE = dict(trace=True, bind_keys=True, native_target=True, binary=BINARY.with_name('noema-native-cpu-lab'))
++
++
++def single_slot():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-draft-') as name:
++        root = Path(name)
++        database = root / 'requests.db'
++        store = FixtureReservation.initialize(database)
++        refused, done = key('draft-refused'), key('draft-complete')
++        assert store.reserve(refused)
++        with server(root, database, 'generation-1', 'draft-single-default', draft=MODEL) as (_, endpoint):
++            status, _ = request(endpoint, '/completion', body(refused.request_id, n_predict=16))
++            assert status >= 400, status
++            assert store.status(refused) == 'RESERVED'
++        assert store.record_terminal(refused, 'NEVER_STARTED')
++        assert store.reserve(done)
++        log = HERE / 'draft-single-fence.log'
++        with server(root, database, 'generation-1', 'draft-single-fence', draft=MODEL, env_extra=OPT_IN) as (_, endpoint):
++            status, payload = request(endpoint, '/completion', body(done.request_id, n_predict=32))
++            reply = json.loads(payload)
++            assert status == 200 and reply['tokens_predicted'] == 32, status
++            assert reply['timings'].get('draft_n', 0) > 0, reply['timings']  # the draft model really ran
++            assert wait_until(lambda: store.status(done) == 'COMPLETED', 5)
++            assert wait_until(lambda: b'fenced target and draft contexts before receipt' in log.read_bytes(), 2)
++        return reply['timings']['draft_n']
++
++
++def native_ledger():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-draft-') as name:
++        root = Path(name)
++        ledger = Ledger.initialize(root / 'durable.db', bound=True)
++        launch = LaunchRegistry.provision(ledger.path, 'cpu').launch('cpu', expected=None)
++        keys = [Key(owner, 'cpu', launch.generation, 'same') for owner in ('alice', 'bob')]
++        assert all(ledger.reserve(k) for k in keys)
++        manifest = root / 'manifest.txt'
++        manifest.touch(mode=0o600)
++        manifest.write_text(''.join(f'sel{i} {k.owner} {k.backend} {k.generation} {k.request}\n' for i, k in enumerate(keys)))
++        with server(root, manifest, 'unused', 'draft-native-default', draft=MODEL, reject=True, **NATIVE):
++            pass
++        assert b'forbids speculative execution' in (HERE / 'draft-native-default.log').read_bytes()
++        peer = Peer(ledger, launch, keys)
++        peer.allow_close.set()
++        peer.release.set()
++        rx, tx = socket.socketpair()
++        with rx, tx:
++            bridge = Thread(target=peer.serve, args=(rx,), daemon=True)
++            bridge.start()
++            with server(root, manifest, 'unused', 'draft-native-fence', ledger_fd=tx.fileno(), ledger_key=peer.mac_key,
++                        draft=MODEL, env_extra=OPT_IN, **NATIVE) as (_, endpoint):
++                tx.close()
++                barrier = Barrier(2, timeout=3)
++                def run(i):
++                    barrier.wait()
++                    status, payload = request(endpoint, '/completion', body('same', n_predict=24, noema_trace_selector=f'sel{i}'))
++                    assert status == 200, (status, payload)
++                    return json.loads(payload)['timings'].get('draft_n', 0)
++                with ThreadPoolExecutor(2) as pool:
++                    drafts = list(pool.map(run, range(2)))
++                assert wait_until(lambda: all(ledger.state(k) == 'COMPLETED' for k in keys), 4), [ledger.state(k) for k in keys]
++            bridge.join(timeout=3)
++        assert peer.error is None, repr(peer.error)
++        assert sum(drafts) > 0, drafts
++        assert b'fenced target and draft contexts before batch close' in (HERE / 'draft-native-fence.log').read_bytes()
++        return drafts, peer.mixed
++
++
++if __name__ == '__main__':
++    single = single_slot()
++    drafts, mixed = native_ledger()
++    print(json.dumps({'single_slot_draft_tokens': single, 'native_draft_tokens': drafts, 'native_mixed_batches': mixed,
++                      'default_refusal_kept': True, 'receipts_after_target_and_draft_fence': True}))
+diff --git a/tools/server/noema-cpu-lab/run_cpu_edge_release.py b/tools/server/noema-cpu-lab/run_cpu_edge_release.py
+new file mode 100644
+index 0000000..46a4090
+--- /dev/null
++++ b/tools/server/noema-cpu-lab/run_cpu_edge_release.py
+@@ -0,0 +1,91 @@
++"""Completions at the edges of the native batch window, under the durable ledger.
++
++empty_prompt: the lab probe forces llama.cpp's empty-prompt branch, which sends a
++final response and releases the slot without the task ever entering a pinned
++batch. Fail-safe: the hold stays RUNNING, nothing is published for it, and the
++next clean batch publishes only its own work.
++
++context_limit: generation stops because the slot context is full. The stop is
++decided while processing the last decoded token inside a pinned batch, so the
++receipt is published after that batch's fence and close.
++"""
++from pathlib import Path
++import json
++import socket
++import tempfile
++from threading import Thread
++
++from run_cpu_loopback import HERE
++from run_cpu_native_durable import BINARY, Key, Ledger, LaunchRegistry, Peer, body, request, server, wait_until
++
++NATIVE = dict(trace=True, bind_keys=True, native_target=True, binary=BINARY.with_name('noema-native-cpu-lab'))
++
++
++def launch_pair(root):
++    ledger = Ledger.initialize(root / 'durable.db', bound=True)
++    launch = LaunchRegistry.provision(ledger.path, 'cpu').launch('cpu', expected=None)
++    keys = [Key(owner, 'cpu', launch.generation, 'same') for owner in ('alice', 'bob')]
++    assert all(ledger.reserve(k) for k in keys)
++    manifest = root / 'manifest.txt'
++    manifest.touch(mode=0o600)
++    manifest.write_text(''.join(f'sel{i} {k.owner} {k.backend} {k.generation} {k.request}\n' for i, k in enumerate(keys)))
++    peer = Peer(ledger, launch, keys)
++    peer.allow_close.set()
++    peer.release.set()
++    return ledger, keys, manifest, peer
++
++
++def with_native(root, manifest, peer, name, **extra):
++    rx, tx = socket.socketpair()
++    bridge = Thread(target=peer.serve, args=(rx,), daemon=True)
++    bridge.start()
++    return rx, tx, bridge, server(root, manifest, 'unused', name, ledger_fd=tx.fileno(), ledger_key=peer.mac_key,
++                                  **NATIVE, **extra)
++
++
++def empty_prompt():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-edge-') as name:
++        root = Path(name)
++        ledger, (a, b), manifest, peer = launch_pair(root)
++        rx, tx, bridge, ctx = with_native(root, manifest, peer, 'native-edge-empty', fault_probe='empty_prompt')
++        with rx, tx, ctx as (daemon, endpoint):
++            tx.close()
++            status, payload = request(endpoint, '/completion', body('same', noema_trace_selector='sel0'))
++            # HTTP 200 with no generated tokens; not evidence of execution.
++            assert status == 200 and json.loads(payload)['tokens_predicted'] == 0, (status, payload)
++            assert b'empty prompt - releasing slot' in (HERE / 'native-edge-empty.log').read_bytes()
++            status, payload = request(endpoint, '/completion', body('same', noema_trace_selector='sel1'))
++            assert status == 200 and json.loads(payload)['tokens_predicted'] == 8, status
++            assert wait_until(lambda: ledger.state(b) == 'COMPLETED', 4), (ledger.state(b), repr(peer.error))
++            assert ledger.state(a) == 'RUNNING', ledger.state(a)
++            assert not ledger.reserve(Key('alice', 'alt', 'other', 'fallback'))
++            assert daemon.poll() is None
++        bridge.join(timeout=3)
++        assert peer.error is None, repr(peer.error)
++        assert Ledger(ledger.path).state(a) == 'RUNNING'
++
++
++def context_limit():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-edge-') as name:
++        root = Path(name)
++        ledger, (a, b), manifest, peer = launch_pair(root)
++        rx, tx, bridge, ctx = with_native(root, manifest, peer, 'native-edge-context', ctx_size=512)
++        with rx, tx, ctx as (daemon, endpoint):
++            tx.close()
++            status, payload = request(endpoint, '/completion', body('same', n_predict=-1, noema_trace_selector='sel0'))
++            reply = json.loads(payload)
++            assert status == 200 and reply['stop_type'] == 'limit', (status, reply.get('stop_type'))
++            assert 0 < reply['tokens_predicted'] < 512, reply['tokens_predicted']
++            assert wait_until(lambda: ledger.state(a) == 'COMPLETED', 4), (ledger.state(a), repr(peer.error))
++            log = (HERE / 'native-edge-context.log').read_bytes()
++            assert b'context shift is disabled' not in log
++            assert ledger.state(b) == 'RESERVED'
++        bridge.join(timeout=3)
++        assert peer.error is None, repr(peer.error)
++        return reply['tokens_predicted']
++
++
++if __name__ == '__main__':
++    empty_prompt()
++    tokens = context_limit()
++    print(f'PASS empty-prompt completion stayed held; context-limit stop after {tokens} tokens published after its fence')
+diff --git a/tools/server/noema-cpu-lab/run_cpu_forged_receipt.py b/tools/server/noema-cpu-lab/run_cpu_forged_receipt.py
+new file mode 100644
+index 0000000..c7d0402
+--- /dev/null
++++ b/tools/server/noema-cpu-lab/run_cpu_forged_receipt.py
+@@ -0,0 +1,134 @@
++"""Native-to-ledger authentication: wrong key, tampering, forged ACK, missing key, foreign peer."""
++from pathlib import Path
++import json
++import os
++import socket
++import subprocess
++import sys
++import tempfile
++from threading import Thread
++
++from run_cpu_loopback import HERE
++from run_cpu_native_durable import BINARY, Key, Ledger, LaunchRegistry, Peer, body, request, server
++from run_cpu_peer_crash import native_with_peer
++from native_ledger_peer import UnauthenticatedFrame
++
++NATIVE = BINARY.with_name('noema-native-cpu-lab')
++OPTIONS = dict(trace=True, bind_keys=True, native_target=True, binary=NATIVE)
++
++
++class WrongKeyPeer(Peer):
++    """Native process gets a different launch key than the one the peer checks."""
++
++
++class TamperPeer(Peer):
++    def authenticate(self, frame):
++        return super().authenticate(frame.replace(b' alice ', b' bob   ', 1))
++
++
++class ForgedAckPeer(Peer):
++    def acknowledge(self, seq):
++        return b'Y' + b'0' * 64
++
++
++def setup(root):
++    ledger = Ledger.initialize(root / 'durable.db', bound=True)
++    launch = LaunchRegistry.provision(ledger.path, 'cpu').launch('cpu', expected=None)
++    keys = [Key(owner, 'cpu', launch.generation, 'same') for owner in ('alice', 'bob')]
++    assert all(ledger.reserve(key) for key in keys)
++    return ledger, launch, keys
++
++
++def manifest(root, keys):
++    path = root / 'manifest.txt'
++    path.touch(mode=0o600)
++    path.write_text(''.join(f'sel{i} {k.owner} {k.backend} {k.generation} {k.request}\n' for i, k in enumerate(keys)))
++    return path
++
++
++def channel_case(cls, expect_a):
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-auth-') as name:
++        root = Path(name)
++        ledger, launch, keys = setup(root)
++        peer = cls(ledger, launch, keys)
++        real_key = peer.mac_key
++        if cls is WrongKeyPeer:
++            peer.mac_key = os.urandom(32)  # the native process still signs with real_key below
++        replies = []
++        rx, tx = socket.socketpair()
++        with rx, tx:
++            bridge = Thread(target=peer.serve, args=(rx,), daemon=True)
++            bridge.start()
++            with server(root, manifest(root, keys), 'unused', 'native-auth-' + cls.__name__.lower(),
++                        ledger_fd=tx.fileno(), ledger_key=real_key, **OPTIONS) as (daemon, endpoint):
++                tx.close()
++                status, payload = request(endpoint, '/completion', body('same', noema_trace_selector='sel0'))
++                assert status >= 400, status
++                replies.append(payload)
++                assert request(endpoint, '/completion', body('same', noema_trace_selector='sel1'))[0] == 400
++                assert ledger.state(keys[0]) == expect_a, ledger.state(keys[0])
++                assert ledger.state(keys[1]) == 'RESERVED'
++            bridge.join(timeout=3)
++        if cls is not ForgedAckPeer:
++            assert isinstance(peer.error, UnauthenticatedFrame), repr(peer.error)
++        assert b'CPU native ledger event rejected or timed out' in replies[0], replies
++        reopened = Ledger(ledger.path)
++        assert reopened.state(keys[0]) == expect_a and reopened.state(keys[1]) == 'RESERVED'
++
++
++def missing_key_case():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-auth-') as name:
++        root = Path(name)
++        ledger, launch, keys = setup(root)
++        rx, tx = socket.socketpair()
++        with rx, tx:
++            with server(root, manifest(root, keys), 'unused', 'native-auth-missing-key', ledger_fd=tx.fileno(),
++                        reject=True, **OPTIONS):
++                pass
++        assert b'requires a valid per-launch key' in (HERE / 'native-auth-missing-key.log').read_bytes()
++        assert all(ledger.state(key) == 'RESERVED' for key in keys)
++
++
++FOREIGN = r'''
++import socket, sys
++rx, tx = socket.socketpair()
++link = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
++link.connect(sys.argv[1])
++socket.send_fds(link, [b'x'], [tx.fileno()])
++link.recv(1)
++'''
++
++
++def foreign_peer_case():
++    """A socket pair created by a process other than the launcher is refused (peer PID check)."""
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-auth-') as name:
++        root = Path(name)
++        ledger, launch, keys = setup(root)
++        rendezvous = root / 'fd.sock'
++        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
++            listener.bind(str(rendezvous))
++            listener.listen(1)
++            helper = subprocess.Popen([sys.executable, '-c', FOREIGN, str(rendezvous)])
++            conn, _ = listener.accept()
++            with conn:
++                _, fds, _, _ = socket.recv_fds(conn, 1, 1)
++                foreign = fds[0]
++                try:
++                    with server(root, manifest(root, keys), 'unused', 'native-auth-foreign-peer', ledger_fd=foreign,
++                                ledger_key=os.urandom(32), reject=True, **OPTIONS):
++                        pass
++                finally:
++                    os.close(foreign)
++                    conn.sendall(b'x')
++            helper.wait(timeout=5)
++        assert b'SO_PEERCRED uid/pid mismatch' in (HERE / 'native-auth-foreign-peer.log').read_bytes()
++        assert all(ledger.state(key) == 'RESERVED' for key in keys)
++
++
++if __name__ == '__main__':
++    channel_case(WrongKeyPeer, 'RESERVED')
++    channel_case(TamperPeer, 'RESERVED')
++    channel_case(ForgedAckPeer, 'RUNNING')
++    missing_key_case()
++    foreign_peer_case()
++    print('PASS wrong key, tampered frame, forged ACK, missing key and foreign peer all failed closed')
 diff --git a/tools/server/noema-cpu-lab/run_cpu_lost_ack.py b/tools/server/noema-cpu-lab/run_cpu_lost_ack.py
 new file mode 100644
-index 0000000..22fbf2c
+index 0000000..f9d4aa4
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/run_cpu_lost_ack.py
-@@ -0,0 +1,61 @@
-+"""Committed claim or batch close with no acknowledgement cannot release work."""
+@@ -0,0 +1,144 @@
++"""Committed events with no acknowledgement, or a late one, cannot release work.
++
++Covers lost ACKs after commit for C, F, R and W, and a stalled peer whose ACK
++arrives after the native 4 s deadline.
++"""
 +from contextlib import closing
++import json
++import time
 +from pathlib import Path
 +import socket
 +import sqlite3
 +import tempfile
 +
 +from run_cpu_peer_crash import Key, Ledger, LaunchRegistry, Peer, body, native_with_peer, request
++from run_cpu_loopback import LocalHTTP, wait_until
 +
 +
 +class WithheldAck(Exception):
@@ -483,6 +878,7 @@ index 0000000..22fbf2c
 +        super().__init__(ledger, launch, keys)
 +        self.cutoff = cutoff
 +        self.events = []
++        self.release.set()
 +
 +    def serve(self, conn):
 +        self.conn = conn
@@ -497,6 +893,63 @@ index 0000000..22fbf2c
 +        return accepted
 +
 +
++class StallPeer(Peer):
++    """Commits the first A, then answers only after the native deadline."""
++    def __init__(self, ledger, launch, keys):
++        super().__init__(ledger, launch, keys)
++        self.events = []
++        self.stalled = None
++        self.release.set()
++
++    def acknowledge(self, seq):
++        if self.events[-1] == 'A' and self.stalled is None:
++            started = time.monotonic()
++            time.sleep(5)
++            self.stalled = time.monotonic() - started
++        return super().acknowledge(seq)
++
++    def event(self, fields):
++        self.events.append(fields[0])
++        return super().event(fields)
++
++
++def slow_request(endpoint, payload):
++    conn = LocalHTTP(endpoint)
++    conn.timeout = 15
++    try:
++        conn.request('POST', '/completion', json.dumps(payload), {'Content-Type': 'application/json'})
++        with conn.getresponse() as reply:
++            return reply.status, reply.read(65537)
++    finally:
++        conn.close()
++
++
++def stall():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-ack-') as name:
++        root = Path(name)
++        ledger = Ledger.initialize(root / 'durable.db', bound=True)
++        launch = LaunchRegistry.provision(ledger.path, 'cpu').launch('cpu', expected=None)
++        a = Key('alice', 'cpu', launch.generation, 'first')
++        b = Key('bob', 'cpu', launch.generation, 'later')
++        assert ledger.reserve(a) and ledger.reserve(b)
++        peer = StallPeer(ledger, launch, [a, b])
++        with native_with_peer(root, 'native-lost-ack-stall', peer) as (_, endpoint):
++            started = time.monotonic()
++            code, _ = slow_request(endpoint, body('first', n_predict=16, noema_trace_selector='sel0'))
++            waited = time.monotonic() - started
++            assert code >= 400, code
++            assert 3.5 <= waited < 5, waited  # native gave up at its 4 s deadline, before the late ACK
++            time.sleep(1.5)  # let the late, validly signed ACK arrive on the poisoned channel
++            assert request(endpoint, '/completion', body('later', noema_trace_selector='sel1'))[0] == 400
++            assert ledger.state(a) == 'RUNNING' and ledger.state(b) == 'RESERVED'
++        assert peer.stalled is not None and peer.stalled >= 5
++        assert peer.events[:4] == ['C', 'P', 'S', 'A'] and 'F' not in peer.events, peer.events
++        with closing(sqlite3.connect(ledger.path)) as db:
++            assert db.execute('SELECT fenced FROM batch').fetchall() == [(0,)]
++        reopened = Ledger(ledger.path)
++        assert reopened.state(a) == 'RUNNING' and reopened.state(b) == 'RESERVED'
++
++
 +def exercise(cutoff):
 +    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-ack-') as name:
 +        root = Path(name)
@@ -507,24 +960,42 @@ index 0000000..22fbf2c
 +        b = Key('bob', 'cpu', launch.generation, 'later')
 +        assert ledger.reserve(a) and ledger.reserve(b)
 +        peer = AckPeer(ledger, launch, [a, b], cutoff)
++        expected = {'C': 'RUNNING', 'F': 'RUNNING', 'R': 'RETIRED', 'W': 'COMPLETED'}[cutoff]
 +        with native_with_peer(root, 'native-lost-ack-' + cutoff.lower(), peer) as (_, endpoint):
 +            code, _ = request(endpoint, '/completion', body('first', n_predict=16, noema_trace_selector='sel0'))
-+            assert code >= 400, code
++            # R and W come after the final HTTP reply was queued (nit F8): 200 there is not evidence.
++            assert (code == 200) if cutoff in ('R', 'W') else (code >= 400), code
++            assert wait_until(lambda: peer.error is not None, 4)
 +            assert isinstance(peer.error, WithheldAck), repr(peer.error)
 +            assert request(endpoint, '/completion', body('later', noema_trace_selector='sel1'))[0] == 400
-+            assert ledger.state(a) == 'RUNNING' and ledger.state(b) == 'RESERVED'
-+        assert peer.events == (['C'] if cutoff == 'C' else ['C', 'P', 'S', 'A', 'F']), peer.events
++            assert ledger.state(a) == expected and ledger.state(b) == 'RESERVED', ledger.state(a)
++        if cutoff == 'C':
++            assert peer.events == ['C'], peer.events
++        elif cutoff == 'F':
++            assert peer.events == ['C', 'P', 'S', 'A', 'F'], peer.events
++        else:
++            assert peer.events[-1] == cutoff and peer.events.count('R') == 1, peer.events
++            assert peer.events[-2:] == (['F', 'R'] if cutoff == 'R' else ['R', 'W']), peer.events
 +        with closing(sqlite3.connect(ledger.path)) as db:
-+            assert db.execute('SELECT fenced FROM batch').fetchall() == ([] if cutoff == 'C' else [(1,)])
++            fenced = db.execute('SELECT fenced FROM batch').fetchall()
++        if cutoff == 'C':
++            assert fenced == []
++        else:
++            assert fenced and all(row == (1,) for row in fenced), fenced
 +        reopened = Ledger(ledger.path)
-+        assert reopened.state(a) == 'RUNNING' and reopened.state(b) == 'RESERVED'
++        assert reopened.state(a) == expected and reopened.state(b) == 'RESERVED'
++        if cutoff == 'W':
++            # Durable truth is COMPLETED even though the native side saw a failure and stopped.
++            assert reopened.reserve(Key('alice', 'alt', 'other', 'fallback'))
++            return
 +        assert not reopened.reserve(Key('alice', 'alt', 'other', 'fallback'))
 +
 +
 +if __name__ == '__main__':
-+    exercise('C')
-+    exercise('F')
-+    print('PASS committed claim/close with lost ACK retained holds and blocked later dispatch')
++    for point in ('C', 'F', 'R', 'W'):
++        exercise(point)
++    stall()
++    print('PASS lost ACK after committed C, F, R and W, and a late ACK past the 4 s deadline, released nothing')
 diff --git a/tools/server/noema-cpu-lab/run_cpu_native_tombstone.py b/tools/server/noema-cpu-lab/run_cpu_native_tombstone.py
 new file mode 100644
 index 0000000..c0a75b0
@@ -610,7 +1081,7 @@ index 0000000..c0a75b0
 +    print('PASS tombstone won before exact claim; claim won before enqueue; peer unchanged')
 diff --git a/tools/server/noema-cpu-lab/run_cpu_peer_crash.py b/tools/server/noema-cpu-lab/run_cpu_peer_crash.py
 new file mode 100644
-index 0000000..bfb99e6
+index 0000000..6647770
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/run_cpu_peer_crash.py
 @@ -0,0 +1,143 @@
@@ -675,7 +1146,7 @@ index 0000000..bfb99e6
 +        bridge = Thread(target=peer.serve, args=(rx,), daemon=True)
 +        bridge.start()
 +        try:
-+            with server(root, manifest, 'unused', name, ledger_fd=tx.fileno(), trace=True,
++            with server(root, manifest, 'unused', name, ledger_fd=tx.fileno(), ledger_key=peer.mac_key, trace=True,
 +                        bind_keys=True, native_target=True, binary=BINARY.with_name('noema-native-cpu-lab')) as daemon:
 +                tx.close()
 +                yield daemon
@@ -917,6 +1388,139 @@ index 0000000..8929d50
 +    exercise(True)
 +    exercise(False)
 +    print('PASS SQLITE_BUSY retained exact hold; unlocked control published receipt')
+diff --git a/tools/server/noema-cpu-lab/test_333_mapping.py b/tools/server/noema-cpu-lab/test_333_mapping.py
+new file mode 100644
+index 0000000..72212e9
+--- /dev/null
++++ b/tools/server/noema-cpu-lab/test_333_mapping.py
+@@ -0,0 +1,127 @@
++"""Executable map from the two-slot ledger to the merged #333 single-hold fixture.
++
++Each test drives the same scenario through Orin's FixtureReservation (#333,
++normative for Orin) and the two-slot Ledger, and asserts where they agree and
++where the two-slot model deliberately differs. See MAPPING-333.md in the Orin
++review carrier. Needs the Orin source on PYTHONPATH.
++"""
++from pathlib import Path
++import tempfile
++import unittest
++
++from noema_orin.terminal_reservation import FixtureReservation, WorkKey
++from two_slot_ownership import Key, Ledger, Task
++
++
++class MappingTests(unittest.TestCase):
++    def setUp(self):
++        scratch = tempfile.TemporaryDirectory()
++        self.addCleanup(scratch.cleanup)
++        root = Path(scratch.name)
++        self.single = FixtureReservation.initialize(root / 'single.db')
++        self.two = Ledger.initialize(root / 'two.db')
++
++    @staticmethod
++    def wk(request, generation='g1', backend='cpu'):
++        return WorkKey('lab', backend, generation, request)
++
++    @staticmethod
++    def tk(request, generation='g1', owner='alice', backend='cpu'):
++        return Key(owner, backend, generation, request)
++
++    def two_complete(self, task, label):
++        self.assertTrue(self.two.pin('cpu', task.key.generation, label, [task]))
++        self.assertTrue(self.two.retire('cpu', task.key.generation, task, 'COMPLETED'))
++        self.assertTrue(self.two.finish_batch('cpu', task.key.generation, label, fenced_and_closed=True))
++        return self.two.publish('cpu', task.key.generation, task)
++
++    def test_kept_one_hold_per_owner_blocks_second_request(self):
++        self.assertTrue(self.single.reserve(self.wk('r1')))
++        self.assertFalse(self.single.reserve(self.wk('r2')))
++        self.assertTrue(self.two.reserve(self.tk('r1')))
++        self.assertFalse(self.two.reserve(self.tk('r2')))
++
++    def test_kept_new_generation_does_not_revoke_running_hold(self):
++        self.assertTrue(self.single.reserve(self.wk('r1')) and self.single.claim(self.wk('r1')))
++        self.assertFalse(self.single.reserve(self.wk('r2', generation='g2')))
++        task = Task(self.tk('r1'), 7)
++        self.assertTrue(self.two.reserve(task.key) and self.two.claim('cpu', 'g1', task))
++        self.assertFalse(self.two.reserve(self.tk('r2', generation='g2')))
++        self.assertEqual(self.single.status(self.wk('r1')), 'RUNNING')
++        self.assertEqual(self.two.state(task.key), 'RUNNING')
++
++    def test_kept_exact_generation_required_for_claim_and_terminal(self):
++        self.assertTrue(self.single.reserve(self.wk('r1')))
++        self.assertFalse(self.single.claim(self.wk('r1', generation='g2')))
++        self.assertTrue(self.two.reserve(self.tk('r1')))
++        self.assertFalse(self.two.claim('cpu', 'g2', Task(self.tk('r1'), 1)))
++        self.assertFalse(self.two.claim('cpu', 'g1', Task(self.tk('r1', generation='g2'), 1)))
++        self.assertTrue(self.single.claim(self.wk('r1')))
++        self.assertFalse(self.single.record_terminal(self.wk('r1', generation='g2'), 'COMPLETED'))
++        task = Task(self.tk('r1'), 1)
++        self.assertTrue(self.two.claim('cpu', 'g1', task))
++        self.assertFalse(self.two.retire('cpu', 'g2', task, 'COMPLETED'))
++
++    def test_kept_never_started_only_from_reserved_and_blocks_claim(self):
++        self.assertTrue(self.single.reserve(self.wk('r1')))
++        self.assertTrue(self.single.record_terminal(self.wk('r1'), 'NEVER_STARTED'))
++        self.assertTrue(self.single.record_terminal(self.wk('r1'), 'NEVER_STARTED'))
++        self.assertFalse(self.single.claim(self.wk('r1')))
++        self.assertTrue(self.two.reserve(self.tk('r1')))
++        self.assertTrue(self.two.retire_before_submit('cpu', 'g1', self.tk('r1')))
++        self.assertTrue(self.two.retire_before_submit('cpu', 'g1', self.tk('r1')))
++        self.assertFalse(self.two.claim('cpu', 'g1', Task(self.tk('r1'), 1)))
++        self.assertTrue(self.single.reserve(self.wk('r2')) and self.single.claim(self.wk('r2')))
++        self.assertFalse(self.single.record_terminal(self.wk('r2'), 'NEVER_STARTED'))
++        task = Task(self.tk('r2'), 2)
++        self.assertTrue(self.two.reserve(task.key) and self.two.claim('cpu', 'g1', task))
++        self.assertFalse(self.two.retire_before_submit('cpu', 'g1', task.key))
++
++    def test_kept_terminal_only_for_started_work_and_replay_is_idempotent(self):
++        self.assertTrue(self.single.reserve(self.wk('r1')))
++        self.assertFalse(self.single.record_terminal(self.wk('r1'), 'COMPLETED'))
++        self.assertTrue(self.single.claim(self.wk('r1')))
++        self.assertTrue(self.single.record_terminal(self.wk('r1'), 'COMPLETED'))
++        self.assertTrue(self.single.record_terminal(self.wk('r1'), 'COMPLETED'))
++        self.assertFalse(self.single.record_terminal(self.wk('r1'), 'CANCELLED_EXECUTION_ENDED'))
++        task = Task(self.tk('r1'), 1)
++        self.assertTrue(self.two.reserve(task.key))
++        self.assertFalse(self.two.retire('cpu', 'g1', task, 'COMPLETED'))
++        self.assertTrue(self.two.claim('cpu', 'g1', task))
++        self.assertTrue(self.two_complete(task, 'b1'))
++        self.assertTrue(self.two.publish('cpu', 'g1', task))
++        self.assertFalse(self.two.retire('cpu', 'g1', task, 'CANCELLED_EXECUTION_ENDED'))
++        self.assertEqual(self.single.status(self.wk('r1')), 'COMPLETED')
++        self.assertEqual(self.two.state(task.key), 'COMPLETED')
++
++    def test_relaxed_two_owners_hold_at_once_where_333_allows_one(self):
++        self.assertTrue(self.single.reserve(self.wk('a')))
++        self.assertFalse(self.single.reserve(WorkKey('other-scope', 'cpu', 'g1', 'b')))
++        self.assertTrue(self.two.reserve(self.tk('a', owner='alice')))
++        self.assertTrue(self.two.reserve(self.tk('b', owner='bob')))
++        self.assertFalse(self.two.reserve(self.tk('c', owner='carol')))
++
++    def test_added_retired_still_holds_until_every_batch_is_fenced(self):
++        task = Task(self.tk('r1'), 1)
++        self.assertTrue(self.two.reserve(task.key) and self.two.claim('cpu', 'g1', task))
++        self.assertTrue(self.two.pin('cpu', 'g1', 'b1', [task]))
++        self.assertTrue(self.two.retire('cpu', 'g1', task, 'COMPLETED'))
++        self.assertEqual(self.two.state(task.key), 'RETIRED')
++        self.assertFalse(self.two.publish('cpu', 'g1', task))
++        self.assertFalse(self.two.reserve(self.tk('r2')))
++        self.assertTrue(self.two.finish_batch('cpu', 'g1', 'b1', fenced_and_closed=True))
++        self.assertTrue(self.two.publish('cpu', 'g1', task))
++        self.assertTrue(self.two.reserve(self.tk('r2')))
++
++    def test_added_completion_requires_a_recorded_batch(self):
++        self.assertTrue(self.single.reserve(self.wk('r1')) and self.single.claim(self.wk('r1')))
++        self.assertTrue(self.single.record_terminal(self.wk('r1'), 'COMPLETED'))
++        task = Task(self.tk('r1'), 1)
++        self.assertTrue(self.two.reserve(task.key) and self.two.claim('cpu', 'g1', task))
++        self.assertTrue(self.two.retire('cpu', 'g1', task, 'COMPLETED'))
++        self.assertFalse(self.two.publish('cpu', 'g1', task))
++        self.assertEqual(self.two.state(task.key), 'RETIRED')
++
++
++if __name__ == '__main__':
++    unittest.main()
 diff --git a/tools/server/noema-cpu-lab/test_bound_dispatch.py b/tools/server/noema-cpu-lab/test_bound_dispatch.py
 new file mode 100644
 index 0000000..14e95aa
@@ -1188,6 +1792,110 @@ index 0000000..36b5aa5
 +            raise RuntimeError('fault')
 +        with self.registry.writer(first) as db:
 +            self.assertEqual(db.execute('SELECT state FROM test_hold').fetchone(), ('RUNNING',))
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tools/server/noema-cpu-lab/test_ledger_auth.py b/tools/server/noema-cpu-lab/test_ledger_auth.py
+new file mode 100644
+index 0000000..ca075d4
+--- /dev/null
++++ b/tools/server/noema-cpu-lab/test_ledger_auth.py
+@@ -0,0 +1,98 @@
++"""Forged, tampered, replayed and unsigned scheduler frames change nothing."""
++from pathlib import Path
++import os
++import socket
++import tempfile
++from threading import Thread
++import unittest
++
++from launch_generation import LaunchRegistry
++from native_ledger_peer import Peer, UnauthenticatedFrame, ack, sign
++from two_slot_ownership import Key, Ledger
++
++
++class LedgerAuthTests(unittest.TestCase):
++    def setUp(self):
++        scratch = tempfile.TemporaryDirectory()
++        self.addCleanup(scratch.cleanup)
++        root = Path(scratch.name)
++        self.ledger = Ledger.initialize(root / 'durable.db', bound=True)
++        launch = LaunchRegistry.provision(self.ledger.path, 'cpu').launch('cpu', expected=None)
++        self.a, self.b = self.keys = [Key(o, 'cpu', launch.generation, 'same') for o in ('alice', 'bob')]
++        for key in self.keys:
++            self.assertTrue(self.ledger.reserve(key))
++        self.key = os.urandom(32)
++        self.peer = Peer(self.ledger, launch, self.keys, mac_key=self.key)
++        self.native, far = socket.socketpair()
++        self.addCleanup(self.native.close)
++        self.bridge = Thread(target=self.peer.serve, args=(far,), daemon=True)
++        self.bridge.start()
++        self.addCleanup(far.close)
++        self.native.settimeout(3)
++
++    def claim_frame(self, index, native):
++        k = self.keys[index]
++        return f'C {native} {index} {k.owner} {k.backend} {k.generation} {k.request}'
++
++    def send(self, raw):
++        self.native.sendall(raw)
++        first = self.native.recv(1)
++        return first + (self.native.recv(64, socket.MSG_WAITALL) if first == b'Y' else b'')
++
++    def finish(self):
++        self.native.shutdown(socket.SHUT_WR)
++        self.bridge.join(3)
++        self.assertFalse(self.bridge.is_alive())
++
++    def test_signed_frame_is_accepted_with_sequence_bound_ack(self):
++        self.assertEqual(self.send(sign(self.key, 1, self.claim_frame(0, 11))), ack(self.key, 1))
++        self.assertEqual(self.send(sign(self.key, 2, self.claim_frame(1, 12))), ack(self.key, 2))
++        self.assertNotEqual(ack(self.key, 1), ack(self.key, 2))
++        self.finish()
++        self.assertIsNone(self.peer.error)
++        self.assertEqual([self.ledger.state(k) for k in self.keys], ['RUNNING', 'RUNNING'])
++
++    def test_tampered_frame_is_rejected_before_the_ledger(self):
++        raw = sign(self.key, 1, self.claim_frame(0, 11)).replace(b'C 11 0', b'C 99 0')
++        self.assertEqual(self.send(raw), b'N')
++        self.finish()
++        self.assertIsInstance(self.peer.error, UnauthenticatedFrame)
++        self.assertEqual(self.ledger.state(self.a), 'RESERVED')
++
++    def test_frame_signed_with_another_key_is_rejected(self):
++        self.assertEqual(self.send(sign(os.urandom(32), 1, self.claim_frame(0, 11))), b'N')
++        self.finish()
++        self.assertIsInstance(self.peer.error, UnauthenticatedFrame)
++        self.assertEqual(self.ledger.state(self.a), 'RESERVED')
++
++    def test_replayed_sequence_is_rejected_and_stops_the_channel(self):
++        raw = sign(self.key, 1, self.claim_frame(0, 11))
++        self.assertEqual(self.send(raw), ack(self.key, 1))
++        self.assertEqual(self.send(raw), b'N')
++        self.finish()
++        self.assertIn('replayed', str(self.peer.error))
++        self.assertEqual(self.ledger.state(self.b), 'RESERVED')
++
++    def test_skipped_sequence_is_rejected(self):
++        self.assertEqual(self.send(sign(self.key, 2, self.claim_frame(0, 11))), b'N')
++        self.finish()
++        self.assertIsInstance(self.peer.error, UnauthenticatedFrame)
++        self.assertEqual(self.ledger.state(self.a), 'RESERVED')
++
++    def test_unsigned_and_malformed_frames_are_rejected(self):
++        self.assertEqual(self.send((self.claim_frame(0, 11) + '\n').encode()), b'N')
++        self.finish()
++        self.assertIsInstance(self.peer.error, UnauthenticatedFrame)
++        self.assertEqual(self.ledger.state(self.a), 'RESERVED')
++
++    def test_forged_publication_cannot_complete_claimed_work(self):
++        self.assertEqual(self.send(sign(self.key, 1, self.claim_frame(0, 11))), ack(self.key, 1))
++        forged = sign(os.urandom(32), 2, 'R 11')
++        self.assertEqual(self.send(forged), b'N')
++        self.finish()
++        self.assertIsInstance(self.peer.error, UnauthenticatedFrame)
++        self.assertEqual(self.ledger.state(self.a), 'RUNNING')
 +
 +
 +if __name__ == '__main__':
@@ -1757,16 +2465,17 @@ index 0000000..65ea6ad
 +        return self._ledger.publish(*self._epoch, task, _launch=self._launch)
 diff --git a/tools/server/noema-cpu-receipt-lab.h b/tools/server/noema-cpu-receipt-lab.h
 new file mode 100644
-index 0000000..0febf3c
+index 0000000..ec13e1d
 --- /dev/null
 +++ b/tools/server/noema-cpu-receipt-lab.h
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,193 @@
 +#pragma once
 +
 +// CPU lab only, builds explicitly with LLAMA_NOEMA_CPU_RECEIPT_LAB. A private
 +// fixture database is the trust boundary; this is not a production protocol.
 +#include "llama.h"
 +#include <sqlite3.h>
++#include <cstdio>
 +#include <cstdlib>
 +#include <filesystem>
 +#include <sys/stat.h>
@@ -1786,6 +2495,21 @@ index 0000000..0febf3c
 +};
 +inline std::mutex mutex;
 +inline std::map<int, tracked> active;
++
++// Fence every execution domain that can hold submitted work for a slot: the
++// target context and, when present, the draft context. The receipt and
++// publication paths call this instead of relying on the lab refusing drafts.
++inline void fence(llama_context * target, llama_context * draft) {
++    if (target) { llama_synchronize(target); }
++    if (draft) { llama_synchronize(draft); }
++}
++
++// Lab-only opt-in that lets a draft model load so the draft fence can be
++// exercised. Default stays refused in both lab paths.
++inline bool draft_fence_test() {
++    const auto * value = std::getenv("NOEMA_CPU_LAB_DRAFT_FENCE_TEST");
++    return value && std::string_view(value) == "1";
++}
 +
 +inline const char * database_path() {
 +    const auto * path = std::getenv("NOEMA_CPU_RECEIPT_LAB_DB");
@@ -1902,10 +2626,11 @@ index 0000000..0febf3c
 +        work = it->second;
 +        active.erase(it);
 +    }
-+    if (work.terminal.empty() || !target || draft) { return; }
++    if (work.terminal.empty() || !target) { return; }
 +    // No renderable batch window remains. The reservation stays held until
-+    // synchronization and the exact durable transition have both succeeded.
-+    llama_synchronize(target);
++    // the target and draft fences and the exact durable transition succeed.
++    fence(target, draft);
++    if (draft) { std::fprintf(stderr, "CPU receipt lab: fenced target and draft contexts before receipt\n"); }
 +    transition(work.key, "RUNNING", work.terminal.c_str());
 +}
 +
@@ -1935,6 +2660,144 @@ index 0000000..0febf3c
 +        }
 +    }
 +    retired(task, target, draft);
++}
++}
+diff --git a/tools/server/noema-lab-hmac.h b/tools/server/noema-lab-hmac.h
+new file mode 100644
+index 0000000..9bd0e7d
+--- /dev/null
++++ b/tools/server/noema-lab-hmac.h
+@@ -0,0 +1,132 @@
++#pragma once
++
++// CPU lab only: dependency-free SHA-256 and HMAC-SHA256 (FIPS 180-4, RFC 2104)
++// for authenticating scheduler-to-ledger frames. Not a production primitive.
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <cstring>
++#include <string>
++#include <string_view>
++
++namespace noema_lab_hmac {
++using digest = std::array<uint8_t, 32>;
++
++struct sha256 {
++    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
++    uint8_t block[64] = {};
++    size_t used = 0;
++    uint64_t bits = 0;
++
++    static uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
++
++    void compress(const uint8_t * p) {
++        static const uint32_t k[64] = {
++            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
++            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
++            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
++            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
++            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
++            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
++            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
++            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
++        uint32_t w[64];
++        for (int i = 0; i < 16; ++i) {
++            w[i] = (uint32_t(p[4 * i]) << 24) | (uint32_t(p[4 * i + 1]) << 16) | (uint32_t(p[4 * i + 2]) << 8) | p[4 * i + 3];
++        }
++        for (int i = 16; i < 64; ++i) {
++            const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
++            const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
++            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++        }
++        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
++        for (int i = 0; i < 64; ++i) {
++            const uint32_t t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
++            const uint32_t t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
++            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
++        }
++        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
++    }
++
++    void update(const uint8_t * data, size_t size) {
++        bits += uint64_t(size) * 8;
++        while (size > 0) {
++            const size_t take = std::min(size, sizeof(block) - used);
++            std::memcpy(block + used, data, take);
++            used += take; data += take; size -= take;
++            if (used == sizeof(block)) { compress(block); used = 0; }
++        }
++    }
++
++    digest finish() {
++        const uint64_t total = bits;
++        const uint8_t pad = 0x80;
++        update(&pad, 1);
++        const uint8_t zero = 0;
++        while (used != 56) { update(&zero, 1); }
++        uint8_t length[8];
++        for (int i = 0; i < 8; ++i) { length[i] = uint8_t(total >> (56 - 8 * i)); }
++        update(length, 8);
++        digest out{};
++        for (int i = 0; i < 8; ++i) {
++            out[4 * i] = uint8_t(h[i] >> 24); out[4 * i + 1] = uint8_t(h[i] >> 16);
++            out[4 * i + 2] = uint8_t(h[i] >> 8); out[4 * i + 3] = uint8_t(h[i]);
++        }
++        return out;
++    }
++};
++
++inline digest hmac(std::string_view key, std::string_view message) {
++    uint8_t k[64] = {};
++    if (key.size() > 64) {
++        sha256 kh;
++        kh.update(reinterpret_cast<const uint8_t *>(key.data()), key.size());
++        const auto d = kh.finish();
++        std::memcpy(k, d.data(), d.size());
++    } else {
++        std::memcpy(k, key.data(), key.size());
++    }
++    uint8_t ipad[64], opad[64];
++    for (int i = 0; i < 64; ++i) { ipad[i] = k[i] ^ 0x36; opad[i] = k[i] ^ 0x5c; }
++    sha256 inner;
++    inner.update(ipad, 64);
++    inner.update(reinterpret_cast<const uint8_t *>(message.data()), message.size());
++    const auto inner_digest = inner.finish();
++    sha256 outer;
++    outer.update(opad, 64);
++    outer.update(inner_digest.data(), inner_digest.size());
++    return outer.finish();
++}
++
++inline std::string hex(const digest & d) {
++    static const char * digits = "0123456789abcdef";
++    std::string out(64, '0');
++    for (size_t i = 0; i < d.size(); ++i) { out[2 * i] = digits[d[i] >> 4]; out[2 * i + 1] = digits[d[i] & 15]; }
++    return out;
++}
++
++inline bool equal(std::string_view a, std::string_view b) {
++    if (a.size() != b.size()) { return false; }
++    unsigned char diff = 0;
++    for (size_t i = 0; i < a.size(); ++i) { diff |= static_cast<unsigned char>(a[i] ^ b[i]); }
++    return diff == 0;
++}
++
++inline bool parse_key(const char * text, std::string & key) {
++    if (!text || std::strlen(text) != 64) { return false; }
++    key.assign(32, '\0');
++    for (size_t i = 0; i < 64; ++i) {
++        const char c = text[i];
++        const int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
++        if (v < 0) { return false; }
++        key[i / 2] = static_cast<char>(i % 2 ? (key[i / 2] | v) : (v << 4));
++    }
++    return true;
++}
++
++// RFC 4231 test case 2. A build whose HMAC is wrong must not start.
++inline bool self_test() {
++    return hex(hmac("Jefe", "what do ya want for nothing?")) ==
++        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
 +}
 +}
 diff --git a/tools/server/noema-native-binding-lab.h b/tools/server/noema-native-binding-lab.h
@@ -2033,15 +2896,16 @@ index 0000000..cbb5be6
 +}
 diff --git a/tools/server/noema-native-ledger-lab.h b/tools/server/noema-native-ledger-lab.h
 new file mode 100644
-index 0000000..c7e7c2f
+index 0000000..98628ae
 --- /dev/null
 +++ b/tools/server/noema-native-ledger-lab.h
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,205 @@
 +#pragma once
 +
 +// Dedicated CPU lab only. The trusted parent preopens a connected Unix stream
 +// and owns the durable fixture. No listener, HTTP evidence or log parsing.
 +#include "noema-native-binding-lab.h"
++#include "noema-lab-hmac.h"
 +#include <chrono>
 +#include <cerrno>
 +#include <climits>
@@ -2051,6 +2915,11 @@ index 0000000..c7e7c2f
 +
 +namespace noema_native_ledger {
 +inline int ledger_fd = -1;
++// Per-launch HMAC key from the trusted parent. Frames carry a sequence number
++// and tag; ACKs are bound to the same sequence number. Authenticates the
++// channel only: fence testimony is still the scheduler's own claim.
++inline std::string mac_key;
++inline uint64_t sequence = 0;
 +inline bool channel_failed = false;
 +inline std::mutex channel_mutex;
 +inline std::mutex retirement_mutex;
@@ -2064,6 +2933,7 @@ index 0000000..c7e7c2f
 +inline std::set<int> fenced;
 +
 +inline bool enabled() { return ledger_fd >= 0; }
++inline const char * open_error = "not an inherited connected Unix stream";
 +
 +inline bool open_inherited(const char * descriptor) {
 +    char * end = nullptr;
@@ -2082,6 +2952,15 @@ index 0000000..c7e7c2f
 +            fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
 +        return false;
 +    }
++    // The other end must belong to the trusted parent: same UID, and the
++    // socket pair was created by the process that launched this one.
++    ucred peer_cred{};
++    socklen_t cred_size = sizeof(peer_cred);
++    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer_cred, &cred_size) != 0 || cred_size != sizeof(peer_cred) ||
++            peer_cred.uid != geteuid() || peer_cred.pid != getppid()) {
++        open_error = "ledger peer is not the launching parent (SO_PEERCRED uid/pid mismatch)";
++        return false;
++    }
 +    ledger_fd = static_cast<int>(fd);
 +    return true;
 +}
@@ -2097,12 +2976,35 @@ index 0000000..c7e7c2f
 +    return false;
 +}
 +
++// Reads the key once and removes it from the environment.
++inline bool load_key(const char * variable) {
++    const bool ok = noema_lab_hmac::self_test() && noema_lab_hmac::parse_key(std::getenv(variable), mac_key);
++    unsetenv(variable);
++    return ok;
++}
++
++inline std::string ack_tag(uint64_t seq) {
++    return noema_lab_hmac::hex(noema_lab_hmac::hmac(mac_key, "A " + std::to_string(seq) + " Y"));
++}
++
++inline bool read_exact(char * out, size_t size, std::chrono::steady_clock::time_point deadline) {
++    size_t got = 0;
++    while (got < size && wait_io(POLLIN, deadline)) {
++        const auto n = recv(ledger_fd, out + got, size - got, 0);
++        if (n <= 0) { return false; }
++        got += static_cast<size_t>(n);
++    }
++    return got == size;
++}
++
 +inline void require_event(std::string frame) {
 +    std::lock_guard<std::mutex> guard(channel_mutex);
-+    if (channel_failed || !enabled() || frame.size() >= 8192) {
++    if (channel_failed || !enabled() || mac_key.size() != 32 || frame.size() >= 8000) {
 +        throw std::runtime_error("CPU native ledger unavailable");
 +    }
-+    frame += '\n';
++    const uint64_t seq = ++sequence;
++    const auto body = std::to_string(seq) + " " + frame;
++    frame = body + " " + noema_lab_hmac::hex(noema_lab_hmac::hmac(mac_key, "N " + body)) + '\n';
 +    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
 +    size_t sent = 0;
 +    while (sent < frame.size() && wait_io(POLLOUT, deadline)) {
@@ -2110,8 +3012,9 @@ index 0000000..c7e7c2f
 +        if (n <= 0) { break; }
 +        sent += static_cast<size_t>(n);
 +    }
-+    char ack = 0;
-+    if (sent == frame.size() && wait_io(POLLIN, deadline) && recv(ledger_fd, &ack, 1, 0) == 1 && ack == 'Y') {
++    char ack[65] = {};
++    if (sent == frame.size() && read_exact(ack, 1, deadline) && ack[0] == 'Y' && read_exact(ack + 1, 64, deadline) &&
++            noema_lab_hmac::equal(std::string_view(ack + 1, 64), ack_tag(seq))) {
 +        return;
 +    }
 +    channel_failed = true; // a timed out ACK cannot belong to a later operation
@@ -2473,7 +3376,7 @@ index 0000000..f01b5be
 +    return status;
 +}
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index a904026..1875ab9 100644
+index a904026..583ce82 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -1,4 +1,7 @@
@@ -2727,7 +3630,7 @@ index a904026..1875ab9 100644
 +                        ok = false;
 +                    }
 +                    if (!ok) { throw std::runtime_error("CPU native ledger: failed attempt left unresolved"); }
-+                    llama_synchronize(ctx_tgt);
++                    noema_cpu_lab::fence(ctx_tgt, ctx_dft);
 +                    noema_native_ledger::require_event("A " + native_batch);
 +                }
 +                if (ok && trace_batch && trace_min < trace_max) {
@@ -2741,7 +3644,7 @@ index a904026..1875ab9 100644
  #ifdef DEBUG_TIMINGS
                  llama_synchronize(ctx_tgt);
  #endif
-@@ -3635,18 +3804,75 @@ private:
+@@ -3635,18 +3804,76 @@ private:
              } catch (const std::exception & e) {
                  SRV_ERR("decode() failed: %s\n", e.what());
                  abort_all_slots("decode() failed: " + std::string(e.what()));
@@ -2782,8 +3685,9 @@ index a904026..1875ab9 100644
 +#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
 +        if (!native_batch.empty() && clean_receipt_batch) {
 +            try {
-+                llama_synchronize(ctx_tgt);
++                noema_cpu_lab::fence(ctx_tgt, ctx_dft);
 +                batch.clear();
++                if (ctx_dft) { SRV_INF("%s", "CPU native ledger: fenced target and draft contexts before batch close\n"); }
 +                noema_native_ledger::require_event("F " + native_batch);
 +                noema_native_ledger::publish_released();
 +            } catch (const std::exception & e) {
@@ -2804,7 +3708,7 @@ index a904026..1875ab9 100644
 +            if (clean_receipt_batch && deferred) {
 +                // No more slices will be rendered. Fence before dropping the
 +                // view and tokens and allowing the exact terminal transition.
-+                llama_synchronize(ctx_tgt);
++                noema_cpu_lab::fence(ctx_tgt, ctx_dft);
 +                batch.clear();
 +                SRV_INF("%s", "CPU receipt lab: deferred retirement reached fenced batch close\n");
 +            }
@@ -2817,7 +3721,22 @@ index a904026..1875ab9 100644
      }
  
      // realtime conversations (SERVER_TASK_TYPE_REALTIME) drive their own decode loop, see server_realtime_slot
-@@ -4625,7 +4851,11 @@ private:
+@@ -4019,7 +4246,13 @@ private:
+                         int n_past = 0;
+ 
+                         // empty prompt passed -> release the slot and send empty response
+-                        if (input_tokens.empty()) {
++                        bool lab_empty_prompt = input_tokens.empty();
++#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
++                        // Lab-only probe: drive this branch from HTTP, which otherwise
++                        // always adds BOS or rejects an empty prompt before the claim.
++                        lab_empty_prompt = lab_empty_prompt || noema_native_ledger::take_fault("empty_prompt");
++#endif
++                        if (lab_empty_prompt) {
+                             SLT_WRN(slot, "%s", "empty prompt - releasing slot\n");
+ 
+                             slot.print_timings();
+@@ -4625,7 +4858,11 @@ private:
  
      // returns true = success ; false = retry with smaller batch size
      // throw std::runtime_error on fatal error
@@ -2830,7 +3749,7 @@ index a904026..1875ab9 100644
          SRV_DBG("n_batch (effective) = %d, off = %d\n", n_batch, off);
  
          metrics_pre_decode();
-@@ -4660,10 +4890,33 @@ private:
+@@ -4660,10 +4897,33 @@ private:
          // note: the sync is done here too, so that the wait is also covered by the yield
          int ret = 0;
          queue_tasks.yield_to_queue([&]() {
@@ -2864,7 +3783,7 @@ index a904026..1875ab9 100644
          });
  
          if (ret != 0) {
-@@ -5311,6 +5564,23 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+@@ -5311,6 +5571,23 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
  
      try {
          std::vector<server_task> tasks;
@@ -2872,7 +3791,7 @@ index a904026..1875ab9 100644
 +        const bool cpu_receipt_lab = std::getenv("NOEMA_CPU_RECEIPT_LAB_DB") != nullptr;
 +        if (cpu_receipt_lab) {
 +            if (type != SERVER_TASK_TYPE_COMPLETION || res_type != TASK_RESPONSE_TYPE_NONE ||
-+                    ctx_server.lab_has_draft() || ctx_server.mctx || params.n_parallel != 1 || params.n_gpu_layers != 0) {
++                    (ctx_server.lab_has_draft() && !noema_cpu_lab::draft_fence_test()) || ctx_server.mctx || params.n_parallel != 1 || params.n_gpu_layers != 0) {
 +                throw std::runtime_error("unsupported CPU receipt lab configuration");
 +            }
 +            if (data.contains("noema_fixture_operation")) {
@@ -2888,7 +3807,7 @@ index a904026..1875ab9 100644
  
          const auto & prompt = data.at("prompt");
          // TODO: this log can become very long, put it behind a flag or think about a more compact format
-@@ -5372,6 +5642,25 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+@@ -5372,6 +5649,25 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
              tasks.push_back(std::move(task));
          }
  
@@ -2983,7 +3902,7 @@ index f9d66be..fbb124a 100644
      worker_t worker;
  
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
-index 8b9b73d..6f90575 100644
+index 8b9b73d..2793f83 100644
 --- a/tools/server/server.cpp
 +++ b/tools/server/server.cpp
 @@ -5,6 +5,9 @@
@@ -3051,7 +3970,7 @@ index 8b9b73d..6f90575 100644
      }
  
      // setup clean up function, to be called before exit
-@@ -821,6 +836,63 @@ static int server_run_instance(common_params & params, server_role & role, commo
+@@ -821,6 +836,67 @@ static int server_run_instance(common_params & params, server_role & role, commo
  //
  
  static int server_run(common_params & params, int argc, char ** argv, server_role & role, const server_run_opts & opts) {
@@ -3088,8 +4007,8 @@ index 8b9b73d..6f90575 100644
 +            return 1;
 +        }
 +        if (opts.native_cpu_lab) {
-+            if (params.speculative.has_dft() || params.speculative.types !=
-+                    std::vector<common_speculative_type>{COMMON_SPECULATIVE_TYPE_NONE}) {
++            if (!noema_cpu_lab::draft_fence_test() && (params.speculative.has_dft() || params.speculative.types !=
++                    std::vector<common_speculative_type>{COMMON_SPECULATIVE_TYPE_NONE})) {
 +                SRV_ERR("%s", "CPU receipt lab: dedicated target forbids speculative execution\n");
 +                return 1;
 +            }
@@ -3102,7 +4021,11 @@ index 8b9b73d..6f90575 100644
 +                return 1;
 +            }
 +            if (ledger_fd && !noema_native_ledger::open_inherited(ledger_fd)) {
-+                SRV_ERR("%s", "CPU receipt lab: expected an inherited connected Unix ledger channel\n");
++                SRV_ERR("CPU receipt lab: expected an inherited connected Unix ledger channel: %s\n", noema_native_ledger::open_error);
++                return 1;
++            }
++            if (ledger_fd && !noema_native_ledger::load_key("NOEMA_CPU_NATIVE_LEDGER_KEY")) {
++                SRV_ERR("%s", "CPU receipt lab: native ledger channel requires a valid per-launch key\n");
 +                return 1;
 +            }
 +            SRV_INF("%s", "CPU receipt lab: dedicated two-slot native trace target\n");
@@ -3115,7 +4038,7 @@ index 8b9b73d..6f90575 100644
      common_models_handler models_handler;
  
      // -hf may name a preset repo, which makes this a router: settle that before deciding the role
-@@ -857,7 +929,7 @@ static int server_run(common_params & params, int argc, char ** argv, server_rol
+@@ -857,7 +933,7 @@ static int server_run(common_params & params, int argc, char ** argv, server_rol
      GGML_ABORT("invalid server role");
  }
  
@@ -3124,7 +4047,7 @@ index 8b9b73d..6f90575 100644
      server_role role;
  
      std::setlocale(LC_NUMERIC, "C");
-@@ -885,11 +957,24 @@ int llama_server(int argc, char ** argv) {
+@@ -885,11 +961,24 @@ int llama_server(int argc, char ** argv) {
      llama_backend_init();
      llama_numa_init(params.numa);
  

@@ -15,11 +15,12 @@ from run_cpu_loopback import BINARY, HERE, MODEL, MODEL_SHA, connection, request
 @contextmanager
 def server(root, database, generation, log_name, *, hosts=None, reject=False, binary=BINARY, batch_fault=None,
            trace=False, boundary_probe=False, native_target=False, bind_keys=False, retry_probe=False, ledger_fd=None,
-           fault_probe=None):
+           fault_probe=None, ledger_key=None, draft=None, env_extra=None,
+           ctx_size=4096):
     endpoint = root / (log_name + '.sock')
     with (HERE / (log_name + '.log')).open('wb') as log:
         args = [str(binary), '--model', str(MODEL), '--host', hosts or str(endpoint), '--n-gpu-layers', '0',
-                '--threads', '2', '--parallel', '2' if trace else '1', '--ctx-size', '4096', '--no-warmup', '--no-webui']
+                '--threads', '2', '--parallel', '2' if trace else '1', '--ctx-size', str(ctx_size), '--no-warmup', '--no-webui']
         env = {'PATH': '/usr/bin:/bin', 'HOME': str(root), 'TMPDIR': str(root),
                'NOEMA_CPU_RECEIPT_LAB_DB': str(database), 'NOEMA_CPU_RECEIPT_LAB_GENERATION': generation}
         if trace:
@@ -39,6 +40,12 @@ def server(root, database, generation, log_name, *, hosts=None, reject=False, bi
             env['NOEMA_CPU_NATIVE_LEDGER_FD'] = str(ledger_fd)
         if fault_probe is not None:
             env['NOEMA_CPU_NATIVE_FAULT_PROBE'] = fault_probe
+        if ledger_key is not None:
+            env['NOEMA_CPU_NATIVE_LEDGER_KEY'] = ledger_key.hex()
+        if draft is not None:
+            args += ['--model-draft', str(draft), '--n-gpu-layers-draft', '0', '--spec-draft-n-max', '4', '--spec-draft-n-min', '1', '--spec-type', 'draft-simple']
+        if env_extra:
+            env.update(env_extra)
         daemon = subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                   pass_fds=() if ledger_fd is None else (ledger_fd,))
         try:
