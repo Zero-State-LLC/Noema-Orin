@@ -375,6 +375,89 @@ index 0000000..9a3ab09
 +
 +if __name__ == '__main__':
 +    print(json.dumps(run(), indent=2))
+diff --git a/tools/server/noema-cpu-lab/run_cpu_decode_fault.py b/tools/server/noema-cpu-lab/run_cpu_decode_fault.py
+new file mode 100644
+index 0000000..09450ec
+--- /dev/null
++++ b/tools/server/noema-cpu-lab/run_cpu_decode_fault.py
+@@ -0,0 +1,77 @@
++"""A failed native batch keeps its hold and cannot poison the next clean batch."""
++from contextlib import contextmanager
++from pathlib import Path
++import json
++import socket
++import tempfile
++from threading import Thread
++
++from run_cpu_loopback import HERE
++from run_cpu_native_durable import BINARY, Key, Ledger, LaunchRegistry, Peer, body, request, server, wait_until
++
++
++@contextmanager
++def native_with_fault(root, name, peer, probe):
++    manifest = root / 'manifest.txt'
++    manifest.touch(mode=0o600)
++    manifest.write_text(''.join(f'sel{i} {k.owner} {k.backend} {k.generation} {k.request}\n'
++                                for i, k in enumerate(peer.keys)))
++    rx, tx = socket.socketpair()
++    with rx, tx:
++        bridge = Thread(target=peer.serve, args=(rx,), daemon=True)
++        bridge.start()
++        try:
++            with server(root, manifest, 'unused', name, ledger_fd=tx.fileno(), trace=True, bind_keys=True,
++                        native_target=True, binary=BINARY.with_name('noema-native-cpu-lab'),
++                        fault_probe=probe) as daemon:
++                tx.close()
++                yield daemon
++        finally:
++            tx.close()
++            bridge.join(timeout=3)
++            if bridge.is_alive():
++                try:
++                    rx.shutdown(socket.SHUT_RDWR)
++                except OSError:
++                    pass
++                bridge.join(timeout=2)
++            assert not bridge.is_alive()
++
++
++def exercise(probe):
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-fault-') as name:
++        root = Path(name)
++        ledger = Ledger.initialize(root / 'durable.db', bound=True)
++        launch = LaunchRegistry.provision(ledger.path, 'cpu').launch('cpu', expected=None)
++        a, b = keys = [Key(owner, 'cpu', launch.generation, 'same') for owner in ('alice', 'bob')]
++        assert all(ledger.reserve(key) for key in keys)
++        peer = Peer(ledger, launch, keys)
++        peer.allow_close.set()
++        peer.release.set()
++        log = HERE / f'native-fault-{probe}.log'
++        with native_with_fault(root, f'native-fault-{probe}', peer, probe) as (daemon, endpoint):
++            status, _ = request(endpoint, '/completion', body('same', noema_trace_selector='sel0'))
++            if probe == 'decode':
++                assert status >= 400, status
++                assert b'CPU native fault probe: injected decode failure' in log.read_bytes()
++            else:
++                # The HTTP reply may already be queued before the fault (nit F8); it is not evidence.
++                assert b'injected post-decode failure after completion' in log.read_bytes()
++            assert b'discarded unfenced batch completions after failure' in log.read_bytes()
++            assert ledger.state(a) == 'RUNNING', ledger.state(a)
++            # The next unrelated batch is clean and must publish only its own work.
++            status, payload = request(endpoint, '/completion', body('same', noema_trace_selector='sel1'))
++            assert status == 200 and json.loads(payload)['tokens_predicted'] == 8, status
++            assert wait_until(lambda: ledger.state(b) == 'COMPLETED', 4), (ledger.state(b), repr(peer.error))
++            assert ledger.state(a) == 'RUNNING', ledger.state(a)
++            assert not ledger.reserve(Key('alice', 'alt', 'other', 'fallback'))
++            assert daemon.poll() is None, 'backend aborted after the clean batch'
++        assert peer.error is None, repr(peer.error)
++        reopened = Ledger(ledger.path)
++        assert reopened.state(a) == 'RUNNING' and reopened.state(b) == 'COMPLETED'
++
++
++if __name__ == '__main__':
++    for kind in ('decode', 'post_decode'):
++        exercise(kind)
++    print('PASS decode and post-decode faults retained the hold; next clean batch published only its own work')
 diff --git a/tools/server/noema-cpu-lab/run_cpu_lost_ack.py b/tools/server/noema-cpu-lab/run_cpu_lost_ack.py
 new file mode 100644
 index 0000000..22fbf2c
@@ -1950,10 +2033,10 @@ index 0000000..cbb5be6
 +}
 diff --git a/tools/server/noema-native-ledger-lab.h b/tools/server/noema-native-ledger-lab.h
 new file mode 100644
-index 0000000..35393ba
+index 0000000..c7e7c2f
 --- /dev/null
 +++ b/tools/server/noema-native-ledger-lab.h
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,165 @@
 +#pragma once
 +
 +// Dedicated CPU lab only. The trusted parent preopens a connected Unix stream
@@ -1973,6 +2056,12 @@ index 0000000..35393ba
 +inline std::mutex retirement_mutex;
 +inline std::set<int> completion_intent;
 +inline std::set<int> released;
++// Publication is tied to the batch that fenced the task. `pending` holds the
++// members of the native batch that is pinned but not yet fenced; `fenced`
++// holds tasks whose most recent native batch closed cleanly. A completion
++// outside any pinned batch, or from a batch that did not close, stays held.
++inline std::set<int> pending;
++inline std::set<int> fenced;
 +
 +inline bool enabled() { return ledger_fd >= 0; }
 +
@@ -2044,17 +2133,73 @@ index 0000000..35393ba
 +inline void note_release(int task) {
 +    if (!enabled()) { return; }
 +    std::lock_guard<std::mutex> guard(retirement_mutex);
-+    if (completion_intent.erase(task)) { released.insert(task); }
++    if (completion_intent.erase(task)) {
++        released.insert(task);
++    } else {
++        fenced.erase(task); // released without completion: never published
++    }
 +}
 +
-+inline void publish_released() {
++inline bool has_released() {
 +    std::lock_guard<std::mutex> guard(retirement_mutex);
-+    for (const auto task : released) {
++    return !released.empty();
++}
++
++// Called only after the pin frame for `members` was accepted by the ledger.
++inline void begin_batch(const std::vector<int> & members) {
++    std::lock_guard<std::mutex> guard(retirement_mutex);
++    pending.clear();
++    for (const auto task : members) {
++        pending.insert(task);
++        fenced.erase(task);
++    }
++}
++
++// The pinned batch did not reach a clean fence and close. Its members and any
++// completion released in this window lose completion intent without an R
++// frame, so their durable holds stay RUNNING. Nothing carries into the next
++// batch.
++inline void discard_batch() {
++    std::lock_guard<std::mutex> guard(retirement_mutex);
++    for (const auto task : pending) {
++        completion_intent.erase(task);
++        fenced.erase(task);
++    }
++    pending.clear();
++    released.clear();
++}
++
++// Called only after this batch's F frame was accepted. Publishes completions
++// whose most recent batch closed cleanly and drops any completion that never
++// entered a pinned batch (left held, no R frame).
++inline void publish_released() {
++    std::vector<int> publishable;
++    {
++        std::lock_guard<std::mutex> guard(retirement_mutex);
++        fenced.insert(pending.begin(), pending.end());
++        pending.clear();
++        for (const auto task : released) {
++            if (fenced.erase(task)) { publishable.push_back(task); }
++        }
++        released.clear();
++    }
++    for (const auto task : publishable) {
 +        const auto id = std::to_string(task);
 +        require_event("R " + id);
 +        require_event("W " + id);
 +    }
-+    released.clear();
++}
++
++// Lab-only one-shot fault injection for the native ledger harness.
++// NOEMA_CPU_NATIVE_FAULT_PROBE=decode fails the first native decode attempt;
++// =post_decode fails post-decode once, right after a completion was released
++// inside the open batch. Unset in every other configuration.
++inline bool take_fault(const char * kind) {
++    static bool used = false;
++    const auto * probe = std::getenv("NOEMA_CPU_NATIVE_FAULT_PROBE");
++    if (used || !probe || std::string_view(probe) != kind) { return false; }
++    used = true;
++    return true;
 +}
 +}
 diff --git a/tools/server/noema-queue-retirement-lab.cpp b/tools/server/noema-queue-retirement-lab.cpp
@@ -2328,7 +2473,7 @@ index 0000000..f01b5be
 +    return status;
 +}
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index a904026..a2b4d9e 100644
+index a904026..1875ab9 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -1,4 +1,7 @@
@@ -2410,9 +2555,9 @@ index a904026..a2b4d9e 100644
                      // release slot linked with the task id
                      for (auto & slot : slots) {
                          if (slot.task && slot.task->id == task.id_target) {
-+#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
-+                            noema_cpu_lab::terminal_intent(slot.task->id, "CANCELLED_EXECUTION_ENDED");
-+#endif
++                            // #337: an HTTP disconnect, cancel task or slot release is not
++                            // terminal evidence. No terminal intent is recorded here, so the
++                            // durable reservation stays RUNNING (held) after this release.
                              slot.release();
 +#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
 +                            if (task.id_target == boundary_probe_target.load()) {
@@ -2423,7 +2568,7 @@ index a904026..a2b4d9e 100644
                              break;
                          }
                      }
-@@ -3560,14 +3601,58 @@ private:
+@@ -3560,14 +3601,62 @@ private:
              }
          }
  
@@ -2469,11 +2614,15 @@ index a904026..a2b4d9e 100644
 +                std::string frame = "P " + native_batch;
 +                for (const auto task : trace_task_by_row) { frame += " " + std::to_string(task); }
 +                noema_native_ledger::require_event(frame);
++                noema_native_ledger::begin_batch(trace_task_by_row);
 +            }
 +#endif
          } catch (const std::exception & e) {
              SRV_ERR("pre_decode() failed: %s\n", e.what());
              abort_all_slots("pre_decode() failed: " + std::string(e.what()));
++#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
++            noema_native_ledger::discard_batch();
++#endif
  
              // the batch is half-built and not rendered, skip now to avoid UB
 +#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
@@ -2482,7 +2631,7 @@ index a904026..a2b4d9e 100644
              return;
          }
  
-@@ -3577,6 +3662,9 @@ private:
+@@ -3577,6 +3666,9 @@ private:
          } catch (const std::exception & e) {
              SRV_ERR("process_tts_slots() failed: %s\n", e.what());
              abort_all_slots("process_tts_slots() failed: " + std::string(e.what()));
@@ -2492,7 +2641,7 @@ index a904026..a2b4d9e 100644
          }
  
          // so do the realtime conversations
-@@ -3585,6 +3673,9 @@ private:
+@@ -3585,6 +3677,9 @@ private:
          } catch (const std::exception & e) {
              SRV_ERR("process_realtime_slots() failed: %s\n", e.what());
              abort_all_slots("process_realtime_slots() failed: " + std::string(e.what()));
@@ -2502,7 +2651,7 @@ index a904026..a2b4d9e 100644
          }
  
          GGML_ASSERT(batch.slot_batched || batch.size() == 0);
-@@ -3610,14 +3701,84 @@ private:
+@@ -3610,14 +3705,88 @@ private:
  
          int32_t off_next = 0;
          int32_t n_batch = llama_n_batch(ctx_tgt);
@@ -2573,6 +2722,10 @@ index a904026..a2b4d9e 100644
 +                );
 +#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
 +                if (!native_batch.empty()) {
++                    if (noema_native_ledger::take_fault("decode")) {
++                        SRV_INF("%s", "CPU native fault probe: injected decode failure\n");
++                        ok = false;
++                    }
 +                    if (!ok) { throw std::runtime_error("CPU native ledger: failed attempt left unresolved"); }
 +                    llama_synchronize(ctx_tgt);
 +                    noema_native_ledger::require_event("A " + native_batch);
@@ -2588,7 +2741,7 @@ index a904026..a2b4d9e 100644
  #ifdef DEBUG_TIMINGS
                  llama_synchronize(ctx_tgt);
  #endif
-@@ -3635,18 +3796,63 @@ private:
+@@ -3635,18 +3804,75 @@ private:
              } catch (const std::exception & e) {
                  SRV_ERR("decode() failed: %s\n", e.what());
                  abort_all_slots("decode() failed: " + std::string(e.what()));
@@ -2612,6 +2765,10 @@ index a904026..a2b4d9e 100644
 +                if (receipt_batch && noema_cpu_lab::inject_batch_failure()) {
 +                    throw std::runtime_error("CPU receipt lab: injected post-decode batch failure");
 +                }
++                if (!native_batch.empty() && noema_native_ledger::has_released() &&
++                        noema_native_ledger::take_fault("post_decode")) {
++                    throw std::runtime_error("CPU native fault probe: injected post-decode failure after completion");
++                }
 +#endif
              } catch (const std::exception & e) {
                  SRV_ERR("post_decode() failed: %s\n", e.what());
@@ -2632,6 +2789,14 @@ index a904026..a2b4d9e 100644
 +            } catch (const std::exception & e) {
 +                SRV_ERR("CPU native ledger: completion not established: %s\n", e.what());
 +                abort_all_slots("CPU native ledger failed closed");
++                noema_native_ledger::discard_batch();
++            }
++        } else if (!clean_receipt_batch) {
++            // The batch that would fence these tasks failed. Drop their
++            // completion intent without R frames; the holds stay RUNNING.
++            noema_native_ledger::discard_batch();
++            if (!native_batch.empty()) {
++                SRV_INF("%s", "CPU native ledger: discarded unfenced batch completions after failure\n");
 +            }
 +        }
 +        if (receipt_batch) {
@@ -2652,7 +2817,7 @@ index a904026..a2b4d9e 100644
      }
  
      // realtime conversations (SERVER_TASK_TYPE_REALTIME) drive their own decode loop, see server_realtime_slot
-@@ -4625,7 +4831,11 @@ private:
+@@ -4625,7 +4851,11 @@ private:
  
      // returns true = success ; false = retry with smaller batch size
      // throw std::runtime_error on fatal error
@@ -2665,7 +2830,7 @@ index a904026..a2b4d9e 100644
          SRV_DBG("n_batch (effective) = %d, off = %d\n", n_batch, off);
  
          metrics_pre_decode();
-@@ -4660,10 +4870,33 @@ private:
+@@ -4660,10 +4890,33 @@ private:
          // note: the sync is done here too, so that the wait is also covered by the yield
          int ret = 0;
          queue_tasks.yield_to_queue([&]() {
@@ -2699,7 +2864,7 @@ index a904026..a2b4d9e 100644
          });
  
          if (ret != 0) {
-@@ -5311,6 +5544,23 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+@@ -5311,6 +5564,23 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
  
      try {
          std::vector<server_task> tasks;
@@ -2723,7 +2888,7 @@ index a904026..a2b4d9e 100644
  
          const auto & prompt = data.at("prompt");
          // TODO: this log can become very long, put it behind a flag or think about a more compact format
-@@ -5372,6 +5622,25 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+@@ -5372,6 +5642,25 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
              tasks.push_back(std::move(task));
          }
  

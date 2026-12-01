@@ -1,4 +1,8 @@
-"""Disposable CPU scheduler-to-SQLite receipt check; no TCP or production state."""
+"""Disposable CPU scheduler-to-SQLite receipt check; no TCP or production state.
+
+Only a completed execution writes a receipt. Disconnect, cancel and slot release
+leave the exact hold RUNNING (#337 forbids them as terminal evidence).
+"""
 import argparse
 import hashlib
 import http.client
@@ -72,10 +76,23 @@ def run(require_batch_close=False):
                 status, _ = request(endpoint, '/completion', {**ordinary, 'noema_fixture_request_id': done.request_id})
                 assert status == 400, 'terminal ID accepted for second execution'
 
+                # #337: a disconnect, cancel task or slot release is not terminal
+                # evidence. The slot goes idle but the durable hold must stay RUNNING
+                # and keep blocking new work. Each loss case gets a fresh store
+                # because the retained hold blocks the next reservation.
+                def retained(work, store_now, name):
+                    assert wait_until(lambda: metrics_idle(endpoint), 5), 'slot did not go idle'
+                    assert not wait_until(lambda: store_now.status(work) != 'RUNNING', 1), (
+                        name + ' wrote a terminal receipt from disconnect or slot release')
+                    assert not store_now.reserve(key(name + '-next')), name + ' released capacity without a receipt'
+                    held = root / (name + '.db')
+                    database.rename(held)
+                    return held, FixtureReservation.initialize(database)
+
                 cancelled = key('disconnect')
                 assert store.reserve(cancelled)
                 disconnect(endpoint, cancelled.request_id)
-                assert wait_until(lambda: store.status(cancelled) == 'CANCELLED_EXECUTION_ENDED', 5), 'missing durable cancellation'
+                cancelled_db, store = retained(cancelled, store, 'disconnect')
 
                 crashed = key('killed-controller')
                 assert store.reserve(crashed)
@@ -108,15 +125,34 @@ with connection(sys.argv[1]) as c:
                             controller.kill()
                         controller.wait(timeout=5)
                     assert controller.returncode < 0
-                assert wait_until(lambda: store.status(crashed) == 'CANCELLED_EXECUTION_ENDED', 5)
+                crashed_db, store = retained(crashed, store, 'killed-controller')
 
+                # A completion whose receipt cannot be written keeps the hold.
                 unresolved, next_request = key('storage-fault'), key('blocked-fallback')
-                assert store.reserve(unresolved), 'terminal receipt did not release capacity'
+                assert store.reserve(unresolved)
                 saved = root / 'hold.db'
-                def remove_store():
-                    assert store.status(unresolved) == 'RUNNING' and not store.reserve(next_request)
-                    database.rename(saved)
-                disconnect(endpoint, unresolved.request_id, before_close=remove_store)
+                with connection(endpoint) as conn:
+                    conn.request('POST', '/completion', json.dumps({'prompt': 'A toy robot counted',
+                                 'n_predict': 64, 'stream': True, 'ignore_eos': True, 'temperature': 0,
+                                 'noema_fixture_request_id': unresolved.request_id}), {'Content-Type': 'application/json'})
+                    with conn.getresponse() as reply:
+                        assert reply.status == 200, reply.status
+                        removed = finished = False
+                        for _ in range(256):
+                            line = reply.readline(16384)
+                            if not line:
+                                break
+                            if not line.startswith(b'data: '):
+                                continue
+                            event = json.loads(line[6:])
+                            if not removed:
+                                assert store.status(unresolved) == 'RUNNING' and not store.reserve(next_request)
+                                database.rename(saved)
+                                removed = True
+                            if event.get('stop') is True:
+                                finished = True
+                                break
+                        assert removed and finished, 'completion did not finish after store removal'
                 assert wait_until(lambda: metrics_idle(endpoint), 5)
                 assert not database.exists(), 'missing store was recreated'
                 saved.rename(database)
@@ -130,14 +166,14 @@ with connection(sys.argv[1]) as c:
                     except subprocess.TimeoutExpired:
                         daemon.kill()
                         daemon.wait(timeout=5)
-        assert FixtureReservation(database).status(done) == 'COMPLETED'
-        assert FixtureReservation(database).status(cancelled) == 'CANCELLED_EXECUTION_ENDED'
-        assert FixtureReservation(database).status(crashed) == 'CANCELLED_EXECUTION_ENDED'
+        assert FixtureReservation(cancelled_db).status(done) == 'COMPLETED'
+        assert FixtureReservation(cancelled_db).status(cancelled) == 'RUNNING'
+        assert FixtureReservation(crashed_db).status(crashed) == 'RUNNING'
         assert FixtureReservation(database).status(unresolved) == 'RUNNING'
-    return {'cpu_only': True, 'exact_completion_and_cancellation_persisted': True,
-            'foreign_and_replayed_request_denied': True, 'failed_receipt_write_retained_hold': True,
-            'receipts_and_hold_survived_daemon_exit': True, 'daemon_reaped': True,
-            'scheduler_reconciled_after_controller_sigkill': True}
+    return {'cpu_only': True, 'exact_completion_persisted': True,
+            'foreign_and_replayed_request_denied': True, 'disconnect_left_hold_running': True,
+            'controller_sigkill_left_hold_running': True, 'failed_completion_receipt_write_retained_hold': True,
+            'receipt_and_holds_survived_daemon_exit': True, 'daemon_reaped': True}
 
 
 if __name__ == '__main__':

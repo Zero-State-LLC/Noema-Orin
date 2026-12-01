@@ -14,7 +14,8 @@ from run_cpu_loopback import BINARY, HERE, MODEL, MODEL_SHA, connection, request
 
 @contextmanager
 def server(root, database, generation, log_name, *, hosts=None, reject=False, binary=BINARY, batch_fault=None,
-           trace=False, boundary_probe=False, native_target=False, bind_keys=False, retry_probe=False, ledger_fd=None):
+           trace=False, boundary_probe=False, native_target=False, bind_keys=False, retry_probe=False, ledger_fd=None,
+           fault_probe=None):
     endpoint = root / (log_name + '.sock')
     with (HERE / (log_name + '.log')).open('wb') as log:
         args = [str(binary), '--model', str(MODEL), '--host', hosts or str(endpoint), '--n-gpu-layers', '0',
@@ -36,6 +37,8 @@ def server(root, database, generation, log_name, *, hosts=None, reject=False, bi
             env['NOEMA_CPU_RECEIPT_LAB_FAIL_BATCH_CLOSE'] = batch_fault
         if ledger_fd is not None:
             env['NOEMA_CPU_NATIVE_LEDGER_FD'] = str(ledger_fd)
+        if fault_probe is not None:
+            env['NOEMA_CPU_NATIVE_FAULT_PROBE'] = fault_probe
         daemon = subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                   pass_fds=() if ledger_fd is None else (ledger_fd,))
         try:
