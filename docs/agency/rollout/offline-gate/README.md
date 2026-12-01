@@ -1,0 +1,18 @@
+# Offline two-prerequisite rehearsal (#330)
+
+This fixture composes the existing PSI snapshot reducer and #333 exact-key terminal lookup. It is not imported by Orin runtime, installs nothing, and never calls inference, Reserve, Claim, or RecordTerminal. Its thresholds are synthetic test values, not recommended hardware policy.
+
+| Fresh same-boot PSI within both ceilings | Terminal proof for the expected exact key | Result (human stop explicitly clear) |
+|---|---|---|
+| No | No | `BLOCKED_PRESSURE` |
+| No | Yes | `BLOCKED_PRESSURE` |
+| Yes | No | `BLOCKED_TERMINAL` |
+| Yes | Yes | `ELIGIBLE_OFFLINE_ONLY` |
+
+A stop or unknown stop value short-circuits before either observation. Clearing the stop does not clear a held request. A missing fixture database is not created. A terminal proof for a different scope, backend, generation, or request cannot satisfy the exact-key lookup. `ELIGIBLE_OFFLINE_ONLY` means just these two necessary conditions passed for the supplied inputs. It does not prove provenance, available global capacity, current transport authority, a live human resume, or atomic reservation/dispatch permission. A live gate would need the actual #336 and #337 evidence and its own authorization.
+
+Run from repo root:
+
+```sh
+PYTHONPATH=src python3.12 -B -m unittest discover -s docs/agency/rollout/offline-gate -v
+```
