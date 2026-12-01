@@ -14,7 +14,8 @@ class SingleHoldAdapterTests(unittest.TestCase):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         root = Path(folder)
         self.witness = Ledger.initialize(root / 'evidence.db', bound=True)
-        launch = LaunchRegistry.provision(self.witness.path, 'cpu').launch('cpu', expected=None)
+        self.launches = LaunchRegistry.provision(self.witness.path, 'cpu')
+        launch = self.launches.launch('cpu', expected=None)
         self.key = Key('alice', 'cpu', launch.generation, 'same')
         self.path = root / 'normative.db'
         self.store = FixtureReservation.initialize(self.path)
@@ -43,6 +44,13 @@ class SingleHoldAdapterTests(unittest.TestCase):
         self.assertEqual(self.store.status(self.peer.key), 'RUNNING')
         self.assertTrue(self.event('W 1'))
         self.assertEqual(FixtureReservation(self.path).status(self.peer.key), 'COMPLETED')
+
+    def test_late_publication_from_revoked_writer_retains_hold(self):
+        self.reach_publication()
+        self.launches.launch('cpu', expected=self.key.generation)
+        self.assertFalse(self.event('W 1'))
+        self.assertEqual(self.witness.state(self.key), 'RETIRED')
+        self.assertEqual(FixtureReservation(self.path).status(self.peer.key), 'RUNNING')
 
     def test_witness_alone_does_not_release(self):
         self.reach_publication()

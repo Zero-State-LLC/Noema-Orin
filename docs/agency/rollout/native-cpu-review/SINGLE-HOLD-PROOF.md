@@ -16,6 +16,7 @@ lab="$PWD/llama-receipt-lab/tools/server/noema-cpu-lab"
 export PYTHONPATH="$PWD/cpu-lab:$lab:$ORIN/src"
 python3.12 -B -m unittest discover -s cpu-lab -p test_single_hold_adapter.py
 python3.12 -B cpu-lab/run_cpu_single_hold.py
+python3.12 -B cpu-lab/run_cpu_single_hold_fault.py
 ```
 
-The harness tests three cases: an HTTP result while publication is still paused, followed by exact durable `COMPLETED`; a real conflicting SQLite writer during #333 publication, preserving the exact `RUNNING` hold and denying fallback; and a foreign held reservation with the same request ID, which cannot authorize native dispatch. These are CPU-only fixture results, not independently authenticated accelerator fence evidence or live admission approval.
+The harness tests three cases: an HTTP result while publication is still paused, followed by exact durable `COMPLETED`; a real conflicting SQLite writer during #333 publication, preserving the exact `RUNNING` hold and denying fallback; and a foreign held reservation with the same request ID, which cannot authorize native dispatch. The fault harness injects native decode and post-decode failures, then starts a replacement process. It verifies the old normative hold survives and blocks a request that has only a lab reservation. A separate deterministic check rejects an old writer's publication when the writer was revoked before the lab accepted the event. Concurrent launch rotation between the two stores' commits is not covered. These are CPU-only fixture results, not independently authenticated accelerator fence evidence or live admission approval.
