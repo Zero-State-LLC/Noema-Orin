@@ -13,6 +13,8 @@ A stop or unknown stop value short-circuits before either observation. Clearing 
 
 The lifecycle rehearsal also composes the existing `FixtureWindow`. Stop, elapsed deadline, or exhausted turns prevent a new turn even if a late exact proof settles the old hold. Reopening the SQLite store preserves the hold and its settlement, but cannot recreate an in-memory window: a restart with no trusted window fails closed. This does not implement a durable resume workflow or stop an actual backend.
 
+The rollback rehearsal first latches nonselection, previews and restores only the prior disabled charter, and compares the fixture's identity, journal (including entries added after migration), rollback snapshot, exact terminal SQLite receipt, and synthetic staged/resident sentinels byte for byte. A bad binding refuses rollback and leaves selection off. Paths are created under a temporary directory; the real m03 candidate, service, and canonical history are outside the test.
+
 Run from repo root:
 
 ```sh
