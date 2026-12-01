@@ -11,6 +11,8 @@ This fixture composes the existing PSI snapshot reducer and #333 exact-key termi
 
 A stop or unknown stop value short-circuits before either observation. Clearing the stop does not clear a held request. A missing fixture database is not created. A terminal proof for a different scope, backend, generation, or request cannot satisfy the exact-key lookup. `ELIGIBLE_OFFLINE_ONLY` means just these two necessary conditions passed for the supplied inputs. It does not prove provenance, available global capacity, current transport authority, a live human resume, or atomic reservation/dispatch permission. A live gate would need the actual #336 and #337 evidence and its own authorization.
 
+The lifecycle rehearsal also composes the existing `FixtureWindow`. Stop, elapsed deadline, or exhausted turns prevent a new turn even if a late exact proof settles the old hold. Reopening the SQLite store preserves the hold and its settlement, but cannot recreate an in-memory window: a restart with no trusted window fails closed. This does not implement a durable resume workflow or stop an actual backend.
+
 Run from repo root:
 
 ```sh

@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from noema_orin.pressure_probe_fixture import reduce_stalls
+from noema_orin.rollout_evidence import FixtureWindow
 from noema_orin.terminal_reservation import FixtureReservation
 
 
@@ -24,3 +25,11 @@ def evaluate(*, store_path, expected, first, last, boot, now_us, max_age_us, max
     if not isinstance(store_path, Path) or FixtureReservation(store_path).status(expected) not in _TERMINAL:
         return 'BLOCKED_TERMINAL'
     return 'ELIGIBLE_OFFLINE_ONLY'
+
+
+def eligible_turn(window, *, now, stopped, **evidence):
+    """Advance the supplied rehearsal window only; never rebuild it from evidence."""
+    if type(window) is not FixtureWindow or not window.permit(now=now, stopped=stopped):
+        return False
+    return (evaluate(stopped=stopped, **evidence) == 'ELIGIBLE_OFFLINE_ONLY'
+            and window.begin_turn(now=now, stopped=stopped))
