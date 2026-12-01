@@ -38,6 +38,10 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+      - name: Verify offline-gate rehearsal tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s docs/agency/rollout/offline-gate -v
       - name: Verify CLI dry-run
         env:
           PYTHONPATH: src
