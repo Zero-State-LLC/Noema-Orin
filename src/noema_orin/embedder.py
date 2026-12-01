@@ -1,8 +1,10 @@
-"""Pluggable TensorRT FP16 semantic embedder and stdlib float16 vector math (T12/#166).
+"""Pluggable local semantic embedder and stdlib float16 vector math (T12/#166).
 
-On Jetson Orin Nano, all 6 agents share a single local `bge-small-en-v1.5` TensorRT FP16
-embedding daemon (~80 MiB GPU footprint, <3 ms/query) over loopback HTTP. On non-Jetson
-CI hosts, `NullEmbedder` preserves pure FTS5 retrieval with zero extra dependencies.
+On Jetson Orin Nano, all 6 agents share a single local GGUF ``bge-small-en-v1.5`` embedding
+daemon served by ``llama-server --embedding`` (typically exposing ``/v1/embeddings`` on
+loopback) rather than a TensorRT engine. ``NOEMA_TRT_EMBED_URL`` (and ``HttpTrtEmbedder``)
+keep their original names strictly for env-var and import backward compatibility. On
+non-Jetson CI hosts, ``NullEmbedder`` preserves pure FTS5 retrieval with zero extra deps.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ class Embedder(Protocol):
 
 
 class NullEmbedder:
-    """No-op embedder used on CI and hosts without a local TensorRT embedder daemon."""
+    """No-op embedder used on CI and hosts without a local GGUF embedding daemon."""
 
     model_name = "none"
     dim = 0
@@ -33,7 +35,11 @@ class NullEmbedder:
 
 
 class HttpTrtEmbedder:
-    """Thin loopback client to the shared Jetson TensorRT FP16 `bge-small-en-v1.5` service."""
+    """Loopback client for the shared GGUF ``llama-server`` embedding service (``NOEMA_TRT_EMBED_URL``).
+
+    Class name ``HttpTrtEmbedder`` and env var ``NOEMA_TRT_EMBED_URL`` are retained solely for
+    backward compatibility; the live service is ``llama-server --embedding`` (GGUF, not TensorRT).
+    """
 
     def __init__(
         self,

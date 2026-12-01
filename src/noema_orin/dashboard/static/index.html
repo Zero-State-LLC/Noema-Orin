@@ -124,17 +124,13 @@
           <div id="tab-controls" class="tab-body">
             <div class="ctrl-grid">
               <div class="ctrl-card">
-                <div class="sub-kicker">INFERENCE &amp; VOICE MODE</div>
+                <div class="sub-kicker">INFERENCE MODE</div>
                 <div class="ctrl-row">
                   <label class="ctrl-label" for="sel-inf-mode">Inference Mode</label>
                   <select id="sel-inf-mode" class="mini-select">
                     <option value="cloud_first">cloud_first (Workers AI)</option>
                     <option value="local_first">local_first (Orin GPU S1)</option>
                   </select>
-                </div>
-                <div class="ctrl-row">
-                  <label class="ctrl-label" for="chk-voice">Grounded Voice Synthesis</label>
-                  <input id="chk-voice" type="checkbox" />
                 </div>
                 <button type="button" class="btn btn-outline" id="btn-save-mode">SAVE RUNTIME OVERRIDES</button>
                 <div class="ctrl-hint">Writes runtime-overrides.env (0600); restart units to apply.</div>

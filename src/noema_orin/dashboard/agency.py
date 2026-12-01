@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..agenda import GOAL_COMPLETION_VERBS
 from ..charters import load_active_charter
+from ..outcome_memory import MAX_PROCESSED, USEFUL_OUTCOME_KINDS, compute_useful_outcomes
 
 _STATUSES = frozenset(('pending', 'active', 'done', 'blocked', 'suspended', 'resumable'))
 _COUNTERS = ('accepted', 'rejected', 'abandoned_unknown', 'evicted_unknown', 'corrupt')
@@ -154,13 +155,28 @@ def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -
     """
     agenda = _read(mind / 'agenda.json')
     journal = _read(mind / 'outcome-journal.json')
-    if journal is not None and not (type(journal.get('v')) is int and journal.get('v') == 1
-                                    and type(journal.get('pending')) is list
-                                    and type(journal.get('abandoned')) is list
-                                    and all(type(row) is dict and row.get('status') in ('unknown', 'accepted', 'rejected') for row in journal['pending'])
-                                    and all(type(row) is dict for row in journal['abandoned'])
-                                    and type(journal.get('counters')) is dict):
-        journal = None
+    if journal is not None:
+        receipts = journal.get('canonical_receipts')
+        receipts_ok = 'canonical_receipts' not in journal or (
+            type(receipts) is list
+            and len(receipts) <= MAX_PROCESSED
+            and all(
+                type(row) is dict
+                and type(row.get('id')) is str and len(row['id']) == 64
+                and type(row.get('useful')) is bool
+                and (row.get('kind') is None or (type(row.get('kind')) is str and row['kind'] in USEFUL_OUTCOME_KINDS))
+                and (not row.get('useful') or row.get('kind') is not None)
+                for row in receipts
+            )
+        )
+        if not (type(journal.get('v')) is int and journal.get('v') == 1
+                and type(journal.get('pending')) is list
+                and type(journal.get('abandoned')) is list
+                and all(type(row) is dict and row.get('status') in ('unknown', 'accepted', 'rejected') for row in journal['pending'])
+                and all(type(row) is dict for row in journal['abandoned'])
+                and type(journal.get('counters')) is dict
+                and receipts_ok):
+            journal = None
     goals = []
     for row in _rows((agenda or {}).get('steps'), 5):
         kind = row.get('goal_kind')
@@ -204,6 +220,6 @@ def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -
             'retained_unknown_count': retained_unknown,
             'outcomes': {key: _count(counters.get(key)) for key in _COUNTERS},
             'last_verified_sequence': max((g['verified_sequence'] for g in goals if g['verified_sequence'] is not None), default=None),
-            'useful_outcomes': {'status': 'NOT_COMPUTABLE', 'count': None},
+            'useful_outcomes': compute_useful_outcomes(journal),
             'phase2': project_phase2(_read(mind / 'agency-status.json', 16_384)),
             'charter': charter}

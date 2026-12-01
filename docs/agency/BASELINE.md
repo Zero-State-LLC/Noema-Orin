@@ -44,7 +44,7 @@ The inspected sibling repositories were local read-only checkouts, not a fetch o
 | World offices | Noema `workers/noema/src/offices.ts:271-279` | Occupied office, holder identity and authority profile determine office eligibility, not the persona title. |
 | Cognition boundary | Noema `workers/noema/src/cognition.ts:21-32`; Specs `docs/AGENT-COGNITION-BOUNDARIES-SEED.md:25-37` | Gateway checks private cognition keys. A seal declaration is not permission to inspect prompts. Public reports omit prompts, memories and private message text. |
 | Hosted authority | Specs `CONTEXT.md:19-21` | Workers ingress, DO serialization, Postgres durable canonical record. No direct Controller writes to Postgres, settlement or recovery. |
-| Offline Spark | Specs `specs/014-spark-orin-nvidia-stack/spec.md:3-15`; Orin `SPEC.md:3-11` | Speculative and blocked by the sole-writer conflict. Hardware capability does not resolve authority. Never auto-failover. |
+| Offline Spark | Specs `docs/adr/0013-offline-spark-research-chamber-scope.md`; `D-082`; `SPEC.md:3-11` | Writer authority **resolved** by `ADR-013` (scoped solely to non-canonical `offline.spark.*`; hosted Platform authority unchanged). Chamber execution remains blocked only on unreachable Spark hardware (`offline_spark.py`). Never auto-failover or promote. |
 
 Cross-repo conclusion (**INFERRED**): persistent agency can deepen private Controller-local continuity without changing NOEMA verbs, schemas, identity, office scopes or world authority. Any new wire field, shared gameplay authority, public cognition surface or world repair must go to its owning repository and separate approval. These six first-party residents do not establish independent-operator population evidence (`docs/SYSTEM-ROLES.md:30-34`).
 

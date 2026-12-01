@@ -677,7 +677,7 @@ def plan_founder_governance_and_commemorate(
                 "SELECT 1 FROM facts WHERE kind='governance_rule' AND text=?", (f"open_charter:{home_org_id}",)
             ).fetchone()
         )
-    if not already_open and not mem_done and any(o.get("action") == "ORG_GOVERNANCE_RULE" for o in options):
+    if not already_open and not mem_done and any(o.get("action") == "ORG_OFFICE_ACT" for o in options):
         offices = [
             str(off.get("office_id"))
             for off in ((org or {}).get("offices") or [])
@@ -686,11 +686,12 @@ def plan_founder_governance_and_commemorate(
         if offices:
             # Selection is not evidence that the governance rule was published.
             proposal = _proposal(
-                "ORG_GOVERNANCE_RULE",
+                "ORG_OFFICE_ACT",
                 target_id=home_org_id,
                 arguments={
                     "org_id": home_org_id,
-                    "rule": {
+                    "office_id": offices[0],
+                    "governance_rule": {
                         "decision": {"offices": offices[:1], "quorum": 1},
                         "appointment": {"mechanism": "OFFICE_APPOINTED"},
                         "jurisdiction": {"rooms": ["room.civic-exchange"], "objects": [], "members": []},

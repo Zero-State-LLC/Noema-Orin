@@ -215,20 +215,18 @@ class DashboardController:
         self._audit("rsi:clear_quarantine", {"member": member}, True)
         return True, {"ok": True, "member": member, "quarantine_cleared": True}
 
-    def set_runtime_mode(self, inference_mode: str, grounded_voice: bool) -> tuple[bool, dict[str, Any]]:
+    def set_runtime_mode(self, inference_mode: str) -> tuple[bool, dict[str, Any]]:
         mode = str(inference_mode or "").strip().lower()
         if mode not in ("cloud_first", "local_first"):
             return False, {"error": "inference_mode must be cloud_first or local_first"}
-        gv = "1" if bool(grounded_voice) else "0"
         self.config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         content = (
             "# Managed by noema-dashboard (D-077); never stores tokens or credentials.\n"
             f"NOEMA_INFERENCE_MODE={mode}\n"
-            f"NOEMA_GROUNDED_VOICE={gv}\n"
         )
         atomic_write_text(self.config_dir / "runtime-overrides.env", content, mode=0o600)
-        self._audit("mode:update", {"inference_mode": mode, "grounded_voice": gv}, True)
-        return True, {"ok": True, "inference_mode": mode, "grounded_voice": bool(grounded_voice)}
+        self._audit("mode:update", {"inference_mode": mode}, True)
+        return True, {"ok": True, "inference_mode": mode}
 
     def release_claim(self, target_id: str) -> tuple[bool, dict[str, Any]]:
         tid = str(target_id or "").strip()

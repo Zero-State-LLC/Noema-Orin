@@ -13,6 +13,9 @@ CHEAP = frozenset({
 
 
 def tier_for(options: list[dict]) -> str:
-    """strong when any offered option is outside the cheap set, else cheap."""
+    """Return 'cheap' when every offered option is in CHEAP, else 'strong'.
+
+    Only 'cheap' and 'strong' tiers exist (there is no 'escalate' tier).
+    """
     acts = {str(o.get("action") or "").upper() for o in options}
     return "cheap" if acts and acts <= CHEAP else "strong"

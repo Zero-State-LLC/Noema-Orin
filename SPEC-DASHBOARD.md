@@ -17,7 +17,7 @@ Deliver a native, pure-Python stdlib HTTP + SSE dashboard daemon (`python3 -m no
 2. As an operator, I see each resident agent's room, budgets (`energy`, `attention`, `compute`, `storage`), `last_playbook_state`, active `AgendaStep`, dual `held_tracks`, equipment condition, 24h role rate, `stale_head_rate`, and RSI canary status.
 3. As an operator, I inspect a live SVG Perihelion Reach topology map (`shared/map.db`) showing agent positions, harvest pressure, scars, damaged infrastructure, active `cohort_claims`, plus the `barter_stall` storefront listings and `WS06` contracts ledger.
 4. As an operator, I drill into any agent to inspect `persona.vN` lineage, trait seed-tether bars, `agenda.json`, searchable FTS5 `memory.db` facts and relations, and `quarantine.jsonl`.
-5. As an operator with control auth, I safely start/stop/restart allowlisted units, trigger `noema-players.target` group stop or canary/full rolling restart, toggle `NOEMA_INFERENCE_MODE` and `NOEMA_GROUNDED_VOICE`, tune `KNOB_SPECS`-clamped knobs, roll back or pause RSI, release stuck `cohort_claims`, and run bounded ops (`metrics`, `memory_sync`, `compact_map`, `qualify`), with every action recorded in `logs/dashboard-audit.jsonl`.
+5. As an operator with control auth, I safely start/stop/restart allowlisted units, trigger `noema-players.target` group stop or canary/full rolling restart, toggle `NOEMA_INFERENCE_MODE`, tune `KNOB_SPECS`-clamped knobs, roll back or pause RSI, release stuck `cohort_claims`, and run bounded ops (`metrics`, `memory_sync`, `compact_map`, `qualify`), with every action recorded in `logs/dashboard-audit.jsonl`.
 
 ## Implementation Decisions
 

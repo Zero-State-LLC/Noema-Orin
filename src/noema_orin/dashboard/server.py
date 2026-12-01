@@ -238,7 +238,6 @@ def create_dashboard_server(
             if path == "/api/control/mode":
                 ok, res = controller.set_runtime_mode(
                     str(body.get("inference_mode") or ""),
-                    bool(body.get("grounded_voice", False)),
                 )
                 self._send_json(200 if ok else 400, res)
                 return

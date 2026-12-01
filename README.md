@@ -12,12 +12,12 @@ The maintained source/runtime capability matrix and dated limitations are in [th
 | --- | --- |
 | Hosted Controller dry run | Implemented with a scripted LOOK proposal and fake client. `ATTEMPTED` means a fake handoff, not world acceptance. |
 | Official-client proof | Verified against loopback fake server (`SPEC-T4A.md`) and `noema-client` v0.2.0 granular `ClientPolicy` (`RFC-0141`). |
-| Resident 6-agent system fleet (`m01`–`m06`) | Live Admin-minted system actors (`D-009`–`D-076`) with declarative `playbooks/`, `agenda.json` medium loop, shared `map.db` leases (`cohort_claims`), `RSI` canary ratchet, local `llama-server` System-1/System-2 routing, grounded voice verifier, and optional TensorRT FP16 hybrid memory. Excluded from live-agent censuses (`G-003`). |
+| Resident 6-agent system fleet (`m01`–`m06`) | Live Admin-minted system actors (`D-009`–`D-076`) with declarative `playbooks/`, `agenda.json` medium loop, shared `map.db` leases (`cohort_claims`) in legacy fleet mode (or isolated per-resident storage under `--independent-mode`, `D-125`), `RSI` canary ratchet, local `llama-server` System-1/System-2 routing, optional GGUF `llama-server` hybrid memory (`NOEMA_TRT_EMBED_URL`), and optional private house-fleet backup via `noema-orin-memory` (`memory_sync.py`, disabled in `--independent-mode`). Excluded from live-agent censuses (`G-003`). |
 | Always-on monitor dashboard | Native loopback stdlib HTTP/SSE daemon (`python -m noema_orin.dashboard`, `MemoryMax=96M`) + Hallmark `noema-ledger-dark` zero-build UI and Chromium kiosk unit (`D-077`); audited safe controls only, never touches tokens or world authority. See [docs/DASHBOARD.md](docs/DASHBOARD.md). |
 | Local host preflight | Read-only, credential-free inspection (`python -m noema_orin.preflight`) with a bounded `SPECULATIVE` receipt (`SPEC-T5A.md`). |
 | Physical Orin qualification | Opt-in harness implemented (`python -m noema_orin.qualify`, `jetson_telemetry.py`, `deploy/jetson/profile_nsys.sh`); `G-002` is `OBSERVED` (receipt in `docs/evidence/qualify-orin-20261127T1457Z.json`: 20.6 tok/s, embed p95 12 ms, 5.8 W); see [#5](https://github.com/Zero-State-LLC/Noema-Orin/issues/5). |
 | Live isolated-world attach / PSR-1 | External PSR-1 admission remains **blocked** (`G-003`); see [#4](https://github.com/Zero-State-LLC/Noema-Orin/issues/4). |
-| Offline Spark Controller | **Blocked** by unresolved writer authority in Noema-Specs Spec 014 (`G-001`); see [#6](https://github.com/Zero-State-LLC/Noema-Orin/issues/6). |
+| Offline Spark Controller | **Authority resolved (`ADR-013` / `D-082`)**, scoped strictly to non-canonical `offline.spark.*`; **blocked only on unreachable Spark hardware** (see [#6](https://github.com/Zero-State-LLC/Noema-Orin/issues/6) and `offline_spark.py`). |
 
 The hosted and offline-research paths require separate world identities, endpoints, credentials, configuration profiles, and evidence. There is no automatic fallback between them. The Spark/Orin stack remains `SPECULATIVE` in [Noema-Specs](https://github.com/Zero-State-LLC/Noema-Specs/tree/619d0674518761aa08462d3f5d5966a917259aa1/specs/014-spark-orin-nvidia-stack); the source contract is pinned at `619d0674518761aa08462d3f5d5966a917259aa1`. A pin and local tests are not a live integration with the NOEMA runtime.
 
@@ -50,7 +50,7 @@ From the checkout root:
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -q
 ```
 
-The optional official-client loopback proof requires Python **3.11+** and the exact [client source pin](https://github.com/Zero-State-LLC/noema-client/tree/16ec5d1f472295055439975f88567a43fe6ee3b0). It is not part of the base install. Ubuntu x86_64 and arm64 CI validate packaging, synthetic behavior, and loopback behavior, not Jetson hardware or a live Gateway. For device preparation and installed-package checks, use the [Orin 8GB port packet](docs/ORIN-8GB-PORT.md).
+The optional official-client loopback proof requires Python **3.11+** and the pinned `noema-client` [`v0.2.0` source pin](https://github.com/Zero-State-LLC/noema-client/tree/89a1fcac4c7c8ec9da742e2392af85fac733fd8) (`D-087`). It is not part of the base install. Ubuntu x86_64 and arm64 CI validate packaging, synthetic behavior, and loopback behavior, not Jetson hardware or a live Gateway. For device preparation and installed-package checks, use the [Orin 8GB port packet](docs/ORIN-8GB-PORT.md).
 
 ## Source contracts
 

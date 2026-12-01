@@ -7,13 +7,15 @@ current session at the next turn boundary (D-099). Decisions come from an OpenAI
 """
 
 import argparse
+import contextlib
 import json
+import os
 import signal
 import sys
 import time
 from pathlib import Path
 
-from .roles import DENY_ALWAYS, role_for
+from .roles import DENY_ALWAYS, deny_list, role_for
 from .telemetry import rejection_summary, stop_detail, world_refused_all
 
 # D-101: stop reasons that say the world stopped the session. Neither sample the RSI ratchet nor ask for a reflection.
@@ -44,10 +46,10 @@ def session_decisions(now: dict, at_start: dict) -> dict:
     return {k: int(v) - int(at_start.get(k, 0)) for k, v in now.items()}
 
 
-def build_policy(role: str):
+def build_policy(role: str, *, independent_mode: bool = False):
     from noema_client.policy import ClientPolicy
 
-    spec = role_for(role)
+    spec = role_for(role, independent_mode=independent_mode)
     if spec.get("operator"):
         return ClientPolicy(
             allow_trade=False,
@@ -61,7 +63,23 @@ def build_policy(role: str):
             allow_contest_defend=False,
             allow_items=False,
             allowed_actions=list(spec["allow"]),
-            denied_actions=list(DENY_ALWAYS) + ["TRADE", "CONTEST_DEFEND"],
+            denied_actions=list(deny_list(independent_mode=False)) + ["TRADE", "CONTEST_DEFEND"],
+            max_consecutive_failures=3,
+        )
+    if independent_mode:
+        return ClientPolicy(
+            allow_trade=True,
+            allow_trade_p2p=True,
+            allow_shop_fulfill=True,
+            allow_shop_manage=(role == "quartermaster"),
+            allow_agreement=True,
+            allow_access=False,
+            allow_contest=True,
+            allow_contest_declare=True,
+            allow_contest_defend=True,
+            allow_items=True,
+            allowed_actions=list(spec["allow"]),
+            denied_actions=list(deny_list(independent_mode=True)),
             max_consecutive_failures=3,
         )
     return ClientPolicy(
@@ -235,6 +253,25 @@ class PacedAdapter:
         return report
 
 
+@contextlib.contextmanager
+def _independent_env(enabled: bool):
+    if not enabled:
+        yield
+        return
+    saved = {k: os.environ.get(k) for k in ("MEMORY_SYNC_URL", "MEMORY_SYNC_TOKEN", "NOEMA_INDEPENDENT_MODE")}
+    os.environ.pop("MEMORY_SYNC_URL", None)
+    os.environ.pop("MEMORY_SYNC_TOKEN", None)
+    os.environ["NOEMA_INDEPENDENT_MODE"] = "1"
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Persistent Orin civic Player")
     ap.add_argument("--member", required=True)
@@ -243,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cooldown", type=float, default=20)
     ap.add_argument("--turn-gap", type=float, default=8, help="seconds of model time reserved per cohort member (T19)")
     ap.add_argument("--agency-phase2", action="store_true", help="source-only Phase II preflight, currently blocked by the authenticated scope client contract")
+    ap.add_argument("--independent-mode", action="store_true", help="enforce PSR-1:66 per-resident isolation: disable shared map/cohort/leases/memory_sync and lift legacy interactive verb bans")
     ns = ap.parse_args(argv)
     if ns.agency_phase2:
         # SDK observe() can auto-ENTER and exposes no authenticated genesis.
@@ -251,7 +289,13 @@ def main(argv: list[str] | None = None) -> int:
         return 4
     roles = dict(line.split("\t") for line in (ns.root / "roles.tsv").read_text().split("\n") if "\t" in line)
     role = roles.get(ns.member)
-    role_for(role)
+    independent = bool(ns.independent_mode)
+    role_for(role, independent_mode=independent)
+    with _independent_env(independent):
+        return _run_player(ns, roles, role, independent=independent)
+
+
+def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> int:
     from noema_client.client import NoemaClient
 
     from .agenda import AgendaManager
@@ -273,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     mind = home / "mind"
     stop = StopFlag()  # D-099: not a threading.Event, see StopFlag
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    spec = role_for(role)
+    spec = role_for(role, independent_mode=independent)
     persona = load_or_seed(mind, role)
     knobs = load_or_init_knobs(mind, persona.get("traits"))
     agenda = load_agenda(mind)
@@ -284,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
                 " Only these actions are permitted: " + ", ".join(spec["allow"]) + ".")
 
     adapter = from_env(system_brief())
+    adapter.independent_mode = independent
     adapter.allowed = frozenset(spec["allow"])
     adapter.default_args = dict(spec.get("args") or {})
     adapter.verbs = set(spec["verbs"])
@@ -302,9 +347,18 @@ def main(argv: list[str] | None = None) -> int:
     if agenda.get("build_room"):
         adapter.build_room = agenda["build_room"]
     from .embedder import default_embedder
-    from .memory import Memory, WorldMap
+    from .memory import Memory
 
-    adapter.memory, adapter.world_map = Memory(mind, embedder=default_embedder()), WorldMap(ns.root)
+    adapter.memory = Memory(mind, embedder=default_embedder())
+    if independent:
+        from . import planner
+
+        adapter.world_map = None
+        planner.PINNED_HOME = None
+    else:
+        from .memory import WorldMap
+
+        adapter.world_map = WorldMap(ns.root)
     from .outcome_memory import OutcomeJournal
 
     adapter.outcome_journal = OutcomeJournal(mind)
@@ -320,6 +374,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"member": ns.member, "consequence_error": type(exc).__name__}), flush=True)
 
     def on_turn(pid):
+        if independent:
+            from . import planner
+
+            adapter.role_handles = {}
+            planner.PINNED_HOME = None
+            return set()
         record_self(ns.root, ns.member, pid)
         adapter.role_handles = role_handles(ns.root, roles)
         from . import planner
@@ -329,11 +389,13 @@ def main(argv: list[str] | None = None) -> int:
         return cohort_ids(ns.root)
 
     adapter.on_turn = on_turn
-    members = sorted(roles)
+    members = [ns.member] if independent else sorted(roles)
+    jitter_s = 0.0 if independent else member_phase_jitter(ns.member, ns.turn_gap)
     cooldown, offset = stagger(
-        members, ns.member, ns.cooldown, ns.turn_gap, jitter_s=member_phase_jitter(ns.member, ns.turn_gap)
+        members, ns.member, ns.cooldown, ns.turn_gap, jitter_s=jitter_s
     )
-    print(json.dumps({"member": ns.member, "stagger_offset_s": offset, "cooldown_s": cooldown}), flush=True)
+    print(json.dumps({"member": ns.member, "stagger_offset_s": offset, "cooldown_s": cooldown,
+                      **({"independent_mode": True} if independent else {})}), flush=True)
     paced = PacedAdapter(adapter, stop, cooldown, duration=ns.session_seconds)  # D-099
     if stop.wait(offset):
         return 0
@@ -341,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     while not stop.is_set():
         from . import ws
 
-        client = NoemaClient(config_home=home, policy=build_policy(role), ws_connect=ws.connect)
+        client = NoemaClient(config_home=home, policy=build_policy(role, independent_mode=independent), ws_connect=ws.connect)
         if not getattr(client, "_credential", None):
             print(json.dumps({"member": ns.member, "role": role, "status": "NO_CREDENTIAL"}), flush=True)
             return 3

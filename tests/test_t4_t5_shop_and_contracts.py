@@ -200,12 +200,13 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
                     "lore_attractors": [{"attractor_id": "lore.9", "label": "first relay", "basin": "crystallized"}],
                 }
                 p1 = plan_founder_governance_and_commemorate(
-                    canon_gov, "org.compact.1", mem, [{"action": "ORG_GOVERNANCE_RULE"}]
+                    canon_gov, "org.compact.1", mem, [{"action": "ORG_OFFICE_ACT"}]
                 )
                 act1 = p1.action if hasattr(p1, "action") else p1["action"]
                 args1 = p1.arguments if hasattr(p1, "arguments") else p1["arguments"]
-                self.assertEqual(act1, "ORG_GOVERNANCE_RULE")
-                self.assertEqual(args1["rule"]["admission_mode"], "OPEN_CHARTER")
+                self.assertEqual(act1, "ORG_OFFICE_ACT")
+                self.assertEqual(args1["office_id"], "office.notice.1")
+                self.assertEqual(args1["governance_rule"]["admission_mode"], "OPEN_CHARTER")
 
                 # This is only another proposal, not an observed publication.
                 p2 = plan_founder_governance_and_commemorate(

@@ -38,7 +38,7 @@ Six roles are each evaluated under eight cases, 48 total:
 | restart | New journal session retains old unresolved proposal as unknown, does not reattribute late receipt |
 | expiry | Receipt may be accepted while the expired goal is blocked, never completed |
 
-Every case additionally checks stable goal identity across two real save/load boundaries and the public dashboard's private-sentinel exclusion. `useful_outcomes` remains NOT_COMPUTABLE even for accepted receipts. Maintenance is explicitly excluded with unchanged operator policy, not silently counted as a seventh resident. The suite also suppresses the actual `AgendaManager.mark_progress` method to prove a completion regression causes failed evaluation cases, rather than returning hardcoded success.
+Every case additionally checks stable goal identity across two real save/load boundaries and the public dashboard's private-sentinel exclusion. Bare accepted receipts without canonical consequence remain zero in `useful_outcomes` (and missing/mismatch/restart cases without settled canonical observations stay `NOT_COMPUTABLE`), while verified settled canonical deltas (`CONTRACT_POST`, `TRADE`, `REPAIR`, `RECONSTRUCT`) produce `status: "OBSERVED"` with exact `numerator`/`denominator`. Maintenance is explicitly excluded with unchanged operator policy, not silently counted as a seventh resident. The suite also suppresses the actual `AgendaManager.mark_progress` method to prove a completion regression causes failed evaluation cases, rather than returning hardcoded success.
 
 ## Measured local result
 

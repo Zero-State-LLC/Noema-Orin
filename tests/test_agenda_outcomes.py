@@ -67,7 +67,7 @@ class AgendaOutcomeTests(unittest.TestCase):
         self.assertEqual(manager.steps[0].status, "done")
 
     def test_governance_is_not_contract_and_contract_needs_new_record(self):
-        for action, contracts in [("ORG_GOVERNANCE_RULE", [{"contract_id": "c.1"}]),
+        for action, contracts in [("ORG_OFFICE_ACT", [{"contract_id": "c.1"}]),
                                   ("CONTRACT_POST", [])]:
             manager = self.manager("POST_CONTRACT", None)
             manager.mark_progress(canonical=observation(contracts=contracts), action=action, target_id=None,

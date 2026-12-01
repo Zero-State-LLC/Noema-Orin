@@ -46,7 +46,7 @@ def _office_named(canonical: dict, home: str, opt: dict) -> bool:
     return False
 
 
-def refine(options: list[dict], canonical: dict, cohort_ids: set[str]) -> list[dict]:
+def refine(options: list[dict], canonical: dict, cohort_ids: set[str], *, independent_mode: bool = False) -> list[dict]:
     """Drop duplicate org creation and acts on non-home orgs; put cohort invites first."""
     home = home_org(canonical)
     members = set()
@@ -55,6 +55,7 @@ def refine(options: list[dict], canonical: dict, cohort_ids: set[str]) -> list[d
             members = {m.get("agent_id") for m in org.get("members") or [] if isinstance(m, dict)}
     handles = {p.get("handle"): p.get("player_id") for p in canonical.get("players_here") or [] if isinstance(p, dict)}
     here_player_ids = {str(p.get("player_id") or "") for p in canonical.get("players_here") or [] if isinstance(p, dict)}
+    blocked_agreements = {"access"} if independent_mode else BLOCKED_AGREEMENTS
     out, invites = [], []
     for opt in options:
         action = opt["action"]
@@ -73,7 +74,7 @@ def refine(options: list[dict], canonical: dict, cohort_ids: set[str]) -> list[d
         if action == "AGREEMENT_FORM":
             raw = opt.get("raw") or {}
             party = str(raw.get("player_id") or opt.get("target_id") or "")
-            if str(raw.get("agreement_type") or "").lower() in BLOCKED_AGREEMENTS:
+            if str(raw.get("agreement_type") or "").lower() in blocked_agreements:
                 continue
             # T5/#159 (D-076): enforce colocation to eliminate NOT_COLOCATED rejections; allow colocated external diplomacy.
             if "players_here" in canonical and party not in here_player_ids:

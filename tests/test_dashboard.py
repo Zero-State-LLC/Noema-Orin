@@ -272,7 +272,7 @@ class DashboardEndToEndTests(unittest.TestCase):
 
         req_mode = urllib.request.Request(
             base + "/api/control/mode",
-            data=json.dumps({"inference_mode": "local_first", "grounded_voice": True}).encode(),
+            data=json.dumps({"inference_mode": "local_first"}).encode(),
             headers={"Authorization": "Bearer ctrl-tok-2", "Content-Type": "application/json"},
             method="POST",
         )
@@ -280,7 +280,7 @@ class DashboardEndToEndTests(unittest.TestCase):
             self.assertEqual(resp.status, 200)
         overrides = (self.cfg / "runtime-overrides.env").read_text()
         self.assertIn("NOEMA_INFERENCE_MODE=local_first", overrides)
-        self.assertIn("NOEMA_GROUNDED_VOICE=1", overrides)
+        self.assertNotIn("NOEMA_GROUNDED_VOICE", overrides)
 
         # 5. Claim release removes cohort_claims row, RSI pause/resume honors RsiRatchet.can_propose(), agenda refresh & ops work, audit has zero secrets
         req_rel = urllib.request.Request(
