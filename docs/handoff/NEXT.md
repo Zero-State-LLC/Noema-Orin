@@ -45,6 +45,8 @@ All four NOEMA repositories, `noema-client==0.3.2` on PyPI, Cloudflare rehearsal
    - **DONE 2026-12-01 19:50Z:** physical Orin, `0c7353b` + `noema-client 0.3.2` in `~/noema-canary-032/.venv`, empty HOME: 1,019 tests OK in 159.4 s, then 14 optional tests OK in 7.3 s. Running units untouched (still 0.2.0). Pre-flight at 19:47Z: all 8 units active, 1.9 GiB available, `/ready` ACTIVE/HEALTHY at sequence 116847.
 
 3. **Canary upgrade on `noema-player@m03` (requires explicit operator go-ahead on the Orin-attached surface)**:
+   - **DONE 2026-12-01 (operator go-ahead 19:51Z).** Backups `~/backups/noema-players-venv-pre-032-20261201T1951Z`, `~/backups/noema-orin-src-pre-032-20261201T1951Z`, `~/backups/freeze-pre-032-20261201T1951Z.txt` (backup imports client 0.2.0). Shared venv now `0c7353b` + 0.3.2, `pip check` clean. m03 restarted 19:52:16Z. First closed session (20:23Z): 27 actions, 0 rejections, 0 errors, 0 tracebacks, NRestarts 0. postdeploy: 27/27 labelled accepted, 1 unknown. **Exit gate met:** `compute_useful_outcomes(m03 outcome-journal)` = OBSERVED 7/19 (7 `infra_repaired`). Note `postdeploy --since` takes epoch seconds, not ISO.
+   - Rollback: `rm -rf ~/noema-players/.venv && cp -a ~/backups/noema-players-venv-pre-032-20261201T1951Z ~/noema-players/.venv`, same for `noema-orin-src`, then `rolling-restart.sh --apply`.
    - Back up current `~/noema-players/.venv` state / verify rollback copy (`noema-client 0.2.0` + prior `Noema-Orin` commit).
    - Rsync `Noema-Orin` `main` to `orin:noema-orin-src/`.
    - Install into `~/noema-players/.venv`:
@@ -63,6 +65,7 @@ All four NOEMA repositories, `noema-client==0.3.2` on PyPI, Cloudflare rehearsal
      - Check free RAM (`free -h`, target ~1.5 GB steady state) and `https://noema.guru/ready` (`ACTIVE`/`HEALTHY`, advancing `sequence`).
 
 4. **Widen to remaining fleet (only after `m03` canary passes)**:
+   - **DONE 2026-12-01 20:24Z to 20:33Z** under the same go-ahead: all 7 units + dashboard active on 0.3.2, every unit took a turn, 0 tracebacks, 0 restarts, dashboard HTTP 200, kiosk active, 1.9 GiB available, `/ready` ACTIVE/HEALTHY. Remaining: confirm useful_outcomes on the other members after their first closed sessions, then step 5.
    ```bash
    ssh orin 'UNITS="noema-player@m01 noema-player@m02 noema-player@m04 noema-player@m05 noema-player@m06 noema-maint-patrol" ~/noema-orin-src/deploy/rolling-restart.sh --apply'
    ssh orin 'systemctl --user restart noema-dashboard'
