@@ -17,7 +17,7 @@ from run_cpu_loopback import BINARY, HERE, MODEL, MODEL_SHA, connection, request
 def server(root, database, generation, log_name, *, hosts=None, reject=False, binary=BINARY, batch_fault=None,
            trace=False, boundary_probe=False, native_target=False, bind_keys=False, retry_probe=False, ledger_fd=None,
            fault_probe=None, ledger_key=None, draft=None, env_extra=None,
-           ctx_size=4096):
+           ctx_size=4096, key_writer_open=False, reject_timeout=3):
     endpoint = root / (log_name + '.sock')
     with (HERE / (log_name + '.log')).open('wb') as log:
         args = [str(binary), '--model', str(MODEL), '--host', hosts or str(endpoint), '--n-gpu-layers', '0',
@@ -41,14 +41,17 @@ def server(root, database, generation, log_name, *, hosts=None, reject=False, bi
             env['NOEMA_CPU_NATIVE_LEDGER_FD'] = str(ledger_fd)
         if fault_probe is not None:
             env['NOEMA_CPU_NATIVE_FAULT_PROBE'] = fault_probe
-        key_fd = None
+        key_fd = held_writer = None
         if ledger_key is not None:
             # H6: "<root key hex> <launch nonce hex>\n" over an inherited pipe, never the environment.
             key_fd, writer = os.pipe()
             try:
                 os.write(writer, ledger_key)
             finally:
-                os.close(writer)
+                if key_writer_open:
+                    held_writer = writer  # test only: the backend must not wait for EOF forever
+                else:
+                    os.close(writer)
             env['NOEMA_CPU_NATIVE_LEDGER_KEY_FD'] = str(key_fd)
         if draft is not None:
             args += ['--model-draft', str(draft), '--n-gpu-layers-draft', '0', '--spec-draft-n-max', '4', '--spec-draft-n-min', '1', '--spec-type', 'draft-simple']
@@ -64,7 +67,7 @@ def server(root, database, generation, log_name, *, hosts=None, reject=False, bi
         try:
             if reject:
                 try:
-                    code = daemon.wait(timeout=3)
+                    code = daemon.wait(timeout=reject_timeout)
                 except subprocess.TimeoutExpired as failure:
                     raise AssertionError('unsafe lab configuration did not exit') from failure
                 assert code == 1 and b'CPU receipt lab:' in (HERE / (log_name + '.log')).read_bytes()
@@ -80,6 +83,8 @@ def server(root, database, generation, log_name, *, hosts=None, reject=False, bi
             assert wait_until(ready, 10), 'backend startup deadline'
             yield daemon, endpoint
         finally:
+            if held_writer is not None:
+                os.close(held_writer)
             if daemon.poll() is None:
                 daemon.terminate()
                 try:
