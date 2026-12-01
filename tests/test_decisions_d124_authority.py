@@ -1,21 +1,23 @@
-"""ADVERSARY M2 (#343 A1, A2): D-124 either cites the recorded rule or says PROPOSED.
+"""D-124 authority: owner decisions plus the 9462493 quote, pinned by SHA-256.
 
 The D-124 entry is checked line by line against an allowlist of known line
 types; every other line fails:
 
 - the `## D-124:` heading and blank lines;
-- one Authority bullet;
-- one exact header for the rule recorded as operator-confirmed in commit
-  `9462493`, then a blank line, then exactly one `  > ` quote line holding that
-  commit's text, then a blank line;
-- bullets of the form `- **<name>.** PROPOSED, pending the owner's own words. ...`.
+- one Authority bullet that records the 2026-12-01 owner confirmations and
+  cites commit `9462493`;
+- one exact header for the terminal-proof rule (owner decision, text verbatim
+  from commit `9462493`), then a blank line, then exactly one `  > ` quote
+  line holding that commit's text, then a blank line;
+- bullets of the form
+  `- **<name>.** Owner decision (Danny, <stamp>, confirmed in chat). ...`
+  with the stamp required for that name.
 
 A plain bullet, a bold name that labels itself an owner statement, an extra
-quote line, or any other line fails. The quoted text is pinned by its SHA-256,
-which equals the SHA-256 of the rule line added in commit `9462493` with its
-leading "- " removed (checked when this test was written; CI checkouts are
-shallow, so the commit is not read here). Promoting a PROPOSED bullet needs the
-owner's own words, which this guard cannot supply.
+quote line, a leftover PROPOSED marker, or any other line fails. The quoted
+text is pinned by its SHA-256, which equals the SHA-256 of the rule line added
+in commit `9462493` with its leading "- " removed (checked when the #343 guard
+was written; CI checkouts are shallow, so the commit is not read here).
 """
 from hashlib import sha256
 from pathlib import Path
@@ -30,12 +32,24 @@ OWNER_RULE = ('**Terminal proof received before backend death (operator confirme
               'alone, a partial or uncertain frame, or a revoked writer does not release the hold. Applies to the '
               'off-board `COMPLETED` path under #330; no new cancellation proof or process-exit recovery rule.')
 OWNER_RULE_SHA256 = '8bd19f5787e83e351b53e36c2e58af96ebf4e29573e5e7d699c82f8b9784203a'
-RECORDED_HEADER = ("- **Terminal proof received before backend death. Recorded as operator-confirmed in commit "
-                   "`9462493` (the owner's own words are not in this repository); text verbatim from that commit:**")
-AUTHORITY = re.compile(r'^- \*\*Authority \(ADVERSARY M2\)\.\*\* Only the terminal-proof rule below is recorded as '
-                       r'operator-confirmed\. .*commit `9462493`.*not the owner\'s own words.*$')
-PROPOSED = re.compile(r"^- \*\*([A-Za-z0-9 ,`#()-]+)\.\*\* PROPOSED, pending the owner's own words\. \S.*$")
-KNOWN_PROPOSED = {'Normative model', 'HTTP is not completion', 'Empty prompts', 'Server time limit', 'Boundaries'}
+STAMP_731 = 'Owner decision (Danny, 2026-12-01 7:31 AM PT, confirmed in chat).'
+STAMP_734 = 'Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat).'
+RECORDED_HEADER = ("- **Terminal proof received before backend death. "
+                   "Owner decision (Danny, 2026-12-01 7:31 AM PT, confirmed in chat). "
+                   "Text verbatim from commit `9462493`:**")
+AUTHORITY = re.compile(r'^- \*\*Authority \(ADVERSARY M2\)\.\*\* .*'
+                       r'owner decisions? \(Danny, 2026-12-01 7:31 AM PT, confirmed in chat'
+                       r'.*commit `9462493`.*$')
+OWNER_DECISION = re.compile(r"^- \*\*([A-Za-z0-9 ,`#()-]+)\.\*\* "
+                            r"(Owner decision \(Danny, 2026-12-01 7:3[14] AM PT, confirmed in chat\)\.) \S.*$")
+KNOWN_OWNER_DECISIONS = {
+    'Normative model': STAMP_731,
+    'HTTP is not completion': STAMP_731,
+    'Empty prompts': STAMP_731,
+    'Server time limit': STAMP_731,
+    'Boundaries': STAMP_731,
+    'Enforcement timing': STAMP_734,
+}
 
 
 def d124(text=None):
@@ -48,7 +62,7 @@ def d124(text=None):
 def violations(entry):
     """Every line of the D-124 entry that is not an allowed line type, plus structure errors."""
     lines = entry.rstrip('\n').split('\n')
-    problems, proposed = [], []
+    problems, decided = [], []
     authority = recorded = 0
     index = 0
     while index < len(lines):
@@ -64,8 +78,15 @@ def violations(entry):
             if lines[index + 1:index + 3] != ['', '  > ' + OWNER_RULE]:
                 problems.append('recorded rule header not followed by exactly the 9462493 quote')
             index += 2  # the blank line and the quote line are part of this block
-        elif PROPOSED.match(line):
-            proposed.append(PROPOSED.match(line).group(1))
+        elif OWNER_DECISION.match(line):
+            match = OWNER_DECISION.match(line)
+            name, stamp = match.group(1), match.group(2)
+            if name not in KNOWN_OWNER_DECISIONS:
+                problems.append('unknown owner-decision bullet: ' + name)
+            elif stamp != KNOWN_OWNER_DECISIONS[name]:
+                problems.append('wrong confirmation stamp on ' + name)
+            else:
+                decided.append(name)
         else:
             problems.append('line not allowed in D-124: ' + line[:80])
         index += 1
@@ -75,9 +96,12 @@ def violations(entry):
         problems.append(f'expected one recorded rule block, found {recorded}')
     if sum(line.lstrip().startswith('>') for line in lines) != 1:
         problems.append('D-124 must hold exactly one quote line')
-    missing = KNOWN_PROPOSED - set(proposed)
+    missing = set(KNOWN_OWNER_DECISIONS) - set(decided)
     if missing:
-        problems.append('PROPOSED bullets missing: ' + ', '.join(sorted(missing)))
+        problems.append('owner-decision bullets missing: ' + ', '.join(sorted(missing)))
+    extra = [name for name in decided if decided.count(name) > 1]
+    if extra:
+        problems.append('duplicate owner-decision bullets: ' + ', '.join(sorted(set(extra))))
     return problems
 
 
@@ -89,28 +113,39 @@ class D124AuthorityTests(unittest.TestCase):
     def test_every_d124_line_is_an_allowed_type(self):
         self.assertEqual(violations(d124()), [])
 
-    def test_rule_is_not_labelled_as_the_owners_words(self):
+    def test_rule_is_not_labelled_with_the_old_invented_owner_statement(self):
         entry = d124()
         self.assertNotIn('Owner statement', entry)
         self.assertNotIn('owner commit', entry)
+        self.assertNotIn("PROPOSED, pending the owner's own words", entry)
+        self.assertNotIn("the owner's own words are not in this repository", entry)
 
     # Each mutant must be caught (ADVERSARY #343 A2 bypasses i to iv, plus others).
     def test_guard_fails_on_mutants(self):
         entry = d124()
-        proposed_line = next(line for line in entry.split('\n') if line.startswith('- **Empty prompts.**'))
+        proposed_leftover = next(line for line in entry.split('\n') if line.startswith('- **Empty prompts.**'))
+        timing_line = next(line for line in entry.split('\n') if line.startswith('- **Enforcement timing.**'))
         mutants = {
             'plain bullet': entry + '- Live admission is approved for Orin.\n',
             'self-labelled owner bullet': entry + '- **Live admission. Owner statement, verbatim:** approved.\n',
             'bold name with an asterisk': entry + '- **Live *admission*.** approved.\n',
             'extra quote line': entry.replace('  > ' + OWNER_RULE + '\n', '  > ' + OWNER_RULE + '\n  > Process exit is proof.\n'),
             'one word of the quote edited': entry.replace('A lost ACK does not', 'A lost ACK does'),
-            'PROPOSED marker removed': entry.replace(proposed_line, proposed_line.replace(
-                " PROPOSED, pending the owner's own words.", '')),
-            'second Authority bullet': entry + '- **Authority (ADVERSARY M2).** Only the terminal-proof rule below is '
-                                       'recorded as operator-confirmed. commit `9462493` not the owner\'s own words.\n',
+            'owner-decision stamp removed': entry.replace(proposed_leftover, proposed_leftover.replace(
+                ' ' + STAMP_731, '')),
+            'second Authority bullet': entry + '- **Authority (ADVERSARY M2).** The terminal-proof rule and the bullets '
+                                       'below are owner decisions (Danny, 2026-12-01 7:31 AM PT, confirmed in chat; extra). '
+                                       'commit `9462493`.\n',
             'old owner label': entry.replace(RECORDED_HEADER, '- **Terminal proof received before backend death. '
                                              'Owner statement, verbatim (commit `9462493`):**'),
-            'PROPOSED bullet deleted': entry.replace(proposed_line + '\n', ''),
+            'owner-decision bullet deleted': entry.replace(proposed_leftover + '\n', ''),
+            'reverted to PROPOSED': entry.replace(proposed_leftover, proposed_leftover.replace(
+                STAMP_731, "PROPOSED, pending the owner's own words.")),
+            'old recorded header': entry.replace(
+                RECORDED_HEADER,
+                "- **Terminal proof received before backend death. Recorded as operator-confirmed in commit "
+                "`9462493` (the owner's own words are not in this repository); text verbatim from that commit:**"),
+            'wrong stamp on Enforcement timing': entry.replace(timing_line, timing_line.replace(STAMP_734, STAMP_731)),
         }
         for name, mutant in mutants.items():
             with self.subTest(name):
