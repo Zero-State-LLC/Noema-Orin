@@ -15,7 +15,9 @@ The lifecycle rehearsal also composes the existing `FixtureWindow`. Stop, elapse
 
 The rollback rehearsal first latches nonselection, previews and restores only the prior disabled charter, and compares the fixture's identity, journal (including entries added after migration), rollback snapshot, exact terminal SQLite receipt, and synthetic staged/resident sentinels byte for byte. A bad binding refuses rollback and leaves selection off. Paths are created under a temporary directory; the real m03 candidate, service, and canonical history are outside the test.
 
-Run from repo root:
+`run_cpu_offline_stop.py` is a separate Linux CPU integration harness. Prepare the patched llama.cpp target and pinned model using #340's `SINGLE-HOLD-PROOF.md`, use its exact `116da09` harness files, and add those `cpu-lab` helpers, the patched lab directory, this directory, and Orin source to `PYTHONPATH`. Run the script directly. It pauses an actual scheduler progress event before acceptance, observes the active attempt and #333 hold, latches the offline stop, and checks that later backend evidence settles the hold without reopening the window. It does not cancel the native task, wire production dispatch or persist a live resume. The normative store has one hold; separate two-slot lab evidence is not evidence for multiple normative holds.
+
+Run unit tests from repo root:
 
 ```sh
 PYTHONPATH=src python3.12 -B -m unittest discover -s docs/agency/rollout/offline-gate -v
