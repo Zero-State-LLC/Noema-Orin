@@ -36,4 +36,4 @@ Both take fence testimony from the scheduler. #333 says the store "does not prov
 
 ## Decision
 
-D-124 keeps #333 normative. A CPU qualification of #337 would need the native bridge to publish into a single-hold store that follows #333 (or an explicit later decision that amends #333). Nothing in this carrier makes that claim.
+D-124 (PROPOSED, see `DECISIONS.md`) keeps #333 normative. A CPU qualification of #337 would need the native bridge to publish into a single-hold store that follows #333 (or an explicit later decision that amends #333). Nothing in this carrier makes that claim.
