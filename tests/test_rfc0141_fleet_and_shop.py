@@ -45,7 +45,7 @@ class Rfc0141FleetAndShopTests(unittest.TestCase):
             {"LOOK", "INSPECT", "WAIT", "ENTER_WORLD", "OBSERVE", "HARVEST", "COMMIT.HARVEST"},
         )
 
-    @unittest.skipUnless(_HAS_CLIENT, "needs noema-client v0.2.0")
+    @unittest.skipUnless(_HAS_CLIENT, "needs noema-client >=0.3.2")
     def test_granular_client_policy_per_role(self):
         qm = build_policy("quartermaster")
         self.assertFalse(qm.allow_trade_p2p)

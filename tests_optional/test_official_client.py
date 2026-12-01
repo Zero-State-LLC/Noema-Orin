@@ -1,4 +1,4 @@
-"""Pinned noema-client v0.2.0 loopback proof; run separately on Python >=3.11.
+"""Pinned noema-client v0.3.2 loopback proof; run separately on Python >=3.11.
 
 The official client's tests/fake_server.py must be on PYTHONPATH. No other
 network destination is allowed and no real-world credential is accepted.
@@ -19,7 +19,7 @@ import noema_orin
 from fake_server import FakeNoema, serve_fake
 from noema_client.policy import ClientPolicy
 from noema_orin.runner import ScriptedAdapter, run
-from noema_orin.official_client import OfficialLoopbackClient
+from noema_orin.official_client import SUPPORTED_CLIENT_VERSIONS, OfficialLoopbackClient
 
 SELECTORS = (
     "NOEMA_TOKEN", "NOEMA_SERVER", "NOEMA_CONFIG_DIR", "NOEMA_WORLD_ID",
@@ -40,7 +40,7 @@ class LoopbackProof(unittest.TestCase):
                 origin = Path(module.__file__).resolve()
                 if not any(origin.is_relative_to(root) for root in roots):
                     raise AssertionError(f"{module.__name__} did not import from installed site-packages")
-            if noema_client.__version__ not in {"0.2.0"}:  # D-087
+            if noema_client.__version__ not in SUPPORTED_CLIENT_VERSIONS:  # D-126
                 raise AssertionError("unexpected official client version")
 
     def setUp(self):

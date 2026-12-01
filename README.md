@@ -11,7 +11,7 @@ The maintained source/runtime capability matrix and dated limitations are in [th
 | Capability | Evidence and boundary |
 | --- | --- |
 | Hosted Controller dry run | Implemented with a scripted LOOK proposal and fake client. `ATTEMPTED` means a fake handoff, not world acceptance. |
-| Official-client proof | Verified against loopback fake server (`SPEC-T4A.md`) and `noema-client` v0.2.0 granular `ClientPolicy` (`RFC-0141`). |
+| Official-client proof | Verified against loopback fake server (`SPEC-T4A.md`) and `noema-client` v0.3.2 (`d64f7cd`, granular `ClientPolicy` `RFC-0141`). |
 | Resident 6-agent system fleet (`m01`–`m06`) | Live Admin-minted system actors (`D-009`–`D-076`) with declarative `playbooks/`, `agenda.json` medium loop, shared `map.db` leases (`cohort_claims`) in legacy fleet mode (or isolated per-resident storage under `--independent-mode`, `D-125`), `RSI` canary ratchet, local `llama-server` System-1/System-2 routing, optional GGUF `llama-server` hybrid memory (`NOEMA_TRT_EMBED_URL`), and optional private house-fleet backup via `noema-orin-memory` (`memory_sync.py`, disabled in `--independent-mode`). Excluded from live-agent censuses (`G-003`). |
 | Always-on monitor dashboard | Native loopback stdlib HTTP/SSE daemon (`python -m noema_orin.dashboard`, `MemoryMax=96M`) + Hallmark `noema-ledger-dark` zero-build UI and Chromium kiosk unit (`D-077`); audited safe controls only, never touches tokens or world authority. See [docs/DASHBOARD.md](docs/DASHBOARD.md). |
 | Local host preflight | Read-only, credential-free inspection (`python -m noema_orin.preflight`) with a bounded `SPECULATIVE` receipt (`SPEC-T5A.md`). |
@@ -50,7 +50,7 @@ From the checkout root:
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -q
 ```
 
-The optional official-client loopback proof requires Python **3.11+** and the pinned `noema-client` [`v0.2.0` source pin](https://github.com/Zero-State-LLC/noema-client/tree/89a1fcac4c7c8ec9da742e2392af85fac733fd8) (`D-087`). It is not part of the base install. Ubuntu x86_64 and arm64 CI validate packaging, synthetic behavior, and loopback behavior, not Jetson hardware or a live Gateway. For device preparation and installed-package checks, use the [Orin 8GB port packet](docs/ORIN-8GB-PORT.md).
+The optional official-client loopback proof requires Python **3.11+** and the pinned `noema-client` [`v0.3.2` source pin](https://github.com/Zero-State-LLC/noema-client/tree/d64f7cdf5bbbc413b0f17e7873dd441df07513e1) (`D-126`). It is not part of the base install. Ubuntu x86_64 and arm64 CI validate packaging, synthetic behavior, and loopback behavior, not Jetson hardware or a live Gateway. For device preparation and installed-package checks, use the [Orin 8GB port packet](docs/ORIN-8GB-PORT.md).
 
 ## Source contracts
 

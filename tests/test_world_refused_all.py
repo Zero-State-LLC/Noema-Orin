@@ -54,57 +54,62 @@ def _turn(action, code=None, *, masked=None):
               result=NS(ok=False, error={"code": code, "message": "m"}, raw=None))
 
 
+def _report(entry, *turns):
+    """Native `0.3.2` PlayReport shape: `opening_entry` separate from `turns`."""
+    return NS(opening_entry=entry, turns=list(turns))
+
+
 class WorldRefusedAll(unittest.TestCase):
     def test_live_reentry_session_during_the_stall(self):
         """m02, m04, m05 and m06 (11 sessions): the entry and three re-entry turns, all refused RETRYABLE_TRANSPORT."""
         from noema_orin.players import world_stop_met
 
-        turns = [_entry(RT)] + [_turn("ENTER_WORLD", RT) for _ in range(3)]
-        rej = rejection_summary(turns)
+        report = _report(_entry(RT), *[_turn("ENTER_WORLD", RT) for _ in range(3)])
+        rej = rejection_summary(report)
         self.assertEqual(rej["by_verb_code"], {"ENTER_WORLD:RETRYABLE_TRANSPORT": 4})
         self.assertFalse(world_stop_met(rej), "no WORLD_INCIDENT refusal, so D-107 scored it")
-        self.assertTrue(world_refused_all(turns))
+        self.assertTrue(world_refused_all(report))
 
     def test_live_maint_and_custodian_sessions(self):
         """maint (2 sessions): three WAITs; m03 (1): REPAIR, REPAIR, MOVE. Every one refused RETRYABLE_TRANSPORT."""
-        self.assertTrue(world_refused_all([_entry(RT)] + [_turn("WAIT", RT) for _ in range(3)]))
-        self.assertTrue(world_refused_all([_entry(RT), _turn("REPAIR", RT), _turn("REPAIR", RT), _turn("MOVE", RT)]))
+        self.assertTrue(world_refused_all(_report(_entry(RT), *[_turn("WAIT", RT) for _ in range(3)])))
+        self.assertTrue(world_refused_all(_report(_entry(RT), _turn("REPAIR", RT), _turn("REPAIR", RT), _turn("MOVE", RT))))
 
     def test_an_accepted_opening_entry_is_not_the_players_action(self):
         """The client enters on its own. Store failures (D-112) and revision races are world codes too."""
-        turns = [_entry(), _turn("WAIT", "HTTP_520"), _turn("MOVE", "STALE_HEAD"),
-                 _turn("HARVEST", "canceling statement due to statement timeout")]
-        self.assertTrue(world_refused_all(turns))
+        report = _report(_entry(), _turn("WAIT", "HTTP_520"), _turn("MOVE", "STALE_HEAD"),
+                         _turn("HARVEST", "canceling statement due to statement timeout"))
+        self.assertTrue(world_refused_all(report))
 
     def test_a_landed_choice_keeps_the_session_scored(self):
         """maint on 11-29 at about 23:40Z: 13 of 16 actions landed, then three RETRYABLE_TRANSPORT refusals. Still scored."""
-        turns = [_entry(), _turn("WAIT"), _turn("HARVEST", RT), _turn("WAIT", RT), _turn("WAIT", RT)]
-        self.assertFalse(world_refused_all(turns))
-        self.assertFalse(world_refused_all([_entry(RT), _turn("ENTER_WORLD"), _turn("WAIT", RT)]),
+        report = _report(_entry(), _turn("WAIT"), _turn("HARVEST", RT), _turn("WAIT", RT), _turn("WAIT", RT))
+        self.assertFalse(world_refused_all(report))
+        self.assertFalse(world_refused_all(_report(_entry(RT), _turn("ENTER_WORLD"), _turn("WAIT", RT))),
                          "a re-entry the Player chose landed")
 
     def test_a_persona_refusal_keeps_the_session_scored(self):
         """BUDGET_EXCEEDED ended 120 of the 139 scored breaker sessions this rule leaves alone (logs on 11-30). One
         FORBIDDEN among world codes is enough."""
-        self.assertFalse(world_refused_all([_entry()] + [_turn("RESTORE", "BUDGET_EXCEEDED") for _ in range(3)]))
-        self.assertFalse(world_refused_all([_entry(RT), _turn("HARVEST", RT), _turn("HARVEST", "FORBIDDEN")]))
+        self.assertFalse(world_refused_all(_report(_entry(), *[_turn("RESTORE", "BUDGET_EXCEEDED") for _ in range(3)])))
+        self.assertFalse(world_refused_all(_report(_entry(RT), _turn("HARVEST", RT), _turn("HARVEST", "FORBIDDEN"))))
 
     def test_no_refusal_is_not_world_refused(self):
-        self.assertFalse(world_refused_all([_entry(), _turn("WAIT"), _turn("LOOK")]))
-        self.assertFalse(world_refused_all([_entry()]), "a session that only entered refused nothing")
+        self.assertFalse(world_refused_all(_report(_entry(), _turn("WAIT"), _turn("LOOK"))))
+        self.assertFalse(world_refused_all(_report(_entry())), "a session that only entered refused nothing")
         self.assertFalse(world_refused_all([]))
         self.assertFalse(world_refused_all(None))
 
     def test_masked_refusal_counts_by_its_code(self):
-        """A turn the client reported ok but the server refused (noema-client#58) is a refusal with the server's code."""
-        self.assertFalse(world_refused_all([_entry(), _turn("HARVEST", masked="FORBIDDEN"), _turn("WAIT", RT)]))
-        self.assertTrue(world_refused_all([_entry(), _turn("MOVE", masked="STALE_HEAD"), _turn("WAIT", RT)]))
+        """A turn reported ok=False (or legacy ok=True masked frame) counts by its server error code."""
+        self.assertFalse(world_refused_all(_report(_entry(), _turn("HARVEST", masked="FORBIDDEN"), _turn("WAIT", RT))))
+        self.assertTrue(world_refused_all(_report(_entry(), _turn("MOVE", masked="STALE_HEAD"), _turn("WAIT", RT))))
 
     def test_rejection_summary_reads_refusals_as_before(self):
         """rejection_summary and world_refused_all share one refusal reader; the summary's output is unchanged."""
-        turns = [_entry("WORLD_INCIDENT"), _turn("WAIT"), _turn("HARVEST", "FORBIDDEN"),
-                 _turn("MOVE", masked="STALE_HEAD"), _turn("MOVE", masked="STALE_HEAD")]
-        out = rejection_summary(turns)
+        report = _report(_entry("WORLD_INCIDENT"), _turn("WAIT"), _turn("HARVEST", "FORBIDDEN"),
+                         _turn("MOVE", masked="STALE_HEAD"), _turn("MOVE", masked="STALE_HEAD"))
+        out = rejection_summary(report)
         self.assertEqual(out["by_verb_code"], {"MOVE:STALE_HEAD": 2, "ENTER_WORLD:WORLD_INCIDENT": 1,
                                                "HARVEST:FORBIDDEN": 1})
         self.assertEqual(out["arg_keys"]["HARVEST:FORBIDDEN"], [])
@@ -116,7 +121,7 @@ class SessionLineEndToEnd(unittest.TestCase):
     client's breaker ends it after three turns. SIGTERM comes 0.3 s into the second session, which the stop cuts short,
     so the first session always ends on its own."""
 
-    def _run(self, *, entry, chosen):
+    def _run(self, *, entry, chosen, expected_stop_reason):
         import contextlib
         import io
         import json
@@ -160,10 +165,12 @@ class SessionLineEndToEnd(unittest.TestCase):
             def send_command(self, command, arguments=None, **_kw):
                 command = str(command).upper()
                 calls.append(command)
-                if command == "OBSERVE":  # once at the start of each session, in play()
-                    kill_in(30.0 if calls.count("OBSERVE") == 1 else 0.3)  # the 30 s one only if a session hangs
+                if command == "ENTER_WORLD":  # once at session open; 0.3.2 refreshes OBSERVE on failure mid-session
+                    kill_in(30.0 if calls.count("ENTER_WORLD") == 1 else 0.3)
+                    return answer(entry)
+                if command == "OBSERVE":
                     return answer(None)
-                return answer(entry if command == "ENTER_WORLD" else chosen)  # a refresh LOOK is refused too
+                return answer(chosen)
 
             def close(self):
                 return None
@@ -202,12 +209,13 @@ class SessionLineEndToEnd(unittest.TestCase):
             samples = json.loads(rsi_state.read_text()).get("baseline_samples") if rsi_state.exists() else None
         self.assertEqual(rc, 0)
         self.assertGreaterEqual(len(sessions), 2, lines)
-        self.assertEqual(sessions[0]["stop_reason"], "circuit_breaker", sessions[0])
+        self.assertEqual(sessions[0]["stop_reason"], expected_stop_reason, sessions[0])
         self.assertEqual(sessions[1]["stop_reason"], "user_interrupt", sessions[1])
         return sessions, list(samples or [])
 
     def test_session_the_world_refused_gives_no_rsi_sample(self):
-        sessions, samples = self._run(entry="RETRYABLE_TRANSPORT", chosen="RETRYABLE_TRANSPORT")
+        sessions, samples = self._run(entry="RETRYABLE_TRANSPORT", chosen="RETRYABLE_TRANSPORT",
+                                      expected_stop_reason="transport_error")
         first = sessions[0]
         self.assertEqual(first["stop_detail"], "RETRYABLE_TRANSPORT")
         rej = first["rejections"]["by_verb_code"]
@@ -218,7 +226,8 @@ class SessionLineEndToEnd(unittest.TestCase):
         self.assertEqual(samples, [], "no session gave the ratchet a sample")
 
     def test_breaker_on_the_personas_refusals_is_still_scored(self):
-        sessions, samples = self._run(entry=None, chosen="BUDGET_EXCEEDED")
+        sessions, samples = self._run(entry=None, chosen="BUDGET_EXCEEDED",
+                                      expected_stop_reason="circuit_breaker")
         first = sessions[0]
         self.assertEqual(first["stop_detail"], "BUDGET_EXCEEDED")
         self.assertIsNotNone(first["rsi"], first)

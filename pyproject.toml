@@ -7,6 +7,9 @@ name = "noema-orin"
 version = "0.0.1"
 description = "Synthetic NOEMA Controller host foundation (no live transport)"
 requires-python = ">=3.10"
+dependencies = [
+    "noema-client>=0.3.2; python_version >= '3.11'",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

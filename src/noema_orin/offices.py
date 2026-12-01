@@ -75,7 +75,14 @@ def retarget_create(opt: dict, canonical: dict, home: str | None) -> dict | None
     if name in {str(o.get("display_name")) for o in _home(canonical, home).get("offices") or []
                 if isinstance(o, dict)}:
         return None  # D-066: a same-named office exists (maybe VACANT); assign it, don't create another
-    raw = {**(opt.get("raw") or {}), "cmd": f'office create {home} name="{name}" profile={profile}', "target_id": home}
+    raw = {
+        **(opt.get("raw") or {}),
+        "org_id": home,
+        "display_name": name,
+        "profile": profile,
+        "cmd": f'office create {home} name="{name}" profile={profile}',
+        "target_id": home,
+    }
     return {**opt, "raw": raw, "target_id": home, "label": f"Create {name} office"}
 
 

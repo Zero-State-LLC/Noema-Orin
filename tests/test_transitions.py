@@ -352,5 +352,62 @@ class DecideHookTests(unittest.TestCase):
         self.assertEqual(ad.decide({"canonical": self._canon(10)}).action, "WAIT")
 
 
+class FailureClass032Tests(unittest.TestCase):
+    """noema-client 0.3.2 FailureClass & native WebSocket #58 handling."""
+
+    def test_new_032_failure_classes_are_world_codes(self):
+        from noema_orin.transitions import NOT_ABOUT_ACTION, about_action, outcome_of, world_code
+
+        new_classes = (
+            "STORE_UNAVAILABLE",
+            "RATE_LIMITED",
+            "PLAYER_UNAVAILABLE",
+            "WORLD_FORBIDDEN",
+            "COMMAND_RECEIPT_MISSING",
+            "IDEMPOTENCY_CONFLICT",
+        )
+        for fc in new_classes:
+            with self.subTest(failure_class=fc):
+                self.assertIn(fc, NOT_ABOUT_ACTION)
+                self.assertTrue(world_code(fc))
+                turn = SimpleNamespace(
+                    ok=False, reason=None, failure=SimpleNamespace(value=fc),
+                    proposal=SimpleNamespace(action="HARVEST", target_id=None, arguments={}),
+                    result=SimpleNamespace(ok=False, error={"code": fc}, raw=None),
+                )
+                out = outcome_of(turn)
+                self.assertEqual(out, {"ok": False, "code": fc, "failure": fc})
+                self.assertFalse(about_action(out))
+        self.assertFalse(world_code("FORBIDDEN"))
+        self.assertTrue(about_action({"ok": False, "code": "FORBIDDEN", "failure": "ACTION_REJECTED"}))
+
+    @unittest.skipUnless(_HAS_CLIENT, "needs noema-client")
+    def test_sdk_032_ws_result_handles_ok_false_with_observation_natively(self):
+        from noema_client.auth import StaticTokenProvider
+        from noema_client.errors import FailureClass
+        from noema_client.protocol import WebSocketGateway
+        from noema_client.types import ActionProposal, TurnResult
+        from noema_orin.transitions import masked_rejection, outcome_of
+
+        gw = WebSocketGateway("ws://127.0.0.1:9/protocol/v1/ws", StaticTokenProvider("t"))
+        cmd = gw._result(
+            {
+                "type": "ACT_RESULT",
+                "body": {
+                    "ok": False,
+                    "observation": {"play_text": "Nothing changes."},
+                    "error": {"code": "INVALID_REQUEST", "message": "bad"},
+                },
+            },
+            "k1",
+            "r1",
+        )
+        self.assertFalse(cmd.ok)
+        self.assertEqual(cmd.failure, FailureClass.ACTION_REJECTED)
+        turn = TurnResult(ok=cmd.ok, failure=cmd.failure, proposal=ActionProposal(action="MESSAGE"), result=cmd)
+        self.assertIsNone(masked_rejection(turn))
+        self.assertEqual(outcome_of(turn), {"ok": False, "code": "INVALID_REQUEST", "failure": "ACTION_REJECTED"})
+
+
 if __name__ == "__main__":
     unittest.main()

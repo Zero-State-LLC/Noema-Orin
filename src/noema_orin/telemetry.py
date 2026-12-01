@@ -6,28 +6,35 @@ from types import SimpleNamespace
 from .transitions import masked_rejection, world_code
 
 
-def _opening_entry(t) -> bool:
-    """D-101: noema-client's play() reports the session-opening ENTER_WORLD as the bare CommandResult from act(),
-    not as a TurnResult. Only a CommandResult has `idempotency_key`; a TurnResult always has `proposal`, even when
-    it is None."""
-    return not hasattr(t, "proposal") and hasattr(t, "idempotency_key")
+def _entry_turn(entry):
+    """Wrap `PlayReport.opening_entry` (`CommandResult`) as a turn-like ENTER_WORLD record."""
+    return SimpleNamespace(
+        ok=getattr(entry, "ok", True),
+        reason=None,
+        failure=getattr(entry, "failure", None),
+        proposal=SimpleNamespace(action="ENTER_WORLD", arguments={}),
+        result=entry,
+    )
 
 
-def _as_turn(t):
-    """D-101: read the session-opening ENTER_WORLD as the ENTER_WORLD turn it stands for. It has no proposal or result
-    of its own, so it was counted as "?:ACTION_REJECTED" and its code (WORLD_INCIDENT in 678 of 681 live sessions) was
-    lost."""
-    if not _opening_entry(t):
-        return t
-    return SimpleNamespace(ok=getattr(t, "ok", True), reason=None, failure=getattr(t, "failure", None),
-                           proposal=SimpleNamespace(action="ENTER_WORLD", arguments={}), result=t)
+def _iter_entries(report_or_turns):
+    """Yield `(is_opening, turn_like)` across `PlayReport` (`opening_entry` + `turns`) or a turn iterable."""
+    if report_or_turns is None:
+        return
+    if hasattr(report_or_turns, "opening_entry"):
+        opening = getattr(report_or_turns, "opening_entry", None)
+        if opening is not None:
+            yield True, _entry_turn(opening)
+        turns = getattr(report_or_turns, "turns", report_or_turns)
+        for turn in turns or ():
+            yield False, turn
+        return
+    for turn in report_or_turns:
+        yield False, turn
 
 
 def _refusal(t) -> tuple[str, str] | None:
-    """(verb, code) of a refused turn already read through _as_turn, or None when the turn was accepted.
-
-    A turn the client reported ok but the server rejected (noema-client#58) is refused too.
-    """
+    """`(verb, code)` of a refused turn, or `None` when accepted."""
     masked = masked_rejection(t)
     if getattr(t, "ok", True) and masked is None:
         return None
@@ -39,42 +46,29 @@ def _refusal(t) -> tuple[str, str] | None:
 
 
 def rejection_summary(turns) -> dict:
-    """Count failed turns by (verb, code) and record the argument keys that were sent.
-
-    A turn the client reported ok but the server rejected (noema-client#58) counts as failed too.
-    """
+    """Count rejected turns by VERB:CODE and list sorted argument key names per VERB:CODE."""
     counts: Counter = Counter()
     keys: dict[str, list[str]] = {}
-    for t in turns or []:
-        t = _as_turn(t)
+    for _, t in _iter_entries(turns):
         refused = _refusal(t)
         if refused is None:
             continue
-        label = "%s:%s" % refused
-        counts[label] += 1
+        key = f"{refused[0]}:{refused[1]}"
+        counts[key] += 1
         args = getattr(getattr(t, "proposal", None), "arguments", None) or {}
-        keys.setdefault(label, sorted(str(k) for k in args))
-    return {"by_verb_code": dict(counts.most_common(10)), "arg_keys": {k: keys[k] for k, _ in counts.most_common(10)}}
+        if key not in keys:
+            keys[key] = sorted(args)
+    return {"by_verb_code": dict(counts), "arg_keys": keys}
 
 
 def world_refused_all(turns) -> bool:
-    """D-114: whether the world refused everything the session asked for.
-
-    True when at least one turn was refused, every refusal carried a world code (`transitions.world_code`: an outage,
-    a lost connection, a store failure, a revision race), and no action the Player chose was accepted. The opening
-    ENTER_WORLD is the client's, not the Player's choice, so its acceptance doesn't count as one.
-
-    D-107 leaves a session unscored only when a refusal said WORLD_INCIDENT or WORLD_PAUSED. Through INCIDENT 12 the
-    store stalled and many commands got no answer, so 14 sessions saw only RETRYABLE_TRANSPORT until the client's
-    breaker ended them, and all 14 were scored. Fitness reads the turns a session tried, not what landed, so 11 of them
-    scored 0.4625 whatever the persona. The 14 rolled back three candidates.
-    """
+    """D-114: every refused turn carried a world/connection code and no Player-chosen action landed."""
     refused = 0
-    for raw in turns or []:
-        verdict = _refusal(_as_turn(raw))
+    for is_opening, turn in _iter_entries(turns):
+        verdict = _refusal(turn)
         if verdict is None:
-            if _opening_entry(raw):
-                continue
+            if is_opening:
+                continue  # client's opening ENTER_WORLD succeeded; not a Player choice
             return False  # an action the Player chose was accepted
         if not world_code(verdict[1]):
             return False
@@ -83,6 +77,6 @@ def world_refused_all(turns) -> bool:
 
 
 def stop_detail(report) -> str | None:
-    """Short, already secret-free detail string from the client (error code)."""
+    """Sanitized single reason detail from PlayReport.detail (reason/failure/error code; no free text)."""
     detail = getattr(report, "detail", None)
-    return str(detail)[:80] if detail else None
+    return str(detail) if detail else None

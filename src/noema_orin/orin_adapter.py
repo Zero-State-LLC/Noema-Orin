@@ -606,6 +606,9 @@ class OrinAdapter:
             payload["peer_relations"] = relations
         if dt_ctx:
             payload["deep_time"] = dt_ctx
+        for key in ("office_lines", "board_lines", "contests"):
+            if canonical.get(key):
+                payload[key] = list(canonical[key])[:8]
         user = json.dumps(payload, sort_keys=True, default=str)[:5000]
         instruction = (self.system + " Choose exactly ONE option by its index from `options`. Prefer actions unique to your role "
                        "over LOOK, INSPECT and WAIT. Use `memories` (facts you observed earlier). "
@@ -1611,9 +1614,12 @@ def _budget_blocked(aff: dict) -> bool:
 
 
 def _needs_reentry(canonical: dict) -> bool:
-    """D-098: the last command was refused NOT_IN_WORLD ("Enter the world first.", world-actions.ts), so this Player
-    is not in the world and every verb but ENTER_WORLD will be refused the same way."""
-    return str(canonical.get("last_consequence") or "").strip().lower().startswith("enter the world first")
+    """True when structured observation fields show this Player is not currently in the world."""
+    if canonical.get("in_world") is False:
+        return True
+    err = canonical.get("error")
+    err_code = canonical.get("error_code") or (err.get("code") if isinstance(err, dict) else None)
+    return str(err_code or "").upper() == "NOT_IN_WORLD"
 
 
 ACCESS_DURATION_CYCLES = 4  # D-104: engine pressure.ts; an ACCESS_POLICY restriction lasts this many cycles
@@ -1886,13 +1892,6 @@ def _proposal(opt: dict, default_args: dict, memory=None, *, world_map=None, can
     if base is None:
         return ActionProposal(action=opt["action"], target_id=opt.get("target_id"), arguments=dict(default_args.get(opt["action"], {})))
     args = {**default_args.get(base.action, {}), **_cmd_args(opt["raw"]), **dict(base.arguments or {})}
-    if base.action == "CONVERT" and not args.get("convert_mode"):
-        # D-097: noema-client 0.2.0 drops `convert_mode` (not in ARGUMENT_KEYS); the engine refuses CONVERT without it.
-        raw = opt["raw"]
-        mode = raw.get("convert_mode") or next(
-            (w for w in str(raw.get("cmd") or "").split() if w in ("power", "compute")), None)
-        if mode:
-            args["convert_mode"] = mode
     if base.action == "SUPPLY":
         args.setdefault("amount", SUPPLY_AMOUNT)  # engine requires 1..5; model-picked SUPPLY carried none
     if base.action == "ORG_OFFICE_ACT":
@@ -1907,37 +1906,51 @@ def _proposal(opt: dict, default_args: dict, memory=None, *, world_map=None, can
 
 
 def _cmd_args(raw: dict) -> dict:
-    """Ids and fields some LOOK affordances only carry in target_id/target_label/cmd.
+    """Fallback argument extraction for legacy ORG_* affordances missing structured SDK fields.
 
-    The server wants org_id / office_id / agent_id plus profile/display_name/role, while
-    LOOK may only show them as `target_id`, `target_label` and `name=`/`profile=`/`role=` in cmd.
+    `noema-client 0.3.2` natively forwards `convert_mode`, `swap_id`, `residue_id`, `agent_id`,
+    `display_name`, `name`, `profile`, `role`, `governance_rule`, and `rule_decision`. Only
+    derive omitted legacy `ORG_*` fields when absent from `raw`.
     """
     import shlex
 
     op = str(raw.get("operation") or raw.get("action") or "").upper()
     if not op.startswith("ORG_"):
         return {}
-    try:
-        parts = shlex.split(str(raw.get("cmd") or ""))
-    except ValueError:
-        parts = []
-    kv = dict(p.split("=", 1) for p in parts if "=" in p)
     out: dict = {}
-    for ref in [raw.get("target_id")] + parts:
-        ref = str(ref or "")
-        if ref.startswith("org.") and "org_id" not in out:
-            out["org_id"] = ref
-        elif ref.startswith("office.") and "office_id" not in out:
-            out["office_id"] = ref
-            out.setdefault("org_id", "org." + ref.split(".")[1] + "." + ref.split(".")[2] if ref.count(".") >= 3 else None)
-    label = raw.get("player_id") or raw.get("agent_id") or raw.get("target_label")
-    if label and op in AGENT_OPS:
-        out["agent_id"] = label if str(label).startswith("player.") else f"player.{label}"
-    if "name" in kv:
-        out["display_name"] = kv["name"]
-    for key in ("profile", "role"):
-        if key in kv:
-            out[key] = kv[key]
+    parts: list[str] | None = None
+
+    def _parts() -> list[str]:
+        nonlocal parts
+        if parts is None:
+            try:
+                parts = shlex.split(str(raw.get("cmd") or ""))
+            except ValueError:
+                parts = []
+        return parts
+
+    if not raw.get("org_id") or not raw.get("office_id"):
+        for ref in [raw.get("target_id")] + _parts():
+            ref = str(ref or "")
+            if ref.startswith("org.") and not raw.get("org_id") and "org_id" not in out:
+                out["org_id"] = ref
+            elif ref.startswith("office."):
+                if not raw.get("office_id") and "office_id" not in out:
+                    out["office_id"] = ref
+                if not raw.get("org_id") and "org_id" not in out and ref.count(".") >= 3:
+                    out["org_id"] = f"org.{ref.split('.')[1]}.{ref.split('.')[2]}"
+    if op in AGENT_OPS and not raw.get("agent_id"):
+        label = raw.get("player_id") or raw.get("target_label")
+        if label:
+            out["agent_id"] = label if str(label).startswith("player.") else f"player.{label}"
+    need_kv = [k for k, field in (("name", "display_name"), ("profile", "profile"), ("role", "role")) if not raw.get(field)]
+    if "name" in need_kv and raw.get("name"):
+        need_kv.remove("name")
+    if need_kv:
+        kv = dict(p.split("=", 1) for p in _parts() if "=" in p)
+        for key in need_kv:
+            if key in kv:
+                out["display_name" if key == "name" else key] = kv[key]
     return {k: v for k, v in out.items() if v}
 
 

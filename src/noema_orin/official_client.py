@@ -1,7 +1,7 @@
 """Official-client compatibility boundaries and credential-free loopback proof.
 
 The strict identity helper qualifies candidate SDK source without enabling the
-resident CLI. The loopback proof remains non-production and pinned to 0.2.0.
+resident CLI. The loopback proof remains non-production and pinned to 0.3.2.
 Neither interface authorizes live activation or grants world authority.
 """
 from __future__ import annotations
@@ -12,6 +12,8 @@ import os
 import tempfile
 from typing import Mapping
 from urllib.parse import urlsplit
+
+SUPPORTED_CLIENT_VERSIONS = frozenset({"0.3.2"})
 
 _SELECTORS = (
     "NOEMA_TOKEN", "NOEMA_SERVER", "NOEMA_CONFIG_DIR", "NOEMA_WORLD_ID",
@@ -117,7 +119,7 @@ class OfficialLoopbackClient:
         if any(os.environ.get(key) for key in _SELECTORS):
             raise ValueError("inherited NOEMA configuration is forbidden in loopback proof")
         from noema_client import NoemaClient, __version__
-        if __version__ not in {"0.2.0"}:  # D-087: production pin (89a1fcac)
+        if __version__ not in SUPPORTED_CLIENT_VERSIONS:  # D-126: v0.3.2 pin (d64f7cd)
             raise ValueError("unexpected official client version")
         self.server = server
         # Own the directory: accepting even an empty caller path could redirect
