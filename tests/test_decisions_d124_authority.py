@@ -113,7 +113,7 @@ class D124AuthorityTests(unittest.TestCase):
     def test_every_d124_line_is_an_allowed_type(self):
         self.assertEqual(violations(d124()), [])
 
-    def test_rule_is_not_labelled_with_the_old_invented_owner_statement(self):
+    def test_rule_is_not_labelled_as_the_owners_words(self):
         entry = d124()
         self.assertNotIn('Owner statement', entry)
         self.assertNotIn('owner commit', entry)
