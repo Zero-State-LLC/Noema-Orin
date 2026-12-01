@@ -2,7 +2,7 @@
 
 Base: review-only carrier `14415c478d722fa5d6c5888572986c9bf0a615c2`. The native patch and `src/noema_orin/terminal_reservation.py` are unchanged. This off-board harness does not change the scope or approval of PR #339. It is a lab artifact: nothing here closes or advances #337 by itself.
 
-D-124 authority: only the terminal-proof rule is recorded as operator-confirmed (commit `9462493`); the normative-model, HTTP, empty-prompt, server time-limit and boundary parts are PROPOSED, pending the owner's own words (see `DECISIONS.md`). Citations of those parts below are proposed rules, not settled ones.
+D-124 authority: the terminal-proof rule (text verbatim from commit `9462493`) and the normative-model, HTTP, empty-prompt, server time-limit and boundary parts are owner decisions (Danny, 2026-12-01 7:31 AM PT, confirmed in chat, see `DECISIONS.md`).
 
 ```text
 native scheduler → HMAC-authenticated inherited channel → lab batch evidence
@@ -16,7 +16,7 @@ native scheduler → HMAC-authenticated inherited channel → lab batch evidence
 - Mapping into #333, each under the launch registry's SQLite write transaction with the writer revalidated:
   - `C` maps to claim (`RESERVED` to `RUNNING`).
   - `W` maps to `COMPLETED` (from `RUNNING` only).
-  - `T` (empty prompt, rejected before the claim) maps to `NEVER_STARTED` (from `RESERVED` only, so it can never follow a claim). This makes D-124's empty-prompt rule (PROPOSED) hold in the #333 path, not only in the lab ledger.
+  - `T` (empty prompt, rejected before the claim) maps to `NEVER_STARTED` (from `RESERVED` only, so it can never follow a claim). This makes D-124's empty-prompt rule hold in the #333 path, not only in the lab ledger.
   - Nothing maps to `CANCELLED_EXECUTION_ENDED`. The native patch sends no cancel proof.
 - The peer ACKs native claim only after the real #333 claim, and ACKs a tombstone or publication only after both the lab witness and #333 accept.
 - The write lock covers launch rotation through `LaunchRegistry` on the same SQLite file only. Rotation that wins before revalidation denies the write, and rotation that arrives during the write cannot commit first. The #333 store has no writer or generation authority of its own, so any other trusted writer of the #333 file is outside this claim.
@@ -30,12 +30,12 @@ native scheduler → HMAC-authenticated inherited channel → lab batch evidence
 #333 allows one held request across all scopes. Under this adapter, each of these events keeps that one hold `RUNNING` and so takes all capacity until manual intervention:
 
 - client cancel or disconnect,
-- llama.cpp server time limit (`t_max_predict_ms`, a local timeout under #330 per D-124, PROPOSED),
+- llama.cpp server time limit (`t_max_predict_ms`, a local timeout under #330 per D-124),
 - an injected decode or post-decode fault,
 - backend death before a fully arrived `W`,
 - a #333 write that still fails after the bounded retry.
 
-This is fail-closed and consistent with #330 and D-124 (its empty-prompt and time-limit parts are PROPOSED). It means this CPU work exercises safety, not recovery. Only an empty prompt (`NEVER_STARTED`) and a published `COMPLETED` free the hold.
+This is fail-closed and consistent with #330 and D-124. It means this CPU work exercises safety, not recovery. Only an empty prompt (`NEVER_STARTED`) and a published `COMPLETED` free the hold.
 
 Open #337 work, not done here:
 
