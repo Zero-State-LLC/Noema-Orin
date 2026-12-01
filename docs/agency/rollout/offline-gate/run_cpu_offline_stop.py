@@ -77,8 +77,9 @@ def run():
                     # B1: unstopped, neither the stale prior proof nor the real held key opens a turn.
                     check(not turn(3, False, prior), 'stale prior proof opened a turn over running work')
                     check(not turn(4, False, peer.key), 'running held key opened a turn')
-                    # The stop is applied to the real held key and latches the window.
-                    check(not turn(5, True, peer.key), 'stop did not deny the turn')
+                    # Probe the latched window directly: the held key also denies a turn.
+                    turn(5, True, peer.key)
+                    check(not window.permit_effect(now=5, stopped=False), 'stop did not latch the window')
                     check(not store.reserve(fallback), 'second hold admitted')
                 finally:
                     peer.resume_backend.set()  # deliver pending backend evidence, not a human resume

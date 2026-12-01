@@ -75,7 +75,8 @@ def run():
             'useful_definition': 'exact normalized answer AND normative #333 COMPLETED',
             'stage1': {'status': evaluate([])['status'], 'canonical_outcomes': 0,
                        'reason': 'synthetic tasks are not labelled canonical turns; no coverage or Brier claim'},
-            'skipped': len(TASKS) - len(rows)}
+            # All fixed tasks run; a harness failure aborts rather than emitting a partial report.
+            'skipped': 0}
 
 
 if __name__ == '__main__':

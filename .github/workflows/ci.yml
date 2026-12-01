@@ -41,7 +41,16 @@ jobs:
       - name: Verify offline-gate rehearsal tests
         env:
           PYTHONPATH: src
-        run: python -m unittest discover -s docs/agency/rollout/offline-gate -v
+        run: |
+          python - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover('docs/agency/rollout/offline-gate')
+          count = suite.countTestCases()
+          if count < 21:
+              raise SystemExit(f'Expected at least 21 offline rehearsal tests, found {count}')
+          raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+          PY
       - name: Verify CLI dry-run
         env:
           PYTHONPATH: src
