@@ -38,7 +38,7 @@ This is fail-closed and consistent with #330 and D-124. It means this CPU work e
 Open #337 work, not done here:
 
 - a native cancel proof and its `CANCELLED_EXECUTION_ENDED` mapping into #333,
-- an owner decision on whether any observed process exit can ever count as execution-ended proof (today it never does),
+- a separate decision and evidence for any future process-exit recovery path; exit alone is not proof under D-124,
 - an operational repair procedure that re-derives proof from native fence events.
 
 ## SIGKILL outcome (N1)
@@ -48,7 +48,7 @@ The SIGKILL harness runs each cut two ways.
 - **Withhold:** the peer withholds acceptance at the cutoff. Backend death and replacement do not release the hold, but the retention there is caused by the peer, not by the kill.
 - **Process:** the peer handles the already-received frame only after the backend is dead.
   - Death before `W` (the `A` cut): progress is recorded, but `F`, `R` and `W` never arrive, so the hold stays `RUNNING` and blocks a fresh request id after replacement.
-  - A fully arrived, authenticated `W` after fence and close (the `W` cut): this harness commits `COMPLETED`, the lost ACK changes nothing (the same outcome as the ACK-loss `W` case), and fresh work is admitted. This treats the `W` frame as proof that preceded death; process exit itself is never proof. This reading of #330 is INFERRED and needs owner confirmation before it is cited.
+  - A fully arrived, authenticated `W` after fence and close (the `W` cut): this harness commits `COMPLETED`, the lost ACK changes nothing (the same outcome as the ACK-loss `W` case), and fresh work is admitted. The operator confirmed this rule under D-124/#330: the entire frame must have arrived before death, match the exact request and fenced batch, and be committed under the current-writer guard. Process exit is not proof. If arrival, authentication, fence, exact identity, or writer authority is uncertain, retain the hold.
 
 ## Run
 
