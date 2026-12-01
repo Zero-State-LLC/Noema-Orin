@@ -18,6 +18,12 @@ def _serve(mode):
     listener = socket.socket()
     listener.bind(('127.0.0.1', 0))
     listener.listen(4)
+    if mode == 'aggregate':
+        fixed_content = b'{"choices":[]}'
+    elif mode == 'oversized':
+        fixed_content = json.dumps({'choices': [{'message': {'content': json.dumps({'value': 'x' * 1100000})}}]}).encode()
+    else:
+        fixed_content = json.dumps({'choices': [{'message': {'content': '{"action":"WAIT"}'}}]}).encode()
     print(listener.getsockname()[1], flush=True)
     while True:
         peer, _ = listener.accept()
@@ -47,19 +53,26 @@ def _serve(mode):
                     peer.sendall(b'X')
                     time.sleep(.03)
             elif mode == 'body':
-                peer.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n')
+                peer.sendall(b'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 100000\r\n\r\n')
                 while True:
                     peer.sendall(b'x')
                     time.sleep(.03)
             else:
                 if mode == 'aggregate':
                     time.sleep(.35)
-                    content = b'{"choices":[]}'
-                elif mode == 'oversized':
-                    content = json.dumps({'choices': [{'message': {'content': json.dumps({'value': 'x' * 1100000})}}]}).encode()
-                else:
-                    content = json.dumps({'choices': [{'message': {'content': '{"action":"WAIT"}'}}]}).encode()
-                peer.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: ' + str(len(content)).encode() + b'\r\n\r\n' + content)
+                header = (
+                    b'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: '
+                    + str(len(fixed_content)).encode()
+                    + b'\r\n\r\n'
+                )
+                peer.sendall(header + fixed_content)
+                # Half-close write direction and wait for the client to finish
+                # reading and close so Linux loopback never truncates large
+                # (>1 MiB) responses with a teardown RST before urllib reads EOF.
+                peer.shutdown(socket.SHUT_WR)
+                peer.settimeout(2.0)
+                while peer.recv(4096):
+                    pass
         except (OSError, ConnectionError):
             pass
         finally:
@@ -72,9 +85,18 @@ def server(mode):
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                close_fds=True)
     try:
-        if not select.select([process.stdout], [], [], 5)[0]:
-            raise AssertionError('fixture server startup failed')
-        yield int(process.stdout.readline())
+        deadline = time.monotonic() + 5.0
+        line = bytearray()
+        fd = process.stdout.fileno()
+        while not line.endswith(b'\n'):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+                raise AssertionError('fixture server startup failed')
+            chunk = os.read(fd, 64)
+            if not chunk:
+                raise AssertionError('fixture server exited before reporting port')
+            line.extend(chunk)
+        yield int(line.strip())
     finally:
         process.stdout.close()
         process.kill()
@@ -144,8 +166,9 @@ class ExecTests(unittest.TestCase):
 
     def test_oversized_response_is_sanitized(self):
         with server('oversized') as port:
-            with self.assertRaisesRegex(DeadlineError, '^inference_worker_failed$'):
+            with self.assertRaisesRegex(DeadlineError, '^inference_worker_failed$') as caught:
                 run_request(request(port), timeout=3)
+            self.assertNotIn('xxxx', repr(caught.exception))
 
     def test_repeated_exec_does_not_leak_descriptors(self):
         directory = '/proc/self/fd' if os.path.isdir('/proc/self/fd') else '/dev/fd'

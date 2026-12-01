@@ -23,7 +23,7 @@ def process_contender(path, barrier, output, index):
     db = sqlite3.connect(path, timeout=2)
     try:
         gate = SQLiteAdmission(db, scope="process-scope")
-        barrier.wait(5)
+        barrier.wait(10)
         result = admit(gate, "inference", str(index), "request")
         output.put((result.granted, result.reason))
     finally:
@@ -231,11 +231,14 @@ class AdmissionFairness(unittest.TestCase):
         try:
             for process in processes:
                 process.start()
-            results = [output.get(timeout=10) for _ in processes]
+            results = [output.get(timeout=15) for _ in processes]
             for process in processes:
                 process.join(5)
                 self.assertEqual(process.exitcode, 0)
-            self.assertEqual(sum(granted for granted, _ in results), 1)
+            self.assertEqual(
+                sum(granted for granted, _ in results), 1,
+                f"expected exactly 1 grant across 4 contenders, got {results!r}",
+            )
         finally:
             for process in processes:
                 if process.is_alive():
@@ -293,4 +296,65 @@ class AdmissionFairness(unittest.TestCase):
         for thread in threads:
             thread.join(3)
         self.assertEqual(len(results), 8)
-        self.assertEqual(sum(r.granted for r in results), 1)
+        self.assertEqual(
+            sum(r.granted for r in results), 1,
+            f"expected exactly 1 grant across 8 contenders, got {[(r.granted, r.reason) for r in results]!r}",
+        )
+
+    def test_commit_retries_brief_shared_reader_and_fails_closed_on_held_reader(self):
+        a = self.gate()
+        # Brief concurrent SHARED lock (as held momentarily by another process's BEGIN IMMEDIATE
+        # in rollback-journal mode) must not cause the winning RESERVED transaction to roll back.
+        reader_ready = threading.Event()
+        release_reader = threading.Event()
+
+        def brief_reader():
+            conn = sqlite3.connect(self.path, timeout=0)
+            try:
+                conn.execute("BEGIN")
+                conn.execute("SELECT count(*) FROM orin_admission_v1").fetchall()
+                reader_ready.set()
+                release_reader.wait(1)
+                time.sleep(0.01)
+                conn.rollback()
+            finally:
+                conn.close()
+
+        thread = threading.Thread(target=brief_reader)
+        thread.start()
+        try:
+            self.assertTrue(reader_ready.wait(2))
+            release_reader.set()
+            granted = admit(a, "inference", "winner", "r1", wait_seconds=0)
+        finally:
+            thread.join(3)
+        self.assertTrue(granted.granted, f"expected commit retry to win, got {granted!r}")
+        self.assertTrue(a.release(granted.lease))
+
+        # A permanently held SHARED lock must still fail closed quickly without waiting busy_timeout.
+        stuck = sqlite3.connect(self.path, timeout=2)
+        self.addCleanup(stuck.close)
+        stuck.execute("BEGIN")
+        stuck.execute("SELECT count(*) FROM orin_admission_v1").fetchall()
+        try:
+            started = time.monotonic()
+            denied = admit(a, "inference", "blocked", "r2", wait_seconds=0)
+            self.assertLess(time.monotonic() - started, 0.25)
+            self.assertEqual((denied.granted, denied.reason), (False, "storage_busy"))
+            self.assertEqual(a.db.execute("PRAGMA busy_timeout").fetchone()[0], 2000)
+
+            # Stop signal interrupts commit retry immediately without committing.
+            stopped = threading.Event()
+            timer = threading.Timer(0.005, stopped.set)
+            timer.start()
+            try:
+                stop_started = time.monotonic()
+                stopped_result = admit(a, "inference", "stopped-owner", "r3", wait_seconds=0, stop=stopped)
+                self.assertLess(time.monotonic() - stop_started, 0.15)
+                self.assertFalse(stopped_result.granted)
+                self.assertIn(stopped_result.reason, ("storage_busy", "stopped"))
+            finally:
+                timer.join(1)
+        finally:
+            stuck.rollback()
+        self.assertEqual(a.telemetry()["rows"], 0)

@@ -19,6 +19,8 @@ DEFAULT_CAPACITIES = {"inference": 1, "repair": 1}
 MAX_ROWS = 512
 MAX_WAIT_SECONDS = 5.0
 POLL_SECONDS = 0.05
+_COMMIT_RETRY_SECONDS = 0.08
+_COMMIT_POLL_SECONDS = 0.001
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,16 @@ class AdmissionResult:
 
 class _Busy(Exception):
     pass
+
+
+class _Stopped(Exception):
+    pass
+
+
+def _is_busy_error(exc: sqlite3.Error) -> bool:
+    code = getattr(exc, "sqlite_errorcode", 0) & 255
+    # Primary SQLite BUSY=5 / LOCKED=6, including Python 3.10.
+    return code in (5, 6) or str(exc) in ("database is locked", "database table is locked")
 
 
 def _text(value, limit=256):
@@ -99,8 +111,34 @@ class SQLiteAdmission:
         except (sqlite3.Error, _Busy):
             pass
 
+    def _commit(self, stop=None) -> None:
+        """Commit an already-acquired RESERVED transaction across brief SHARED lock races.
+
+        In rollback-journal SQLite, a contending BEGIN IMMEDIATE briefly holds SHARED
+        before failing RESERVED. With busy_timeout=0, COMMIT upgrading RESERVED->EXCLUSIVE
+        raises SQLITE_BUSY and rolls back the winner unless retried briefly while PENDING
+        blocks new SHARED locks. Non-busy errors propagate immediately; stop aborts.
+        """
+        deadline = None
+        while True:
+            try:
+                self.db.commit()
+                return
+            except sqlite3.Error as exc:
+                if not _is_busy_error(exc):
+                    raise
+                if self._stopped(stop):
+                    raise _Stopped() from None
+                now = time.monotonic()
+                if deadline is None:
+                    deadline = now + _COMMIT_RETRY_SECONDS
+                remaining = deadline - now
+                if remaining <= 0:
+                    raise
+                time.sleep(min(_COMMIT_POLL_SECONDS, remaining))
+
     @contextmanager
-    def _transaction(self):
+    def _transaction(self, *, stop=None):
         if self.db.in_transaction:
             raise _Busy()
         timeout = self.db.execute("PRAGMA busy_timeout").fetchone()[0]
@@ -111,7 +149,7 @@ class SQLiteAdmission:
             self.db.execute("BEGIN IMMEDIATE")
             begun = True
             yield
-            self.db.commit()
+            self._commit(stop=stop)
         except BaseException:
             if begun:
                 self.db.rollback()
@@ -182,8 +220,8 @@ class SQLiteAdmission:
         self._last_clock = now
         return now
 
-    def _attempt(self, resource, owner, request_id, priority):
-        with self._transaction():
+    def _attempt(self, resource, owner, request_id, priority, *, stop=None):
+        with self._transaction(stop=stop):
             self._schema()
             epoch_error = self._epoch_error()
             if epoch_error:
@@ -268,15 +306,14 @@ class SQLiteAdmission:
                 self.cancel(resource, owner, request_id)
                 return self._record(AdmissionResult(False, "stopped"), started)
             try:
-                result = self._attempt(resource, owner, request_id, priority)
+                result = self._attempt(resource, owner, request_id, priority, stop=stop)
+            except _Stopped:
+                self.cancel(resource, owner, request_id)
+                return self._record(AdmissionResult(False, "stopped"), started)
             except _Busy:
                 result = AdmissionResult(False, "storage_busy")
             except sqlite3.Error as exc:
-                code = getattr(exc, "sqlite_errorcode", 0) & 255
-                # Primary SQLite BUSY=5 / LOCKED=6, including Python 3.10.
-                busy = (code in (5, 6)
-                        or str(exc) in ("database is locked", "database table is locked"))
-                reason = "storage_busy" if busy else "storage_error"
+                reason = "storage_busy" if _is_busy_error(exc) else "storage_error"
                 result = AdmissionResult(False, reason)
             except (ValueError, TypeError):
                 result = AdmissionResult(False, "invalid_clock")
