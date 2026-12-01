@@ -73,6 +73,9 @@ All four NOEMA repositories, `noema-client==0.3.2` on PyPI, Cloudflare rehearsal
    Confirm all 7 units + `noema-dashboard` (`127.0.0.1:8787` HTTP 200) + kiosk active, and run `scripts/fleet.sh` + `python3 -m noema_orin.postdeploy`.
 
 5. **Next campaign milestone after fleet stabilization**:
+   - **2026-12-01 21:10Z fleet check:** every unit closed one session on 0.3.2 with 0 tracebacks and 0 restarts. Canonical useful_outcomes: m03 21/62 (all repairs); m01 0/9, m02 0/22, m04 0/13, m05 0/12, m06 0/15, maint 0/14. This is not a defect: their sessions were WAIT/MOVE/HARVEST/CONVERT/INSPECT/RECHARGE/SUPPLY plus one ORG_OFFICE_ACT that published nothing, and none of those verbs is a useful kind. Only infra repair currently produces useful work. Improving the non-custodian roles is a separate slice.
+   - **Independent mode started on m03 only** (20:39:05Z) via drop-in `~/.config/systemd/user/noema-player@m03.service.d/psr1-independent.conf` (`ExecStart=... --independent-mode`). First session: 58 actions, 0 rejections, 0 tracebacks, no memory_sync/cohort/lease log lines, useful outcomes still accruing. Undo: delete the drop-in, `daemon-reload`, restart m03.
+   - **PSR-1 itself stays BLOCKED** in Specs (`current-state.v1.yaml`): it needs a tier-3 non-first-party Controller enrollment path (Specs #383, OPEN), 6 Controllers on 3 integration paths, and Danny's human-yes. The Orin fleet is first-party only, so this local independent-mode soak is preparation, not a PSR-1 run. Specs also still records `psr1_client_version: noema-client==0.1.21`, which is stale against the 0.3.2 pin.
    - Execute `PSR-1` independent-operator soak using `--independent-mode` (which disables `MEMORY_SYNC_*`, `shared/map.db`, `cohort.tsv`, `shared/home_org`, and SQLite target leases per `PSR-1:66`).
 
 ---
