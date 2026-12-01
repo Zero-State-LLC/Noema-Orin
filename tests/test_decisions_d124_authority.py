@@ -9,7 +9,8 @@ types; every other line fails:
 - one exact header for the terminal-proof rule (owner decision, text verbatim
   from commit `9462493`), then a blank line, then exactly one `  > ` quote
   line holding that commit's text, then a blank line;
-- the exact owner-decision bullets listed in KNOWN_OWNER_DECISION_LINES, in
+- the exact owner-decision bullets listed in KNOWN_OWNER_DECISION_LINES (11
+  bullets; with the 9462493 quote this is 12 owner decisions), in
   that order. Each bullet's body (the text after the stamp) is also pinned by
   SHA-256.
 
@@ -40,8 +41,9 @@ RECORDED_HEADER = ("- **Terminal proof received before backend death. "
                    "Text verbatim from commit `9462493`:**")
 AUTHORITY = re.compile(r'^- \*\*Authority \(ADVERSARY M2\)\.\*\* .*'
                        r'owner decisions? \(Danny, 2026-12-01 7:31 AM PT, confirmed in chat'
+                       r'.*7:34 AM PT, confirmed in chat'
                        r'.*commit `9462493`.*$')
-OWNER_DECISION = re.compile(r"^- \*\*([A-Za-z0-9 ,`#()-]+)\.\*\* "
+OWNER_DECISION = re.compile(r"^- \*\*([A-Za-z0-9_ ,`#()-]+)\.\*\* "
                             r"(Owner decision \(Danny, 2026-12-01 7:3[14] AM PT, confirmed in chat\)\.) \S.*$")
 KNOWN_OWNER_DECISION_LINES = [
     '- **Normative model.** Owner decision (Danny, 2026-12-01 7:31 AM PT, confirmed in chat). The merged #333 single-hold fixture (`src/noema_orin/terminal_reservation.py`) stays normative for Orin and for #337. The two-slot ledger carried in #339 (`docs/agency/rollout/native-cpu-review/`) is a lab-only model; evidence against it does not satisfy #337 closure. Mapping: `docs/agency/rollout/native-cpu-review/MAPPING-333.md`.',
@@ -49,6 +51,11 @@ KNOWN_OWNER_DECISION_LINES = [
     '- **Empty prompts.** Owner decision (Danny, 2026-12-01 7:31 AM PT, confirmed in chat). In the lab, an empty prompt is rejected before the hold is claimed and the exact reservation is tombstoned `NEVER_STARTED`.',
     '- **Server time limit.** Owner decision (Danny, 2026-12-01 7:31 AM PT, confirmed in chat). A llama.cpp server-side time limit (`t_max_predict_ms`) is a local timeout under #330: no `COMPLETED` publish, the hold is retained.',
     '- **Boundaries.** Owner decision (Danny, 2026-12-01 7:31 AM PT, confirmed in chat). Review artifact only; no release, resident inference, service change or live admission. #337 remains open.',
+    '- **Timeout hold release.** Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat). After `t_max_predict_ms` fires, the hold is released automatically only after the process is confirmed dead and a durable `FAILED` receipt is written. Until an Orin consumer exists this stays a written rule with no `src/` change.',
+    '- **Crash after receipt.** Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat). If `COMPLETED` is durable and the process dies before replying, a same-key retry returns the stored result and nothing reruns.',
+    '- **NEVER_STARTED tombstones.** Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat). `NEVER_STARTED` tombstones are kept at least as long as their matching reservations; pruning is undecided.',
+    '- **#337 closure.** Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat). #337 closes only with a native CPU run on the #333 single-hold fixture producing durable `COMPLETED` receipts, plus one ADVERSARY pass on that evidence, plus Danny\'s explicit yes. CI alone never counts.',
+    '- **Global single hold.** Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat). At most one `RESERVED` or `RUNNING` hold may exist across all keys, and every gate and script must check every hold, not only the named key. It is enforced in code by the #344 gate fix (`854b715`).',
     '- **Enforcement timing.** Owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat). The global single-hold rule is enforced in code now, via the #344 gate fix. Auto-release stays a written rule with no `src/` change until an Orin consumer exists.',
 ]
 KNOWN_OWNER_DECISION_BODY_SHA256 = {
@@ -57,6 +64,11 @@ KNOWN_OWNER_DECISION_BODY_SHA256 = {
     'Empty prompts': 'ca71899e099740fa79cd3f60f78eb6f10c48d3f044a2c003377db0be271e9a4c',
     'Server time limit': '76bbaeebde9b41cf7c2ca3831d50c67463f7ed889f16f7d1ee9e04b9c2480ea6',
     'Boundaries': '62b5bbfb24221f5db145fc94f763dddeaf1bbbc8fea851e4117c234c5f6a7f3d',
+    'Timeout hold release': '1eedea82bcb127edad82199cb14705d1a6576aa8cb578c597aab1b50155844c4',
+    'Crash after receipt': 'e4a255a294277109f319e0b3592d46f893d6806a974c83de214a9a8537a06477',
+    'NEVER_STARTED tombstones': '3e22ec3edc90d69e20c23ee912eb98122fbb21f15b2e2ef3e8e37d1205dc48ec',
+    '#337 closure': '146803779e326d2d5079798fe59d2ef231e6df1edffe7bdd8db84325fa9399ef',
+    'Global single hold': '16613eb15acfed88efa9928b3f310bdeb7425dc285658454416ee7f96ac8b164',
     'Enforcement timing': '1209b9b0e31c9d83c53a60983d5fa4730742a0c6a1a2103f1c462e5cffa6430f',
 }
 
@@ -116,7 +128,7 @@ def violations(entry):
         name, stamp, body = _stamp_and_body(line)
         expected = KNOWN_OWNER_DECISION_BODY_SHA256.get(name)
         if expected is None or sha256(body.encode()).hexdigest() != expected:
-            problems.append('owner-decision body hash mismatch: ' + name)
+            problems.append('owner-decision body hash mismatch: ' + str(name))
     return problems
 
 
@@ -126,6 +138,7 @@ class D124AuthorityTests(unittest.TestCase):
         self.assertIn('\n  > ' + OWNER_RULE + '\n', d124())
 
     def test_owner_decision_bodies_match_pinned_hashes(self):
+        self.assertEqual(len(KNOWN_OWNER_DECISION_LINES), 11)
         self.assertEqual(len(KNOWN_OWNER_DECISION_LINES), len(KNOWN_OWNER_DECISION_BODY_SHA256))
         for line in KNOWN_OWNER_DECISION_LINES:
             name, stamp, body = _stamp_and_body(line)
@@ -161,7 +174,7 @@ class D124AuthorityTests(unittest.TestCase):
                 ' ' + STAMP_731, '')),
             'second Authority bullet': entry + '- **Authority (ADVERSARY M2).** The terminal-proof rule and the bullets '
                                        'below are owner decisions (Danny, 2026-12-01 7:31 AM PT, confirmed in chat; extra). '
-                                       'commit `9462493`.\n',
+                                       '7:34 AM PT, confirmed in chat. commit `9462493`.\n',
             'old owner label': entry.replace(RECORDED_HEADER, '- **Terminal proof received before backend death. '
                                              'Owner statement, verbatim (commit `9462493`):**'),
             'owner-decision bullet deleted': entry.replace(proposed_leftover + '\n', ''),

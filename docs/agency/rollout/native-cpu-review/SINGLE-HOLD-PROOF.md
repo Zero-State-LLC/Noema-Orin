@@ -2,7 +2,7 @@
 
 Base: review-only carrier `14415c478d722fa5d6c5888572986c9bf0a615c2`. The native patch and `src/noema_orin/terminal_reservation.py` are unchanged. This off-board harness does not change the scope or approval of PR #339. It is a lab artifact: nothing here closes or advances #337 by itself.
 
-D-124 authority: the terminal-proof rule (text verbatim from commit `9462493`) and the normative-model, HTTP, empty-prompt, server time-limit and boundary parts are owner decisions (Danny, 2026-12-01 7:31 AM PT, confirmed in chat, see `DECISIONS.md`). Enforcement timing is an owner decision (Danny, 2026-12-01 7:34 AM PT, confirmed in chat).
+D-124 authority: the terminal-proof rule (text verbatim from commit `9462493`) and the normative-model, HTTP, empty-prompt, server time-limit and boundary parts are owner decisions (Danny, 2026-12-01 7:31 AM PT, confirmed in chat, see `DECISIONS.md`). The Timeout hold release, Crash after receipt, NEVER_STARTED tombstones, #337 closure, Global single hold, and Enforcement timing parts are owner decisions (Danny, 2026-12-01 7:34 AM PT, confirmed in chat).
 
 ```text
 native scheduler → HMAC-authenticated inherited channel → lab batch evidence
