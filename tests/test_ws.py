@@ -2,7 +2,18 @@ import importlib.util
 import unittest
 
 _HAS_CLIENT = importlib.util.find_spec("noema_client") is not None
-_HAS_WS = importlib.util.find_spec("websockets") is not None
+
+
+def _make_connection_closed_error() -> Exception:
+    try:
+        from websockets.exceptions import ConnectionClosedError
+
+        return ConnectionClosedError(None, None)
+    except ModuleNotFoundError:
+        class ConnectionClosedError(Exception):
+            __module__ = "websockets.exceptions"
+
+        return ConnectionClosedError("gone")
 
 
 class WsRemovalTests(unittest.TestCase):
@@ -12,16 +23,14 @@ class WsRemovalTests(unittest.TestCase):
             from noema_orin import ws  # noqa: F401
 
 
-@unittest.skipUnless(_HAS_CLIENT and _HAS_WS, "needs noema-client and websockets")
+@unittest.skipUnless(_HAS_CLIENT, "needs noema-client")
 class NativeWebSocketGatewayTests(unittest.TestCase):
     def test_native_keepalive_and_connection_closed_retry(self):
-        from websockets.exceptions import ConnectionClosedError
-
         from noema_client.auth import StaticTokenProvider
         from noema_client.errors import FailureClass
         from noema_client.protocol import WebSocketGateway, is_retryable_ws_error
 
-        self.assertTrue(is_retryable_ws_error(ConnectionClosedError(None, None)))
+        self.assertTrue(is_retryable_ws_error(_make_connection_closed_error()))
 
         connect_kwargs: list[dict] = []
 
@@ -33,7 +42,7 @@ class NativeWebSocketGatewayTests(unittest.TestCase):
 
             def send(self, data: str) -> None:
                 if self.fail_act and '"type": "ACT"' in data:
-                    raise ConnectionClosedError(None, None)
+                    raise _make_connection_closed_error()
 
             def recv(self) -> str:
                 import json
