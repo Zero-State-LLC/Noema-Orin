@@ -17,6 +17,8 @@ The rollback rehearsal first latches nonselection, previews and restores only th
 
 `run_cpu_offline_stop.py` is a separate Linux CPU integration harness. Prepare the patched llama.cpp target and pinned model using #340's `SINGLE-HOLD-PROOF.md`, use its exact `116da09` harness files, and add those `cpu-lab` helpers, the patched lab directory, this directory, and Orin source to `PYTHONPATH`. Run the script directly. It pauses an actual scheduler progress event before acceptance, observes the active attempt and #333 hold, latches the offline stop, and checks that later backend evidence settles the hold without reopening the window. It does not cancel the native task, wire production dispatch or persist a live resume. The normative store has one hold; separate two-slot lab evidence is not evidence for multiple normative holds.
 
+`run_cpu_useful_work_scorecard.py` uses the same pinned Linux CPU setup and three fixed synthetic exact-answer probes. It records answer match, wall time through receipt observation, same-boot PSI and normative receipt separately; a useful output requires both the exact answer and `COMPLETED`. Timing excludes startup and is not a model-speed or capacity comparison. It emits no raw answers or boot identifiers. These prompts are not labelled canonical turns, so Stage 1 calibration and known-label coverage are not computable. Call the script directly; no world transport is used.
+
 Run unit tests from repo root:
 
 ```sh
