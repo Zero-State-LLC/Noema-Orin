@@ -2,7 +2,7 @@
 
 The merged #333 fixture (`src/noema_orin/terminal_reservation.py`, `docs/agency/rollout/TERMINAL-RESERVATION-FIXTURE.md`) is the reservation model Orin has today. The native CPU lab carried in `llama-cpu-lab.patch` publishes into a different store, the two-slot ledger (`tools/server/noema-cpu-lab/two_slot_ownership.py`). This page says which #333 rules the two-slot ledger keeps, which it relaxes, and what it adds. `tools/server/noema-cpu-lab/test_333_mapping.py` runs each row against both stores side by side.
 
-**Decision (D-124, 2026-12-01): #333 is normative for Orin and for #337. The two-slot ledger is lab-only.** Results against the two-slot ledger, including every harness in this carrier, do not satisfy #337 closure.
+**Decision (D-124, 2026-12-01; PROPOSED, pending the owner's own words, see `DECISIONS.md`): #333 is normative for Orin and for #337. The two-slot ledger is lab-only.** Results against the two-slot ledger, including every harness in this carrier, do not satisfy #337 closure.
 
 ## States
 
@@ -36,4 +36,4 @@ Both take fence testimony from the scheduler. #333 says the store "does not prov
 
 ## Decision
 
-D-124 keeps #333 normative. A CPU qualification of #337 would need the native bridge to publish into a single-hold store that follows #333 (or an explicit later decision that amends #333). Nothing in this carrier makes that claim.
+D-124 (PROPOSED, see `DECISIONS.md`) keeps #333 normative. A CPU qualification of #337 would need the native bridge to publish into a single-hold store that follows #333 (or an explicit later decision that amends #333). Nothing in this carrier makes that claim.
