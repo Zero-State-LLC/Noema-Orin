@@ -2,7 +2,7 @@
 
 This is a review artifact, not an Orin runtime dependency. No release, service change, resident inference, or qualification for live admission is authorized by it.
 
-**Decision D-124 (2026-12-01): the merged #333 single-hold fixture stays normative for Orin and #337. The two-slot ledger in this lab is lab-only. Nothing here, including every harness result below, satisfies #337 closure.**
+**Decision D-124 (2026-12-01; this part PROPOSED, pending the owner's own words, see `DECISIONS.md`): the merged #333 single-hold fixture stays normative for Orin and #337. The two-slot ledger in this lab is lab-only. Nothing here, including every harness result below, satisfies #337 closure.**
 
 - llama.cpp base: `69812f63c21001edf21382f892d5237330dfee65`
 - Lab source tip: `4fc0793a9a3ae687999dfcbef5d829ed33d4c908`
