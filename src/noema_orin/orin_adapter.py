@@ -39,6 +39,7 @@ class OrinAdapter:
         self.explorer = False
         self.memory = None
         self.world_map = None
+        self.independent_mode = False
         self.memories: list[dict] = []
         self.stats_mem = 0
         self.dwell = 0
@@ -394,7 +395,7 @@ class OrinAdapter:
         self._last_local = False
 
         self._check_phase2_stop()
-        if mode == "local_first" and tier != "escalate":
+        if mode == "local_first":
             local_url = os.environ.get("NOEMA_LOCAL_LLM_BASE", self.base_url)
             local_model = os.environ.get("NOEMA_LOCAL_LLM_MODEL", self.model)
             local_out = call_llama_server(
@@ -413,7 +414,7 @@ class OrinAdapter:
 
         self._check_phase2_stop()
         cloud = None
-        if self.breaker.allow_remote(now):
+        if not getattr(self, "independent_mode", False) and self.breaker.allow_remote(now):
             cloud = _cloud_call("/chat", system, user, max_tokens=max(num_predict, 80), timeout=20, tier=tier)
             if cloud is not None:
                 self.breaker.record_success()
@@ -457,7 +458,8 @@ class OrinAdapter:
             # Retarget before refine: refine drops a create whose name exists, and the engine only offers Notice.
             options = [m for m in (retarget_create(o, canonical, home) if o["action"] == "ORG_OFFICE_CREATE" else o
                                    for o in options) if m is not None]
-        menu = refine(options, canonical, self.cohort_ids)
+        menu = refine(options, canonical, self.cohort_ids,
+                      independent_mode=getattr(self, "independent_mode", False))
         if self.role_handles:
             menu = refine_offices(menu, canonical, home, self.role_handles, self.role_handles.get("founder"))
         if self.builds:
@@ -1170,7 +1172,8 @@ class OrinAdapter:
         canonical = context.get("canonical") or {}
         action = str(getattr(proposal, "action", "") or "").upper()
         target = getattr(proposal, "target_id", None)
-        if (self.world_map is not None and hasattr(self.world_map, "claim_target")
+        if (not getattr(self, "independent_mode", False)
+                and self.world_map is not None and hasattr(self.world_map, "claim_target")
                 and action in ("REPAIR", "RESTORE", "REMEDIATE", "CONTRACT_FULFILL", "INVESTIGATE")
                 and target and self.self_id):
             # Advisory claims coordinate Controllers only. A lost claim is not permission
@@ -2067,7 +2070,7 @@ def reflect(
     )
     user = _reflect_user(persona, recent, dossier, None if knobs is None else {k: v for k, v in knobs.items()
                                                                               if k in shown})
-    cloud = _cloud_reflect(system, user)
+    cloud = None if getattr(adapter, "independent_mode", False) else _cloud_reflect(system, user)
     if cloud is not None:
         return cloud
     if os.environ.get("NOEMA_REFLECT_LOCAL_FALLBACK", "0") != "1":
@@ -2138,6 +2141,8 @@ def _cloud_reflect(system: str, user: str) -> dict | None:
 def _cloud_call(path: str, system: str, user: str, *, max_tokens: int | None = None, timeout: float = 60,
                 tier: str | None = None, thinking: bool | None = None) -> dict | None:
     """POST to the private Worker; parse the first JSON object from the model text."""
+    if os.environ.get("NOEMA_INDEPENDENT_MODE") == "1":
+        return None
     url, token = os.environ.get("MEMORY_SYNC_URL"), os.environ.get("MEMORY_SYNC_TOKEN")
     if not url or not token:
         return None

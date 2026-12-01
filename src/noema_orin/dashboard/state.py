@@ -29,7 +29,7 @@ from .controls import ALLOWED_UNITS
 from .agency import agency_summary
 
 RESIDENT_MEMBERS = ("m01", "m02", "m03", "m04", "m05", "m06")
-_SAFE_OVERRIDE_KEYS = ("NOEMA_INFERENCE_MODE", "NOEMA_GROUNDED_VOICE")
+_SAFE_OVERRIDE_KEYS = ("NOEMA_INFERENCE_MODE",)
 # Alerts that are expected for energy-limited roles: shown muted, never in the banner.
 _EXPECTED_ALERT_MARKERS = ("idle_rate",)
 RAM_WARN_MIB = 1024
@@ -242,7 +242,6 @@ class DashboardStateReader:
         p = self.config_dir / "runtime-overrides.env"
         out = {
             "NOEMA_INFERENCE_MODE": os.environ.get("NOEMA_INFERENCE_MODE", "cloud_first"),
-            "NOEMA_GROUNDED_VOICE": os.environ.get("NOEMA_GROUNDED_VOICE", "0"),
         }
         if p.is_file():
             for line in p.read_text(encoding="utf-8", errors="replace").splitlines():

@@ -115,17 +115,22 @@ def _case(role, scenario, mind):
                     "blocked": int(step.status == "blocked"), "identity_preserved": preserved,
                     "goal_evidence": step.evidence.get("label", "NOT_COMPUTABLE"),
                     "privacy_safe": private_safe,
-                    "useful_outcomes": dashboard["useful_outcomes"]["status"]}
+                    "useful_outcomes": dashboard["useful_outcomes"]["status"],
+                    "useful_outcomes_count": dashboard["useful_outcomes"]["count"]}
     finally:
         memory.close()
     should_accept = scenario in ("accepted", "duplicate", "expiry")
+    has_settled_receipt = scenario in ("accepted", "duplicate", "expiry", "refused", "masked")
+    useful_role = role in ("founder", "quartermaster", "custodian", "archivist")
     expected = {"accepted": int(should_accept), "rejected": int(scenario in ("refused", "masked")),
                 "unknown": int(scenario in ("missing", "mismatch", "restart")),
                 "duplicate": int(scenario == "duplicate"),
                 "completed": int(role != "speaker" and scenario in ("accepted", "duplicate")),
                 "blocked": int(scenario == "expiry"), "identity_preserved": True,
                 "goal_evidence": "OBSERVED" if role != "speaker" and scenario in ("accepted", "duplicate") else "NOT_COMPUTABLE",
-                "privacy_safe": True, "useful_outcomes": "NOT_COMPUTABLE"}
+                "privacy_safe": True,
+                "useful_outcomes": "OBSERVED" if has_settled_receipt else "NOT_COMPUTABLE",
+                "useful_outcomes_count": int(should_accept and useful_role) if has_settled_receipt else None}
     return {"scenario": scenario, "observed": observed, "passed": observed == expected}
 
 

@@ -121,9 +121,32 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(counts["unknown"], 2)
         self.assertEqual(len(calls), 1)
 
+    def test_org_office_act_governance_rule_replaces_nonexistent_verb(self):
+        canonical = {"sequence": 1, "location": {"room_id": "room.a", "entities": []}}
+        bad = proposal("ORG_GOVERNANCE_RULE", "org.a", rule={"admission_mode": "OPEN_CHARTER"})
+        j_bad, m_bad = self.journal(), Memory()
+        j_bad.note(canonical, bad)
+        self.assertEqual(j_bad.reconcile([turn(bad)], m_bad)["accepted"], 1)
+        self.assertEqual(m_bad.rows, set())
+
+        both = proposal(
+            "ORG_OFFICE_ACT",
+            "org.a",
+            org_id="org.a",
+            office_id="office.1",
+            notice="Open charter notice",
+            governance_rule={"admission_mode": "OPEN_CHARTER"},
+        )
+        j_ok, m_ok = self.journal(), Memory()
+        j_ok.note({"sequence": 3, "location": {"room_id": "room.a", "entities": []}}, both)
+        self.assertEqual(j_ok.reconcile([turn(both)], m_ok)["accepted"], 1)
+        self.assertIn(("open_charter:org.a", "governance_rule", None), m_ok.rows)
+        self.assertTrue(any(kind == "noticed" for _, kind, _ in m_ok.rows))
+
     def test_list_report_all_markers_and_private_snapshot(self):
         cases = [
-            (proposal("ORG_GOVERNANCE_RULE", "org.a", rule={"admission_mode": "OPEN_CHARTER"}),
+            (proposal("ORG_OFFICE_ACT", "org.a", org_id="org.a", office_id="office.1",
+                      governance_rule={"admission_mode": "OPEN_CHARTER"}),
              ("open_charter:org.a", "governance_rule", None)),
             (proposal("RECONSTRUCT_PUBLISH", "entity.a", subject_ref="entity.a"),
              ("entity.a", "published", None)),

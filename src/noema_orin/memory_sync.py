@@ -1,4 +1,8 @@
-"""Background replication of Controller-local memory to a private D1 (D-013, #36).
+"""Optional private house-fleet backup of Controller-local memory to D1 (`noema-orin-memory`, D-013, #36).
+
+Strictly an optional private house-fleet backup service (`noema-memory-sync.service`) while the
+physical Jetson Orin continues running it; never canonical world evidence and explicitly disabled in
+`--independent-mode` (`PSR-1:66`).
 
 Runs from a systemd timer, never inside an agent turn. Reads each member's
 memory.db and the shared map read-only, sends rows changed since the last
@@ -94,9 +98,13 @@ def post(url: str, token: str, payload: dict) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Replicate Orin agent memory to private D1")
+    ap = argparse.ArgumentParser(description="Optional private house-fleet backup of Orin agent memory to D1")
     ap.add_argument("--root", type=Path, default=Path.home() / "noema-players")
+    ap.add_argument("--independent-mode", action="store_true", help="disable private house-fleet sync under PSR-1:66 independent mode")
     ns = ap.parse_args(argv)
+    if ns.independent_mode or os.environ.get("NOEMA_INDEPENDENT_MODE") == "1":
+        print(json.dumps({"status": "DISABLED_INDEPENDENT_MODE"}))
+        return 0
     url, token = os.environ.get("MEMORY_SYNC_URL"), os.environ.get("MEMORY_SYNC_TOKEN")
     if not url or not token:
         print(json.dumps({"status": "NOT_CONFIGURED", "map": compact_map(ns.root / "shared" / "map.db")}))

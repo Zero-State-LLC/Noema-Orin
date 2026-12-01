@@ -145,8 +145,10 @@ class CivicCoordinationModuleIntegrationTests(unittest.TestCase):
         self.assertEqual(journal.reconcile([improved], memory, manager)["duplicate"], 1)
         self.assertEqual(completed.evidence, evidence)
         manager.save(mind)
-        self.assertEqual(agency_summary(mind, role="custodian")["useful_outcomes"],
-                         {"status": "NOT_COMPUTABLE", "count": None})
+        self.assertEqual(
+            agency_summary(mind, role="custodian")["useful_outcomes"],
+            {"status": "OBSERVED", "count": 1, "numerator": 1, "denominator": 2, "source": "canonical_receipts"},
+        )
 
     @unittest.skipIf(ActionProposal is None, "module integration needs official noema_client")
     def test_simultaneous_selected_contenders_return_only_one_repair(self):
@@ -211,5 +213,7 @@ class CivicCoordinationModuleIntegrationTests(unittest.TestCase):
         self.assertEqual(journal.reconcile([accepted], memory, manager)["duplicate"], 1)
         self.assertEqual(len(facts()), 1)
         manager.save(mind)
-        self.assertEqual(agency_summary(mind, role="speaker")["useful_outcomes"],
-                         {"status": "NOT_COMPUTABLE", "count": None})
+        self.assertEqual(
+            agency_summary(mind, role="speaker")["useful_outcomes"],
+            {"status": "OBSERVED", "count": 0, "numerator": 0, "denominator": 1, "source": "canonical_receipts"},
+        )

@@ -33,29 +33,6 @@ def build_choice_schema(num_options: int) -> dict[str, Any]:
     }
 
 
-def build_voice_schema(valid_seqs: list[int] | tuple[int, ...]) -> dict[str, Any]:
-    """Build a strict JSON schema constraining grounded voice utterances and cited sequence numbers."""
-    seqs = sorted({int(s) for s in valid_seqs if isinstance(s, int) and s > 0})
-    seq_items: dict[str, Any] = {"type": "integer"}
-    if seqs:
-        seq_items["enum"] = seqs
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "noema_grounded_utterance",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {
-                    "utterance": {"type": "string", "maxLength": 280},
-                    "cited_seqs": {"type": "array", "items": seq_items, "maxItems": 4},
-                },
-                "required": ["utterance", "cited_seqs"],
-                "additionalProperties": False,
-            },
-        },
-    }
-
 
 def call_llama_server(
     *,

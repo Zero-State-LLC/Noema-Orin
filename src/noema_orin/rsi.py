@@ -302,7 +302,7 @@ def build_session_dossier(
         for t in turn_log
         if str(t.get("action") or "").upper()
         in {"REPAIR", "RESTORE", "UPGRADE", "CONSTRUCT", "SUPPLY", "RECONSTRUCT", "RECONSTRUCT_PUBLISH",
-            "RECONSTRUCT_SUPERSEDE", "ATTEST", "ORG_OFFICE_ACT", "ORG_GOVERNANCE_RULE", "CONNECT", "BOARD", "SHOUT"}
+            "RECONSTRUCT_SUPERSEDE", "ATTEST", "ORG_OFFICE_ACT", "CONNECT", "BOARD", "SHOUT"}
     )
     recent_turns = [
         {

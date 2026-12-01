@@ -16,6 +16,21 @@ class ModelTier(unittest.TestCase):
         self.assertEqual(tier_for([]), "strong")
         self.assertEqual(tier_for([{"action": "UPGRADE"}]), "strong")
 
+    def test_tier_for_only_emits_cheap_or_strong_and_embedder_keeps_env_compat(self):
+        import os
+        from unittest.mock import patch
+        from noema_orin import embedder
+
+        for sample in ([], [{"action": "WAIT"}], [{"action": "TRADE_PROPOSE"}], [{"action": "CONTEST"}]):
+            self.assertIn(tier_for(sample), ("cheap", "strong"))
+
+        self.assertIn("llama-server", embedder.__doc__)
+        self.assertIn("GGUF", embedder.HttpTrtEmbedder.__doc__)
+        with patch.dict(os.environ, {"NOEMA_TRT_EMBED_URL": "http://127.0.0.1:8082/v1"}):
+            emb = embedder.default_embedder()
+            self.assertIsInstance(emb, embedder.HttpTrtEmbedder)
+            self.assertEqual(emb.base_url, "http://127.0.0.1:8082/v1")
+
 
 class Depleted(unittest.TestCase):
     def test_zero_energy_any_hold(self):

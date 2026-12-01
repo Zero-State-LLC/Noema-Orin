@@ -138,8 +138,8 @@ class PendingOneShotTests(unittest.TestCase):
         self.canonical["lore_attractors"] = [
             {"attractor_id": "lore.first", "basin": "crystallized"},
             {"attractor_id": "lore.second", "basin": "crystallized"}]
-        options = [{"action": "ORG_GOVERNANCE_RULE"}, {"action": "COMMEMORATE"}]
-        for action, target in (("ORG_GOVERNANCE_RULE", "org.fixture"),
+        options = [{"action": "ORG_OFFICE_ACT"}, {"action": "COMMEMORATE"}]
+        for action, target in (("ORG_OFFICE_ACT", "org.fixture"),
                                ("COMMEMORATE", "lore.first"), ("COMMEMORATE", "lore.second")):
             proposal = plan_founder_governance_and_commemorate(
                 self.canonical, "org.fixture", self.adapter.memory, options, pending=self.journal.is_pending)

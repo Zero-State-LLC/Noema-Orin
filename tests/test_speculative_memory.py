@@ -49,7 +49,7 @@ class SpeculativeMemoryTests(unittest.TestCase):
         # Neither leaving a proposal unsent nor a refusal gives this pure helper
         # successful outcome evidence. Calling it again must offer the same act.
         for action, kind, text in (
-            ("ORG_GOVERNANCE_RULE", "governance_rule", "open_charter:org.1"),
+            ("ORG_OFFICE_ACT", "governance_rule", "open_charter:org.1"),
             ("COMMEMORATE", "commemorated", "lore.1"),
         ):
             for outcome in ("unsent", "refused"):
@@ -76,7 +76,7 @@ class SpeculativeMemoryTests(unittest.TestCase):
 
     def test_confirmed_completion_markers_still_suppress_duplicates(self):
         for action, kind, text in (
-            ("ORG_GOVERNANCE_RULE", "governance_rule", "open_charter:org.1"),
+            ("ORG_OFFICE_ACT", "governance_rule", "open_charter:org.1"),
             ("COMMEMORATE", "commemorated", "lore.1"),
         ):
             self.memory.remember(text, kind=kind, room=None, sequence=41)
@@ -108,5 +108,5 @@ class SpeculativeMemoryTests(unittest.TestCase):
         self.canonical["organizations"][0]["governance_rule"] = {
             "published": True, "admission_mode": "OPEN_CHARTER"
         }
-        self.assertIsNone(self.founder("ORG_GOVERNANCE_RULE"))
+        self.assertIsNone(self.founder("ORG_OFFICE_ACT"))
         self.assert_marker_absent("governance_rule", "open_charter:org.1")

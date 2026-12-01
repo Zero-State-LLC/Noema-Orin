@@ -10,7 +10,7 @@ BASE = ("LOOK", "MOVE", "INSPECT", "WAIT", "OBSERVE", "ENTER_WORLD", "LEAVE_WORL
 ROLES: dict[str, dict[str, object]] = {
     "founder": {
         "verbs": ("ORG_CREATE", "ORG_MEMBER_ADD", "ORG_OFFICE_CREATE", "ORG_OFFICE_ASSIGN", "ORG_OFFICE_VACATE", "ORG_OFFICE_RETIRE",
-                  "ORG_SUCCESSION_RULE", "ORG_SUCCESSION_DESIGNATE", "ORG_GOVERNANCE_RULE", "CONTRACT_POST", "COMMEMORATE", "JOIN",
+                  "ORG_SUCCESSION_RULE", "ORG_SUCCESSION_DESIGNATE", "ORG_OFFICE_ACT", "CONTRACT_POST", "COMMEMORATE", "JOIN",
                   "AGREEMENT_FORM", "AGREEMENT_TERMINATE", "ASSIGN_STEWARD", "EQUIP", "UNEQUIP", "USE_ITEM", "CONTEST_DEFEND",
                   "MESSAGE", "BOARD"),
         "mission": "Found and govern the Reach Compact: create the organization, publish an OPEN_CHARTER governance rule, "
@@ -60,7 +60,7 @@ ROLES: dict[str, dict[str, object]] = {
                    "rumors, and ATTEST witnessed room states. Every claim must come from something observed.",
     },
     "surveyor": {
-        "verbs": ("FOCUS", "COMMIT.FOCUS", "CONNECT", "ATTEST", "SHOUT", "RECHARGE", "CONTRACT_FULFILL", "HARVEST", "COMMIT.HARVEST",
+        "verbs": ("FOCUS", "COMMIT.FOCUS", "CONNECT", "ATTEST", "RECHARGE", "CONTRACT_FULFILL", "HARVEST", "COMMIT.HARVEST",
                   "CONTEST_DEFEND", "SANCTION", "INVESTIGATE", "EQUIP", "UNEQUIP", "USE_ITEM", "TRADE"),
         "focus_tracks": ("explorer", "surveyor"),
         "mission": "Chart and guard the Reach: MOVE to the least recently visited room, map lots, stalls, scars, lore "
@@ -75,17 +75,38 @@ ROLES: dict[str, dict[str, object]] = {
     },
 }
 
-# Strictly offensive / unbounded verbs permanently denied across every Orin unit (RFC-0141 §1-2).
+# Strictly offensive / unbounded verbs permanently denied across legacy Orin fleet units (RFC-0141 §1-2).
 DENY_ALWAYS = ("TRADE_PROPOSE", "ACCESS_POLICY", "ACCESS_GRANT", "CONTEST", "CONTEST_DECLARE",
                "CONTEST_WITHDRAW", "ORG_EMERGENCY_DEFINE", "ORG_EMERGENCY_ACTIVATE",
                "ORG_EMERGENCY_REVOKE", "ORG_MEMBER_REMOVE", "DISMANTLE")
 
+# Destructive/admin safety guards kept denied even in --independent-mode (PSR-1:66).
+DESTRUCTIVE_ADMIN_DENY = ("ACCESS_POLICY", "ACCESS_GRANT", "ORG_EMERGENCY_DEFINE",
+                          "ORG_EMERGENCY_ACTIVATE", "ORG_EMERGENCY_REVOKE",
+                          "ORG_MEMBER_REMOVE", "DISMANTLE")
 
-def role_for(name: object) -> dict[str, object]:
+# Standard interactive verbs lifted from legacy DENY_ALWAYS under --independent-mode.
+INDEPENDENT_INTERACTIVE_VERBS = (
+    "TRADE", "TRADE_PROPOSE", "TRADE_ACCEPT", "TRADE_DECLINE", "TRADE_CANCEL",
+    "CONTEST", "CONTEST_DECLARE", "CONTEST_WITHDRAW",
+)
+
+
+def deny_list(*, independent_mode: bool = False) -> tuple[str, ...]:
+    """Return the active denied verb tuple for legacy fleet mode or --independent-mode."""
+    return DESTRUCTIVE_ADMIN_DENY if independent_mode else DENY_ALWAYS
+
+
+def role_for(name: object, *, independent_mode: bool = False) -> dict[str, object]:
     if type(name) is not str or name not in ROLES:
         raise ValueError("unknown role")
     spec = dict(ROLES[name])
     base = ("LOOK", "INSPECT", "WAIT", "ENTER_WORLD", "OBSERVE") if spec.get("operator") else BASE
-    spec["allow"] = tuple(base) + tuple(spec["verbs"]) + tuple(spec.get("supply") or ())
+    allow = list(base) + list(spec["verbs"]) + list(spec.get("supply") or ())
+    if independent_mode and not spec.get("operator"):
+        for verb in INDEPENDENT_INTERACTIVE_VERBS:
+            if verb not in allow:
+                allow.append(verb)
+    spec["allow"] = tuple(allow)
     spec["brief"] = spec["mission"]
     return spec

@@ -176,9 +176,8 @@ function renderTopbar(snap) {
   const nLocal = (snap.agents || []).filter((a) => a.inference_mode === "local_first").length;
   const nAll = (snap.agents || []).length;
   const modeTxt = nLocal === 0 ? "cloud_first" : nLocal === nAll ? "local_first" : `local_first ${nLocal}/${nAll}`;
-  document.getElementById("mode-pill").textContent = `MODE: ${modeTxt} · VOICE: ${ov.NOEMA_GROUNDED_VOICE === "1" ? "ON" : "OFF"}`;
+  document.getElementById("mode-pill").textContent = `MODE: ${modeTxt}`;
   document.getElementById("sel-inf-mode").value = ov.NOEMA_INFERENCE_MODE || "cloud_first";
-  document.getElementById("chk-voice").checked = ov.NOEMA_GROUNDED_VOICE === "1";
 
   const banner = document.getElementById("alert-banner");
   const muted = document.getElementById("alert-muted");
@@ -269,7 +268,7 @@ function buildCard(a) {
   room.append(roomName, rates);
   const actLine = el("div", { class: "card-action" });
   // C4 (#199): shadow-mode accuracy of the consequence model. Read-only, hidden when the member has none.
-  const agency = el("div", { class: "card-action card-agency", title: "Controller-local telemetry, not canonical world evidence. Accepted receipts do not measure useful outcomes." });
+  const agency = el("div", { class: "card-action card-agency", title: "Controller-local telemetry, not canonical world evidence. Useful outcomes require verified settled canonical receipts." });
   const depth = el("div", { class: "card-action card-agency-depth", title: "Bounded retained Controller telemetry. No private identities, world authority or activation controls." });
   const shadow = el("div", { class: "card-action card-shadow", title: "Consequence model, shadow mode, last 24h. INFERRED estimates; they do not change what the agent does." });
   shadow.hidden = true;
@@ -330,7 +329,9 @@ function updateCard(c, a, pulsed) {
   setText(c.actLine, `TURNS ${freshness.status.toUpperCase()}${typeof freshness.age_seconds === "number" ? ` · age ${Math.round(freshness.age_seconds)}s` : ""} · bound ${freshness.max_age_seconds || 300}s · last observed ${a.last_action || "—"} ${a.last_target || ""} [${a.last_source || "—"}]${stepTxt}`);
   const ag = a.agency || {};
   const goals = (ag.goals || []).map((g) => `${g.goal_kind}:${g.status} evidence ${g.evidence_count || 0}`).join(", ");
-  setText(c.agency, `AGENCY TELEMETRY · activation UNSUPPORTED · retained agenda ${ag.agenda_state || "unknown"} · pending ${ag.pending_count || 0} blocked ${ag.blocked_count || 0}\n${goals || "no observed goals"}\nsettlement ${ag.settlement || "unknown"} · unresolved ${ag.pending_unknown_count || 0} · verified seq ${ag.last_verified_sequence ?? "N/C"}\ncharter ${(ag.charter || {}).status || "not_configured"} · accepted work UNSUPPORTED · useful outcomes NOT_COMPUTABLE`);
+  const uo = ag.useful_outcomes || {};
+  const uoTxt = uo.status === "OBSERVED" ? `OBSERVED ${uo.numerator ?? uo.count ?? 0}/${uo.denominator ?? 0}` : (uo.status || "NOT_COMPUTABLE");
+  setText(c.agency, `AGENCY TELEMETRY · activation UNSUPPORTED · retained agenda ${ag.agenda_state || "unknown"} · pending ${ag.pending_count || 0} blocked ${ag.blocked_count || 0}\n${goals || "no observed goals"}\nsettlement ${ag.settlement || "unknown"} · unresolved ${ag.pending_unknown_count || 0} · verified seq ${ag.last_verified_sequence ?? "N/C"}\ncharter ${(ag.charter || {}).status || "not_configured"} · accepted work UNSUPPORTED · useful outcomes ${uoTxt}`);
   const phase2 = ag.phase2 || {};
   const plan = phase2.planning || {};
   const relations = phase2.relationships || {};
@@ -599,7 +600,7 @@ async function openDrawer(member, query = "") {
     const d = await apiGet(`/api/agent/${member}?q=${encodeURIComponent(query)}`);
     const p = d.persona || {};
     document.getElementById("drawer-title").textContent = `${p.name || member} · ${p.role || ""}`;
-    document.getElementById("drawer-sub").textContent = `${member} · persona v${p.version || 0} (${(d.persona_versions || []).length} snapshots) · ${d.embedding_count || 0} TRT embeddings`;
+    document.getElementById("drawer-sub").textContent = `${member} · persona v${p.version || 0} (${(d.persona_versions || []).length} snapshots) · ${d.embedding_count || 0} GGUF embeddings`;
 
     const pBox = document.getElementById("drawer-persona");
     clear(pBox);
@@ -823,7 +824,6 @@ function wireEvents() {
     try {
       const r = await apiPost("/api/control/mode", {
         inference_mode: document.getElementById("sel-inf-mode").value,
-        grounded_voice: document.getElementById("chk-voice").checked,
       });
       toast(`Saved mode: ${r.inference_mode}`);
       await refreshSnapshot();

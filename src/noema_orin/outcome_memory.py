@@ -27,14 +27,269 @@ _FIELDS = frozenset({
     "integrity", "damage", "target_id", "player_id", "players_here", "organizations",
     "org_id", "governance_rule", "published", "admission_mode", "open_contracts",
     "contract_id", "contracts", "scars", "scar_id", "strength", "fossilized",
-    "contests", "contest_id", "lore_attractors", "attractor_id", "basin", "inventory",
+    "contests", "contest_id", "resolved", "sanctions", "sanction_id",
+    "lore_attractors", "attractor_id", "basin", "inventory",
     "material_lots", "lot_id", "quantity", "quality", "material", "equipment",
-    "agreements", "agreement_id", "parties", "subject_ref", "record_id", "records",
+    "agreements", "agreement_id", "trades", "trade_id", "parties", "subject_ref", "record_id", "records",
     "world", "world_id", "genesis_id", "genesis_hash", "item_id", "poster_id", "shop_listings",
     "listing_id", "fills_remaining", "stall_id", "reconstruction_confidence", "exits", "to_room_id",
-    "completed", "fulfilled", "progress", "capacity", "used", "free",
+    "completed", "fulfilled", "progress", "level", "capacity", "used", "free",
     "profile", "protocol", "protocol_version", "controller_id",
 })
+
+USEFUL_OUTCOME_KINDS = frozenset({
+    "trade_completed",
+    "contract_fulfilled",
+    "contract_posted",
+    "agreement_formed",
+    "infra_repaired",
+    "infra_constructed",
+    "item_crafted",
+    "reconstruction_published",
+    "contest_resolved",
+    "governance_published",
+})
+
+
+def _num(value: Any) -> float | None:
+    return float(value) if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def _indexed(rows: Any, key_field: str) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    if not isinstance(rows, list):
+        return out
+    for row in rows:
+        if isinstance(row, Mapping):
+            key = row.get(key_field)
+            if isinstance(key, str) and key:
+                out[key] = dict(row)
+    return out
+
+
+def _entities(snap: Mapping[str, Any]) -> dict[str, dict]:
+    loc = snap.get("location")
+    return _indexed(loc.get("entities") if isinstance(loc, Mapping) else None, "entity_id")
+
+
+def _classify_useful_outcome(
+    action: str,
+    target_id: str | None,
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    *,
+    outcome_ok: bool,
+) -> tuple[bool, str | None]:
+    """Verify a concrete canonical in-world outcome delta strictly from before/after observations."""
+    if not outcome_ok or not isinstance(before, Mapping) or not isinstance(after, Mapping):
+        return False, None
+    before_seq, after_seq = before.get("sequence"), after.get("sequence")
+    if type(before_seq) is int and type(after_seq) is int and after_seq <= before_seq:
+        return False, None
+    if observation_identity_conflicts(before, after):
+        return False, None
+
+    act = str(action or "").upper()
+    target = str(target_id) if target_id is not None else None
+
+    if act in {"REPAIR", "RESTORE", "REMEDIATE"}:
+        old_e, new_e = _entities(before), _entities(after)
+        if target and target in old_e and target in new_e:
+            for metric in ("condition", "integrity"):
+                a, b = _num(old_e[target].get(metric)), _num(new_e[target].get(metric))
+                if a is not None and b is not None and b > a:
+                    return True, "infra_repaired"
+        return False, None
+
+    if act in {"CONSTRUCT", "UPGRADE"}:
+        old_e, new_e = _entities(before), _entities(after)
+        if target and target in new_e and target not in old_e:
+            return True, "infra_constructed"
+        if target and target in old_e and target in new_e:
+            for metric in ("condition", "integrity", "level", "progress"):
+                a, b = _num(old_e[target].get(metric)), _num(new_e[target].get(metric))
+                if a is not None and b is not None and b > a:
+                    return True, "infra_constructed"
+            if new_e[target].get("completed") is True and old_e[target].get("completed") is not True:
+                return True, "infra_constructed"
+            if new_e[target].get("status") == "ACTIVE" and old_e[target].get("status") != "ACTIVE":
+                return True, "infra_constructed"
+        return False, None
+
+    if act == "CRAFT":
+        old_inv, new_inv = _indexed(before.get("inventory"), "item_id"), _indexed(after.get("inventory"), "item_id")
+        if new_inv.keys() - old_inv.keys():
+            return True, "item_crafted"
+        old_lots, new_lots = _indexed(before.get("material_lots"), "lot_id"), _indexed(after.get("material_lots"), "lot_id")
+        if new_lots.keys() - old_lots.keys():
+            return True, "item_crafted"
+        for lid in new_lots.keys() & old_lots.keys():
+            q0, q1 = _num(old_lots[lid].get("quantity")), _num(new_lots[lid].get("quantity"))
+            if q0 is not None and q1 is not None and q1 > q0:
+                return True, "item_crafted"
+        return False, None
+
+    if act in {"TRADE", "TRADE_ACCEPT", "SHOP_BUY", "SHOP_POST"}:
+        old_l, new_l = _indexed(before.get("shop_listings"), "listing_id"), _indexed(after.get("shop_listings"), "listing_id")
+        for lid in sorted(new_l.keys() - old_l.keys()):
+            row = new_l[lid]
+            fills = _num(row.get("fills_remaining"))
+            if (target is None or row.get("stall_id") in (None, target)) and fills is not None and fills > 0:
+                return True, "trade_completed"
+        for lid in sorted(new_l.keys() & old_l.keys()):
+            f0, f1 = _num(old_l[lid].get("fills_remaining")), _num(new_l[lid].get("fills_remaining"))
+            if f0 is not None and f1 is not None and f1 < f0:
+                return True, "trade_completed"
+        old_inv, new_inv = _indexed(before.get("inventory"), "item_id"), _indexed(after.get("inventory"), "item_id")
+        if new_inv.keys() - old_inv.keys():
+            return True, "trade_completed"
+        old_lots, new_lots = _indexed(before.get("material_lots"), "lot_id"), _indexed(after.get("material_lots"), "lot_id")
+        if new_lots.keys() - old_lots.keys():
+            return True, "trade_completed"
+        for lid in new_lots.keys() & old_lots.keys():
+            q0, q1 = _num(old_lots[lid].get("quantity")), _num(new_lots[lid].get("quantity"))
+            if q0 is not None and q1 is not None and q1 > q0:
+                return True, "trade_completed"
+        old_t, new_t = _indexed(before.get("trades"), "trade_id"), _indexed(after.get("trades"), "trade_id")
+        for tid in sorted(new_t.keys()):
+            st = str(new_t[tid].get("status") or "").upper()
+            if st in {"COMPLETED", "SETTLED", "ACCEPTED"} and (
+                tid not in old_t or str(old_t[tid].get("status") or "").upper() != st
+            ):
+                return True, "trade_completed"
+        return False, None
+
+    if act == "CONTRACT_FULFILL":
+        for key in ("open_contracts", "contracts"):
+            old_c, new_c = _indexed(before.get(key), "contract_id"), _indexed(after.get(key), "contract_id")
+            if old_c.keys() - new_c.keys():
+                return True, "contract_fulfilled"
+            for cid in new_c.keys() & old_c.keys():
+                done_now = (new_c[cid].get("fulfilled") is True or new_c[cid].get("completed") is True
+                            or str(new_c[cid].get("status") or "").upper() in {"FULFILLED", "COMPLETED"})
+                done_before = (old_c[cid].get("fulfilled") is True or old_c[cid].get("completed") is True
+                               or str(old_c[cid].get("status") or "").upper() in {"FULFILLED", "COMPLETED"})
+                if done_now and not done_before:
+                    return True, "contract_fulfilled"
+        return False, None
+
+    if act == "CONTRACT_POST":
+        room = after.get("location", {}).get("room_id") if isinstance(after.get("location"), Mapping) else None
+        for key in ("open_contracts", "contracts"):
+            old_c, new_c = _indexed(before.get(key), "contract_id"), _indexed(after.get(key), "contract_id")
+            for cid in sorted(new_c.keys() - old_c.keys()):
+                row = new_c[cid]
+                if target is not None and row.get("org_id") is not None and row.get("org_id") != target:
+                    continue
+                if room is not None and row.get("room_id") is not None and row.get("room_id") != room:
+                    continue
+                if after.get("self") and row.get("poster_id") is not None and row.get("poster_id") != after["self"]:
+                    continue
+                return True, "contract_posted"
+        return False, None
+
+    if act == "AGREEMENT_FORM":
+        old_a, new_a = _indexed(before.get("agreements"), "agreement_id"), _indexed(after.get("agreements"), "agreement_id")
+        if new_a.keys() - old_a.keys():
+            return True, "agreement_formed"
+        return False, None
+
+    if act in {"RECONSTRUCT", "RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE"}:
+        old_s, new_s = _indexed(before.get("scars"), "scar_id"), _indexed(after.get("scars"), "scar_id")
+        candidates = [target] if target and target in old_s and target in new_s else sorted(new_s.keys() & old_s.keys())
+        for sid in candidates:
+            a, b = _num(old_s[sid].get("reconstruction_confidence")), _num(new_s[sid].get("reconstruction_confidence"))
+            if a is not None and b is not None and b > a:
+                return True, "reconstruction_published"
+            if new_s[sid].get("published") is True and old_s[sid].get("published") is not True:
+                return True, "reconstruction_published"
+        old_r, new_r = _indexed(before.get("records"), "record_id"), _indexed(after.get("records"), "record_id")
+        if new_r.keys() - old_r.keys():
+            return True, "reconstruction_published"
+        return False, None
+
+    if act in {"SANCTION", "CONTEST", "CONTEST_DECLARE", "CONTEST_DEFEND", "CONTEST_RESOLVE"}:
+        done_states = {"RESOLVED", "SANCTIONED", "UPHELD", "REJECTED", "CLOSED", "SETTLED"}
+        old_ct, new_ct = _indexed(before.get("contests"), "contest_id"), _indexed(after.get("contests"), "contest_id")
+        for cid in sorted(new_ct.keys()):
+            row = new_ct[cid]
+            now_done = (row.get("resolved") is True or row.get("completed") is True
+                        or str(row.get("status") or "").upper() in done_states)
+            prev = old_ct.get(cid)
+            prev_done = bool(prev and (prev.get("resolved") is True or prev.get("completed") is True
+                                       or str(prev.get("status") or "").upper() in done_states))
+            if now_done and not prev_done:
+                return True, "contest_resolved"
+        if act == "SANCTION":
+            old_sn, new_sn = _indexed(before.get("sanctions"), "sanction_id"), _indexed(after.get("sanctions"), "sanction_id")
+            if new_sn.keys() - old_sn.keys():
+                return True, "contest_resolved"
+        return False, None
+
+    if act == "ORG_OFFICE_ACT":
+        old_o, new_o = _indexed(before.get("organizations"), "org_id"), _indexed(after.get("organizations"), "org_id")
+        for oid in sorted(new_o.keys()):
+            if target is not None and oid != target:
+                continue
+            new_gov = new_o[oid].get("governance_rule") if isinstance(new_o[oid].get("governance_rule"), Mapping) else {}
+            old_gov = old_o.get(oid, {}).get("governance_rule") if isinstance(old_o.get(oid, {}).get("governance_rule"), Mapping) else {}
+            if new_gov.get("published") is True and old_gov.get("published") is not True:
+                return True, "governance_published"
+        return False, None
+
+    return False, None
+
+
+def compute_useful_outcomes(journal: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Compute canonical useful in-world outcomes strictly from verified settled receipts.
+
+    Returns ``NOT_COMPUTABLE`` (with ``count: None``) ONLY when ``denominator == 0``.
+    When ``denominator > 0``, returns ``status: "OBSERVED"`` with explicit ``numerator``,
+    ``denominator``, and ``source: "canonical_receipts"``.
+    """
+    receipts = journal.get("canonical_receipts") if isinstance(journal, Mapping) else None
+    if type(receipts) is not list or not receipts:
+        return {
+            "status": "NOT_COMPUTABLE",
+            "count": None,
+            "numerator": 0,
+            "denominator": 0,
+            "source": "canonical_receipts",
+        }
+    seen: set[str] = set()
+    numerator = 0
+    denominator = 0
+    for row in receipts[:MAX_PROCESSED]:
+        if type(row) is not dict:
+            continue
+        rid = row.get("id")
+        useful = row.get("useful")
+        kind = row.get("kind")
+        if not isinstance(rid, str) or len(rid) != 64 or rid in seen or type(useful) is not bool:
+            continue
+        if kind is not None and (type(kind) is not str or kind not in USEFUL_OUTCOME_KINDS):
+            continue
+        if useful and kind is None:
+            continue
+        seen.add(rid)
+        denominator += 1
+        if useful:
+            numerator += 1
+    if denominator == 0:
+        return {
+            "status": "NOT_COMPUTABLE",
+            "count": None,
+            "numerator": 0,
+            "denominator": 0,
+            "source": "canonical_receipts",
+        }
+    return {
+        "status": "OBSERVED",
+        "count": numerator,
+        "numerator": numerator,
+        "denominator": denominator,
+        "source": "canonical_receipts",
+    }
 
 
 def _get(obj: Any, key: str, default=None):
@@ -146,14 +401,15 @@ def _markers(canonical: dict, proposal: Any, metadata: dict) -> list[list]:
             rows.append([text, kind, where])
     if action == "BOARD" and isinstance(args.get("text"), str) and args["text"]:
         add(communication_key(args["text"]), "noticed")
-    elif action == "ORG_OFFICE_ACT" and isinstance(args.get("notice"), str) and args["notice"]:
-        add(communication_key(args["notice"]), "noticed")
+    elif action == "ORG_OFFICE_ACT":
+        if isinstance(args.get("notice"), str) and args["notice"]:
+            add(communication_key(args["notice"]), "noticed")
+        gov = args.get("governance_rule")
+        org = _identifier(args.get("org_id")) or target
+        if org and isinstance(gov, dict) and gov.get("admission_mode") == "OPEN_CHARTER":
+            add("open_charter:" + org, "governance_rule")
     elif action == "MESSAGE" and metadata.get("welcome") is True:
         add(_identifier(args.get("recipient_id")) or _identifier(args.get("player_id")) or target, "welcomed")
-    elif action == "ORG_GOVERNANCE_RULE":
-        org = _identifier(args.get("org_id")) or target
-        if org and (args.get("rule") or {}).get("admission_mode") == "OPEN_CHARTER":
-            add("open_charter:" + org, "governance_rule")
     elif action == "COMMEMORATE":
         add(_identifier(args.get("attractor_id")) or _identifier(args.get("scar_id")) or target,
             "commemorated", room)
@@ -192,6 +448,7 @@ class OutcomeJournal:
         self.rows: list[dict] = []
         self.abandoned: list[dict] = []
         self.processed: list[str] = []
+        self.canonical_receipts: list[dict] = []
         self.counters = {k: 0 for k in ("accepted", "rejected", "abandoned_unknown", "evicted_unknown", "corrupt")}
         self.overflow = 0
         if self.path and self.path.exists():
@@ -199,18 +456,31 @@ class OutcomeJournal:
                 if self.path.stat().st_size > MAX_FILE_BYTES:
                     raise ValueError("oversize")
                 state = json.loads(self.path.read_text())
-                if not isinstance(state, dict) or not all(isinstance(state.get(k, []), list) for k in ("pending", "abandoned", "processed")):
+                if not isinstance(state, dict) or not all(
+                    isinstance(state.get(k, []), list) for k in ("pending", "abandoned", "processed", "canonical_receipts")
+                ):
                     raise ValueError("invalid journal")
                 self.abandoned = list(state.get("abandoned", []))[-MAX_PENDING:]
                 self.rows = list(state.get("pending", []))[:MAX_PENDING]
                 if not all(isinstance(r, dict) and {"id", "identity", "status", "before", "markers", "action", "target_id"} <= r.keys()
                            and r["status"] in {"unknown", "accepted", "rejected"} for r in self.rows):
                     raise ValueError("invalid pending rows")
+                raw_receipts = list(state.get("canonical_receipts", []))[-MAX_PROCESSED:]
+                if not all(
+                    isinstance(r, dict)
+                    and isinstance(r.get("id"), str) and len(r["id"]) == 64
+                    and type(r.get("useful")) is bool
+                    and (r.get("kind") is None or (isinstance(r.get("kind"), str) and r["kind"] in USEFUL_OUTCOME_KINDS))
+                    for r in raw_receipts
+                ):
+                    raise ValueError("invalid canonical receipts")
+                self.canonical_receipts = raw_receipts
                 self.processed = list(state.get("processed", []))[-MAX_PROCESSED:]
                 self.counters.update({k: max(0, int(state.get("counters", {}).get(k, 0))) for k in self.counters})
             except (ValueError, TypeError, OSError, AttributeError):
                 self.counters["corrupt"] += 1
                 self.rows = []
+                self.canonical_receipts = []
         # Deliberately do not restore a live session. Restart cannot bind a report.
 
     @property
@@ -224,7 +494,8 @@ class OutcomeJournal:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         state = {"v": 1, "pending": self.rows, "abandoned": self.abandoned,
-                 "processed": self.processed[-MAX_PROCESSED:], "counters": self.counters}
+                 "processed": self.processed[-MAX_PROCESSED:], "counters": self.counters,
+                 "canonical_receipts": self.canonical_receipts[-MAX_PROCESSED:]}
         data = json.dumps(state, separators=(",", ":"), allow_nan=False)
         if len(data.encode()) > MAX_FILE_BYTES:
             raise ValueError("bounded outcome journal exceeded")
@@ -422,6 +693,9 @@ class OutcomeJournal:
                         and after and row.get("dependency_proof") is not None
                         and not row.get("dependency_disputed")):
                     row["dependency_disputed"] = True
+                    self.canonical_receipts = [
+                        r for r in self.canonical_receipts if r.get("id") != row["id"]
+                    ]
                     self._save()
                 counts["unknown"] += 1
                 continue
@@ -446,6 +720,9 @@ class OutcomeJournal:
             if (direct_settled and isinstance(proof, dict) and proof.get("seq") == after.get("sequence")
                     and proof.get("digest") != after_identity):
                 row["dependency_disputed"] = True
+                self.canonical_receipts = [
+                    r for r in self.canonical_receipts if r.get("id") != row["id"]
+                ]
             if (after is not None and agenda_manager is not None and goal_allowed
                     and row.get("agenda_after") != after_identity):
                 kwargs = {"canonical": after, "before": row["before"], "outcome": outcome,
@@ -468,6 +745,22 @@ class OutcomeJournal:
             row["status"] = status
             row["outcome"] = {"ok": outcome["ok"]}
             if not duplicate:
+                direct_canonical = (_get(command, "settled") is True
+                                    and isinstance(observation, Mapping) and after is not None)
+                if direct_canonical and not row.get("dependency_disputed"):
+                    b_seq, a_seq = row["before"].get("sequence"), after.get("sequence")
+                    if not (type(b_seq) is int and type(a_seq) is int and a_seq < b_seq):
+                        useful, useful_kind = _classify_useful_outcome(
+                            row["action"], row.get("target_id"), row["before"], after,
+                            outcome_ok=bool(outcome["ok"]),
+                        )
+                        self.canonical_receipts = [
+                            r for r in self.canonical_receipts if r.get("id") != row["id"]
+                        ]
+                        self.canonical_receipts.append(
+                            {"id": row["id"], "useful": useful, "kind": useful_kind}
+                        )
+                        self.canonical_receipts = self.canonical_receipts[-MAX_PROCESSED:]
                 self.processed.append(row["id"])
                 self.processed = self.processed[-MAX_PROCESSED:]
                 counts[status] += 1

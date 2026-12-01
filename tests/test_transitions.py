@@ -134,11 +134,6 @@ class TransitionLogTests(unittest.TestCase):
         for path in paths:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path.name)
 
-    def test_private_filename_is_on_the_voice_leak_list(self):
-        from noema_orin.voice import _PRIVATE_LEAK_TOKENS
-
-        self.assertIn("transitions.jsonl", _PRIVATE_LEAK_TOKENS)
-
 
 def _turn(action, ok=True, code=None, reason=None, failure=None):
     """Shaped like noema_client.types.TurnResult; `code` is the gateway error code."""

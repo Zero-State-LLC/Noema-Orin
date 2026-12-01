@@ -95,7 +95,10 @@ class Phase2DashboardTests(unittest.TestCase):
         self.write('agenda.json', {'metadata': {'ready': True, 'active': True}})
         result = self.summary()
         self.assertEqual(result['charter']['status'], 'configured_not_active')
-        self.assertEqual(result['useful_outcomes'], {'status': 'NOT_COMPUTABLE', 'count': None})
+        self.assertEqual(
+            result['useful_outcomes'],
+            {'status': 'NOT_COMPUTABLE', 'count': None, 'numerator': 0, 'denominator': 0, 'source': 'canonical_receipts'},
+        )
         self.assertEqual(result['phase2']['evaluation']['status'], 'NOT_COMPUTABLE')
 
     def test_lists_and_nested_objects_never_become_labels(self):
