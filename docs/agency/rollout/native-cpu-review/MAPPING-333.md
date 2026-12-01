@@ -2,7 +2,7 @@
 
 The merged #333 fixture (`src/noema_orin/terminal_reservation.py`, `docs/agency/rollout/TERMINAL-RESERVATION-FIXTURE.md`) is the reservation model Orin has today. The native CPU lab carried in `llama-cpu-lab.patch` publishes into a different store, the two-slot ledger (`tools/server/noema-cpu-lab/two_slot_ownership.py`). This page says which #333 rules the two-slot ledger keeps, which it relaxes, and what it adds. `tools/server/noema-cpu-lab/test_333_mapping.py` runs each row against both stores side by side.
 
-Which one is normative for #337 is an open decision for the owner (see the end of this page). Until it is made, read #333 as normative for Orin and the two-slot ledger as lab-only.
+**Decision (D-124, 2026-12-01): #333 is normative for Orin and for #337. The two-slot ledger is lab-only.** Results against the two-slot ledger, including every harness in this carrier, do not satisfy #337 closure.
 
 ## States
 
@@ -34,10 +34,6 @@ Which one is normative for #337 is an open decision for the owner (see the end o
 
 Both take fence testimony from the scheduler. #333 says the store "does not prove who called it, authenticate transport, observe GPU work". The lab now authenticates the scheduler-to-ledger channel with a per-launch HMAC key and a peer-credential check, but the fence verdict is still the scheduler's own claim, and nothing here observes accelerator work.
 
-## Open decision for the owner
+## Decision
 
-#337 says "enforce durable exact-key receipt and generation semantics from #333", and #333 allows one hold overall. The two-slot ledger allows two. Options:
-
-1. Keep #333 normative. The two-slot ledger stays a lab model; a CPU qualification of #337 would need the native bridge to publish into a single-hold store (or run with one owner).
-2. Amend #333 to "one hold per owner, N in total" and make the two-slot ledger the reference, with R1 recorded as a deliberate change in DECISIONS.md.
-3. Split #337: "CPU two-slot bridge qualified against the two-slot ledger (scoped)" versus "#333 semantics", leaving the second open.
+D-124 keeps #333 normative. A CPU qualification of #337 would need the native bridge to publish into a single-hold store that follows #333 (or an explicit later decision that amends #333). Nothing in this carrier makes that claim.

@@ -65,7 +65,7 @@ index 9f9393f..5d6396b 100644
 +endif()
 diff --git a/tools/server/noema-cpu-lab/NATIVE.md b/tools/server/noema-cpu-lab/NATIVE.md
 new file mode 100644
-index 0000000..c4a5241
+index 0000000..f4ac780
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/NATIVE.md
 @@ -0,0 +1,15 @@
@@ -81,7 +81,7 @@ index 0000000..c4a5241
 +
 +An opt-in `NOEMA_CPU_NATIVE_LEDGER_FD` in binding mode connects the scheduler to `native_ledger_peer.py` over an inherited connected Unix stream. It is incompatible with the cancel and synthetic retry probes. The trusted launcher provisions the bound scratch ledger, generation and manifest, then hands the native process one socket-pair end and a per-launch 32-byte key in `NOEMA_CPU_NATIVE_LEDGER_KEY` (64 hex digits; read once, then removed from the environment). Startup fails if the key is missing or malformed, if the built-in HMAC self-test (RFC 4231 case 2) fails, or if `SO_PEERCRED` on the socket does not show the same UID and the launching parent PID. Every frame carries a sequence number and an HMAC-SHA256 tag; the peer rejects a bad tag, a replayed or skipped sequence number, or an unsigned frame before touching the ledger, and each ACK is an HMAC bound to that frame's sequence number. This authenticates the channel between two same-UID processes in the lab. It does not authenticate the fence: the peer still takes `fenced=True` and `fenced_and_closed=True` from the scheduler (see #337 F7). The scheduler records exact claim before enqueue, immutable rows and active attempt before decode, successful CPU synchronization before accepting progress, and whole-batch fence and discard of the native view before close. Normal completion publishes only after the native slot resets and the durable ledger confirms there are no open references. Publication is tied to the batch that fenced the task: a completion from a batch that did not reach a clean fence and close, or from no pinned batch, drops its completion intent without an R frame and stays held. Fences synchronize the target context and, when present, the draft context. One failed or timed-out event poisons the channel. Failed decodes are left unresolved, and cancellation receipts are not wired here. The lab uses scheduler-to-peer calls, not parsing logs or HTTP responses, and creates no additional listener. It is not production authentication or physical/GPU fencing.
 +
-+Run the local `cpu-lab/run_cpu_native_durable.py` harness from the execution ledger with the existing fixture import path. It pauses both a mixed batch close and the first publication to inspect unresolved capacity directly. `run_cpu_peer_crash.py` adds the staggered peer test: A completes while B is running, the harness kills the backend before the peer commits B's next progress acknowledgement, then a native replacement completes fresh authorized work but cannot adopt B. `run_cpu_cancel_hold.py` disconnects A with a shared attempt durably active; A remains held and B receives its own completion. `run_cpu_lost_ack.py` drops the channel after committed claim or batch close but before ACK; neither proof releases the request or permits later dispatch. `run_cpu_native_tombstone.py` exercises both native claim/tombstone orderings by pausing the direct scheduler request immediately before or after durable claim commit. The tombstone is a fixture-launcher action, not an HTTP administrative route. `run_cpu_rejected_event.py` rejects each selected ledger event before its transaction (pin, submit, post-decode progress, publication) and verifies the exact durable prefix survives without a terminal receipt, including when HTTP already returned success. It does not induce a real SQLite storage fault. `run_cpu_decode_fault.py` uses the one-shot `NOEMA_CPU_NATIVE_FAULT_PROBE` to fail a native decode attempt, then a post-decode step right after a completion, and checks the faulted hold stays held while the next clean batch publishes; these are injected faults, not a real backend error or KV rollback. `run_cpu_sqlite_busy.py` holds a competing SQLite writer lock during publication, checks the real `SQLITE_BUSY` error and retained reservation, and compares against an unlocked control. It does not simulate disk corruption or I/O failure. `run_cpu_lost_ack.py` also withholds the ACK after committed R and W, and stalls one ACK past the 4 s deadline. `run_cpu_forged_receipt.py` covers a wrong key, a tampered frame, a forged ACK, a missing key and a socket pair created by a process other than the launcher. `run_cpu_edge_release.py` forces the empty-prompt branch (probe `empty_prompt`) and runs a context-limit stop. `run_cpu_draft_fence.py` keeps the default draft refusal and, with the opt-in, runs a CPU draft model in both lab paths. Run these scripts with the local `cpu-lab` helpers and Orin fixture source on `PYTHONPATH`. Keep the existing single-slot server guard intact.
++Run the local `cpu-lab/run_cpu_native_durable.py` harness from the execution ledger with the existing fixture import path. It pauses both a mixed batch close and the first publication to inspect unresolved capacity directly. `run_cpu_peer_crash.py` adds the staggered peer test: A completes while B is running, the harness kills the backend before the peer commits B's next progress acknowledgement, then a native replacement completes fresh authorized work but cannot adopt B. `run_cpu_cancel_hold.py` disconnects A with a shared attempt durably active; A remains held and B receives its own completion. `run_cpu_lost_ack.py` drops the channel after committed claim or batch close but before ACK; neither proof releases the request or permits later dispatch. `run_cpu_native_tombstone.py` exercises both native claim/tombstone orderings by pausing the direct scheduler request immediately before or after durable claim commit. The tombstone is a fixture-launcher action, not an HTTP administrative route. `run_cpu_rejected_event.py` rejects each selected ledger event before its transaction (pin, submit, post-decode progress, publication) and verifies the exact durable prefix survives without a terminal receipt, including when HTTP already returned success. It does not induce a real SQLite storage fault. `run_cpu_decode_fault.py` uses the one-shot `NOEMA_CPU_NATIVE_FAULT_PROBE` to fail a native decode attempt, then a post-decode step right after a completion, and checks the faulted hold stays held while the next clean batch publishes; these are injected faults, not a real backend error or KV rollback. `run_cpu_sqlite_busy.py` holds a competing SQLite writer lock during publication, checks the real `SQLITE_BUSY` error and retained reservation, and compares against an unlocked control. It does not simulate disk corruption or I/O failure. `run_cpu_lost_ack.py` also withholds the ACK after committed R and W, and stalls one ACK past the 4 s deadline. `run_cpu_forged_receipt.py` covers a wrong key, a tampered frame, a forged ACK, a missing key and a socket pair created by a process other than the launcher. `run_cpu_edge_release.py` checks that `""` and `[]` are rejected before claim with the exact key tombstoned `NEVER_STARTED` (a `T` frame on the native path, `retire_before_submit` on the single-slot path), that a llama.cpp `t_max_predict_ms` stop is treated as a local timeout (#330) with no terminal intent and the hold retained, that a context-limit stop publishes after its fence, and, as a fail-safe only, that the forced empty-prompt branch (probe `empty_prompt`) stays held. `run_cpu_draft_fence.py` keeps the default draft refusal and, with the opt-in, runs a CPU draft model in both lab paths. Run these scripts with the local `cpu-lab` helpers and Orin fixture source on `PYTHONPATH`. Keep the existing single-slot server guard intact.
 +
 +**Always-on queue change.** The decline/cancel race fix in `server-queue.cpp` and `server-queue.h` (task popped while yielding, then cancelled before it is declined) is not behind any `LLAMA_NOEMA` option. A build with both lab options OFF therefore differs from upstream 69812f63 in that path. It is an upstream-candidate change, not lab instrumentation, and the claim "default OFF build is stock" does not hold for these two files.
 diff --git a/tools/server/noema-cpu-lab/OWNERSHIP.md b/tools/server/noema-cpu-lab/OWNERSHIP.md
@@ -190,10 +190,10 @@ index 0000000..57738f8
 +            yield db
 diff --git a/tools/server/noema-cpu-lab/native_ledger_peer.py b/tools/server/noema-cpu-lab/native_ledger_peer.py
 new file mode 100644
-index 0000000..a33b7e6
+index 0000000..7ab186e
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/native_ledger_peer.py
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,134 @@
 +"""Trusted CPU lab peer for direct scheduler events, not a socket listener.
 +
 +Each frame is `<seq> <op> <args...> <tag>` with tag = HMAC-SHA256(key,
@@ -253,6 +253,12 @@ index 0000000..a33b7e6
 +                self.tasks[native] = task
 +                return True
 +            return False
++        if op == 'T':
++            index = int(args[0])
++            key = self.keys[index]
++            if key != Key(*args[1:]):
++                return False
++            return self.scheduler.retire_before_submit(key, established_owner=key.owner)
 +        if op == 'P':
 +            label, *rows = args
 +            tasks = [self.tasks[int(row)] for row in rows]
@@ -611,16 +617,22 @@ index 0000000..d3707d5
 +                      'default_refusal_kept': True, 'receipts_after_target_and_draft_fence': True}))
 diff --git a/tools/server/noema-cpu-lab/run_cpu_edge_release.py b/tools/server/noema-cpu-lab/run_cpu_edge_release.py
 new file mode 100644
-index 0000000..46a4090
+index 0000000..5790b2e
 --- /dev/null
 +++ b/tools/server/noema-cpu-lab/run_cpu_edge_release.py
-@@ -0,0 +1,91 @@
-+"""Completions at the edges of the native batch window, under the durable ledger.
+@@ -0,0 +1,170 @@
++"""Completions at the edges of the batch window, under the durable stores.
 +
-+empty_prompt: the lab probe forces llama.cpp's empty-prompt branch, which sends a
-+final response and releases the slot without the task ever entering a pinned
-+batch. Fail-safe: the hold stays RUNNING, nothing is published for it, and the
-+next clean batch publishes only its own work.
++empty_prompt_rejected: "" and [] are rejected before any claim and the exact
++reservation is tombstoned NEVER_STARTED (native ledger and single-slot store).
++
++empty_prompt_forced: fail-safe only. The lab probe forces llama.cpp's own
++empty-prompt branch, which is unreachable over HTTP now; if it ever runs, the
++completion never entered a pinned batch, the hold stays RUNNING, and the next
++clean batch publishes only its own work.
++
++server_time_limit: llama.cpp's t_max_predict_ms stop is a local timeout under
++#330. No receipt is published and the hold stays RUNNING (both lab paths).
 +
 +context_limit: generation stops because the slot context is full. The stop is
 +decided while processing the last decoded token inside a pinned batch, so the
@@ -632,6 +644,8 @@ index 0000000..46a4090
 +import tempfile
 +from threading import Thread
 +
++from noema_orin.terminal_reservation import FixtureReservation
++from run_cpu_generation_recovery import key as single_key
 +from run_cpu_loopback import HERE
 +from run_cpu_native_durable import BINARY, Key, Ledger, LaunchRegistry, Peer, body, request, server, wait_until
 +
@@ -660,7 +674,74 @@ index 0000000..46a4090
 +                                  **NATIVE, **extra)
 +
 +
-+def empty_prompt():
++def empty_prompt_rejected():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-edge-') as name:
++        root = Path(name)
++        ledger, (a, b), manifest, peer = launch_pair(root)
++        rx, tx, bridge, ctx = with_native(root, manifest, peer, 'native-edge-empty-rejected')
++        with rx, tx, ctx as (daemon, endpoint):
++            tx.close()
++            for selector, prompt, work in (('sel0', '', a), ('sel1', [], b)):
++                status, payload = request(endpoint, '/completion', body('same', prompt=prompt, noema_trace_selector=selector))
++                assert status == 400 and b'retired as NEVER_STARTED' in payload, (status, payload)
++                assert ledger.state(work) == 'NEVER_STARTED', ledger.state(work)
++            # The selector was consumed by the tombstone and cannot be claimed later.
++            status, _ = request(endpoint, '/completion', body('same', noema_trace_selector='sel0'))
++            assert status == 400, status
++            assert ledger.state(a) == 'NEVER_STARTED' and daemon.poll() is None
++        bridge.join(timeout=3)
++        assert peer.error is None, repr(peer.error)
++        reopened = Ledger(ledger.path)
++        assert reopened.state(a) == reopened.state(b) == 'NEVER_STARTED'
++        assert reopened.reserve(Key('alice', 'alt', 'other', 'fallback'))
++
++
++def single_slot():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-edge-') as name:
++        root = Path(name)
++        database = root / 'requests.db'
++        store = FixtureReservation.initialize(database)
++        empty, timed = single_key('empty-prompt'), single_key('time-limit')
++        assert store.reserve(empty)
++        with server(root, database, 'generation-1', 'single-edge') as (_, endpoint):
++            status, payload = request(endpoint, '/completion', body(empty.request_id, prompt=''))
++            assert status == 400 and b'retired as NEVER_STARTED' in payload, (status, payload)
++            assert store.status(empty) == 'NEVER_STARTED'
++            assert store.reserve(timed)
++            status, payload = request(endpoint, '/completion', body(timed.request_id, n_predict=400, t_max_predict_ms=1))
++            reply = json.loads(payload)
++            assert status == 200 and reply['stop_type'] == 'limit' and reply['tokens_predicted'] < 400, (status, reply.get('stop_type'))
++            assert wait_until(lambda: b'treated as local timeout' in (HERE / 'single-edge.log').read_bytes(), 2)
++            assert not wait_until(lambda: store.status(timed) != 'RUNNING', 1), store.status(timed)
++            assert not store.reserve(single_key('after-timeout'))
++        assert FixtureReservation(database).status(timed) == 'RUNNING'
++
++
++def server_time_limit():
++    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-edge-') as name:
++        root = Path(name)
++        ledger, (a, b), manifest, peer = launch_pair(root)
++        rx, tx, bridge, ctx = with_native(root, manifest, peer, 'native-edge-time-limit')
++        with rx, tx, ctx as (daemon, endpoint):
++            tx.close()
++            status, payload = request(endpoint, '/completion',
++                                      body('same', n_predict=400, t_max_predict_ms=1, noema_trace_selector='sel0'))
++            reply = json.loads(payload)
++            # HTTP 200 with stop_type limit; under #330 this is a local timeout, not completion.
++            assert status == 200 and reply['stop_type'] == 'limit' and reply['tokens_predicted'] < 400, (status, reply.get('stop_type'))
++            assert b'treated as local timeout' in (HERE / 'native-edge-time-limit.log').read_bytes()
++            status, payload = request(endpoint, '/completion', body('same', noema_trace_selector='sel1'))
++            assert status == 200 and json.loads(payload)['tokens_predicted'] == 8, status
++            assert wait_until(lambda: ledger.state(b) == 'COMPLETED', 4), (ledger.state(b), repr(peer.error))
++            assert ledger.state(a) == 'RUNNING', ledger.state(a)
++            assert not ledger.reserve(Key('alice', 'alt', 'other', 'fallback'))
++        bridge.join(timeout=3)
++        assert peer.error is None, repr(peer.error)
++        assert Ledger(ledger.path).state(a) == 'RUNNING'
++        return reply['tokens_predicted']
++
++
++def empty_prompt_forced():
 +    with tempfile.TemporaryDirectory(dir='/tmp', prefix='nm-edge-') as name:
 +        root = Path(name)
 +        ledger, (a, b), manifest, peer = launch_pair(root)
@@ -703,9 +784,13 @@ index 0000000..46a4090
 +
 +
 +if __name__ == '__main__':
-+    empty_prompt()
++    empty_prompt_rejected()
++    single_slot()
++    empty_prompt_forced()
++    timed = server_time_limit()
 +    tokens = context_limit()
-+    print(f'PASS empty-prompt completion stayed held; context-limit stop after {tokens} tokens published after its fence')
++    print(f'PASS empty prompts tombstoned NEVER_STARTED before claim; forced empty branch stayed held; '
++          f'server time limit after {timed} tokens kept the hold; context-limit stop after {tokens} tokens published')
 diff --git a/tools/server/noema-cpu-lab/run_cpu_forged_receipt.py b/tools/server/noema-cpu-lab/run_cpu_forged_receipt.py
 new file mode 100644
 index 0000000..c7d0402
@@ -2802,10 +2887,10 @@ index 0000000..9bd0e7d
 +}
 diff --git a/tools/server/noema-native-binding-lab.h b/tools/server/noema-native-binding-lab.h
 new file mode 100644
-index 0000000..a71472a
+index 0000000..3288741
 --- /dev/null
 +++ b/tools/server/noema-native-binding-lab.h
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,88 @@
 +#pragma once
 +
 +// Private synthetic trace fixture. No durable claim, production credential,
@@ -2875,6 +2960,18 @@ index 0000000..a71472a
 +    return exact;
 +}
 +
++// Consume a selector without a task: used to tombstone a request that is
++// rejected before claim. The selector can never be claimed afterwards.
++inline std::optional<binding> retire(const std::string & selector) {
++    if (!noema_cpu_lab::valid_id(selector)) { return std::nullopt; }
++    std::lock_guard<std::mutex> guard(binding_mutex);
++    const auto it = available.find(selector);
++    if (it == available.end()) { return std::nullopt; }
++    binding exact = it->second;
++    available.erase(it);
++    return exact;
++}
++
 +inline std::optional<binding> lookup(int task) {
 +    std::lock_guard<std::mutex> guard(binding_mutex);
 +    const auto it = by_task.find(task);
@@ -2896,10 +2993,10 @@ index 0000000..cbb5be6
 +}
 diff --git a/tools/server/noema-native-ledger-lab.h b/tools/server/noema-native-ledger-lab.h
 new file mode 100644
-index 0000000..98628ae
+index 0000000..a0a2e77
 --- /dev/null
 +++ b/tools/server/noema-native-ledger-lab.h
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,218 @@
 +#pragma once
 +
 +// Dedicated CPU lab only. The trusted parent preopens a connected Unix stream
@@ -3025,6 +3122,19 @@ index 0000000..98628ae
 +    std::string frame = "C " + std::to_string(task) + " " + std::to_string(identity.manifest_row);
 +    for (const auto & part : identity.key) { frame += " " + part; }
 +    require_event(frame);
++}
++
++// Tombstone an unclaimed exact key (RESERVED -> NEVER_STARTED). Returns false
++// instead of throwing so the caller can still reject the request.
++inline bool retire_before_submit(const noema_native_binding::binding & identity) {
++    std::string frame = "T " + std::to_string(identity.manifest_row);
++    for (const auto & part : identity.key) { frame += " " + part; }
++    try {
++        require_event(frame);
++        return true;
++    } catch (const std::exception &) {
++        return false;
++    }
 +}
 +
 +inline void note_completion(int task) {
@@ -3376,7 +3486,7 @@ index 0000000..f01b5be
 +    return status;
 +}
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index a904026..583ce82 100644
+index a904026..9c67a5b 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
 @@ -1,4 +1,7 @@
@@ -3387,7 +3497,47 @@ index a904026..583ce82 100644
  #include <atomic>
  #include <thread>
  #include "base64.hpp"
-@@ -690,9 +693,14 @@ struct server_slot {
+@@ -46,6 +49,18 @@
+ 
+ constexpr int HTTP_POLLING_SECONDS = 1;
+ 
++#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
++// Lab-only: "" or [] (or a list of only those) carries no prompt tokens.
++static bool noema_lab_empty_prompt(const json & prompt) {
++    if (prompt.is_string()) { return prompt.get<std::string>().empty(); }
++    if (!prompt.is_array()) { return false; }
++    for (const auto & part : prompt) {
++        if (!((part.is_string() && part.get<std::string>().empty()) || (part.is_array() && part.empty()))) { return false; }
++    }
++    return true;
++}
++#endif
++
+ static common_speculative_output_limits server_output_limits(const common_params & params) {
+     if (!params.mmproj.path.empty()) {
+         const auto mcaps = mtmd_get_cap_from_file(params.mmproj.path.c_str());
+@@ -338,6 +353,10 @@ struct server_slot {
+     bool has_next_token = true;
+     bool has_new_line   = false;
+     bool truncated      = false;
++#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
++    // #330: a server-side time limit is a local timeout, not terminal evidence.
++    bool lab_local_timeout = false;
++#endif
+ 
+     stop_type stop;
+ 
+@@ -443,6 +462,9 @@ struct server_slot {
+         generated      = {};
+         has_new_line   = false;
+         truncated      = false;
++#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
++        lab_local_timeout = false;
++#endif
+         stop           = STOP_TYPE_NONE;
+         stopping_word  = "";
+         n_sent_text    = 0;
+@@ -690,9 +712,14 @@ struct server_slot {
              }
  
              callback_on_reset(*this);
@@ -3404,7 +3554,7 @@ index a904026..583ce82 100644
              callback_on_release(id);
          }
      }
-@@ -1054,6 +1062,10 @@ public:
+@@ -1054,6 +1081,10 @@ public:
          return mtmd_cap.audio_gen;
      }
  
@@ -3415,18 +3565,34 @@ index a904026..583ce82 100644
      bool has_cap_chat() const {
          return mtmd_cap.chat;
      }
-@@ -2385,6 +2397,10 @@ private:
+@@ -2230,6 +2261,9 @@ private:
+             if (slot.task->params.t_max_predict_ms > 0 && slot.stats.t_gen_ms() > slot.task->params.t_max_predict_ms) {
+                 slot.stop           = STOP_TYPE_LIMIT;
+                 slot.has_next_token = false;
++#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
++                slot.lab_local_timeout = true;
++#endif
+ 
+                 SLT_DBG(slot, "stopped by time limit, n_gen = %d, t_max_predict_ms = %d ms\n", (int) slot.stats.n_gen, (int) slot.task->params.t_max_predict_ms);
+             }
+@@ -2385,6 +2419,16 @@ private:
      }
  
      void send_final_response(server_slot & slot) {
 +#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
-+        noema_cpu_lab::terminal_intent(slot.task->id, "COMPLETED");
-+        noema_native_ledger::note_completion(slot.task->id);
++        if (slot.lab_local_timeout) {
++            // #330: a local timeout stays UNKNOWN. Record no terminal intent, so
++            // neither lab path publishes and the exact hold stays RUNNING.
++            SRV_INF("CPU receipt lab: server time limit treated as local timeout; hold retained for task %d\n", slot.task->id);
++        } else {
++            noema_cpu_lab::terminal_intent(slot.task->id, "COMPLETED");
++            noema_native_ledger::note_completion(slot.task->id);
++        }
 +#endif
          auto res = std::make_unique<server_task_result_cmpl_final>();
  
          res->id      = slot.task->id;
-@@ -2977,11 +2993,27 @@ private:
+@@ -2977,11 +3021,27 @@ private:
          return n_read;
      }
  
@@ -3454,7 +3620,7 @@ index a904026..583ce82 100644
              return false;
          }
  
-@@ -3066,7 +3098,16 @@ private:
+@@ -3066,7 +3126,16 @@ private:
                      // release slot linked with the task id
                      for (auto & slot : slots) {
                          if (slot.task && slot.task->id == task.id_target) {
@@ -3471,7 +3637,7 @@ index a904026..583ce82 100644
                              break;
                          }
                      }
-@@ -3560,14 +3601,62 @@ private:
+@@ -3560,14 +3629,62 @@ private:
              }
          }
  
@@ -3534,7 +3700,7 @@ index a904026..583ce82 100644
              return;
          }
  
-@@ -3577,6 +3666,9 @@ private:
+@@ -3577,6 +3694,9 @@ private:
          } catch (const std::exception & e) {
              SRV_ERR("process_tts_slots() failed: %s\n", e.what());
              abort_all_slots("process_tts_slots() failed: " + std::string(e.what()));
@@ -3544,7 +3710,7 @@ index a904026..583ce82 100644
          }
  
          // so do the realtime conversations
-@@ -3585,6 +3677,9 @@ private:
+@@ -3585,6 +3705,9 @@ private:
          } catch (const std::exception & e) {
              SRV_ERR("process_realtime_slots() failed: %s\n", e.what());
              abort_all_slots("process_realtime_slots() failed: " + std::string(e.what()));
@@ -3554,7 +3720,7 @@ index a904026..583ce82 100644
          }
  
          GGML_ASSERT(batch.slot_batched || batch.size() == 0);
-@@ -3610,14 +3705,88 @@ private:
+@@ -3610,14 +3733,88 @@ private:
  
          int32_t off_next = 0;
          int32_t n_batch = llama_n_batch(ctx_tgt);
@@ -3644,7 +3810,7 @@ index a904026..583ce82 100644
  #ifdef DEBUG_TIMINGS
                  llama_synchronize(ctx_tgt);
  #endif
-@@ -3635,18 +3804,76 @@ private:
+@@ -3635,18 +3832,76 @@ private:
              } catch (const std::exception & e) {
                  SRV_ERR("decode() failed: %s\n", e.what());
                  abort_all_slots("decode() failed: " + std::string(e.what()));
@@ -3721,7 +3887,7 @@ index a904026..583ce82 100644
      }
  
      // realtime conversations (SERVER_TASK_TYPE_REALTIME) drive their own decode loop, see server_realtime_slot
-@@ -4019,7 +4246,13 @@ private:
+@@ -4019,7 +4274,13 @@ private:
                          int n_past = 0;
  
                          // empty prompt passed -> release the slot and send empty response
@@ -3736,7 +3902,7 @@ index a904026..583ce82 100644
                              SLT_WRN(slot, "%s", "empty prompt - releasing slot\n");
  
                              slot.print_timings();
-@@ -4625,7 +4858,11 @@ private:
+@@ -4625,7 +4886,11 @@ private:
  
      // returns true = success ; false = retry with smaller batch size
      // throw std::runtime_error on fatal error
@@ -3749,7 +3915,7 @@ index a904026..583ce82 100644
          SRV_DBG("n_batch (effective) = %d, off = %d\n", n_batch, off);
  
          metrics_pre_decode();
-@@ -4660,10 +4897,33 @@ private:
+@@ -4660,10 +4925,33 @@ private:
          // note: the sync is done here too, so that the wait is also covered by the yield
          int ret = 0;
          queue_tasks.yield_to_queue([&]() {
@@ -3783,7 +3949,7 @@ index a904026..583ce82 100644
          });
  
          if (ret != 0) {
-@@ -5311,6 +5571,23 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+@@ -5311,7 +5599,42 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
  
      try {
          std::vector<server_task> tasks;
@@ -3805,9 +3971,28 @@ index a904026..583ce82 100644
 +        }
 +#endif
  
++#ifdef LLAMA_NOEMA_CPU_RECEIPT_LAB
++        // An empty prompt is rejected before any claim, and the exact reservation
++        // is tombstoned NEVER_STARTED, so it can never be claimed or held.
++        if ((cpu_receipt_lab || noema_native_binding::enabled) && data.contains("prompt") &&
++                noema_lab_empty_prompt(data.at("prompt"))) {
++            bool retired = false;
++            if (cpu_receipt_lab) {
++                retired = data.contains("noema_fixture_request_id") && data.at("noema_fixture_request_id").is_string() &&
++                    noema_cpu_lab::retire_before_submit(data.at("noema_fixture_request_id").get<std::string>());
++            } else if (data.contains("noema_trace_selector") && data.at("noema_trace_selector").is_string()) {
++                const auto key = noema_native_binding::retire(data.at("noema_trace_selector").get<std::string>());
++                retired = key && (!noema_native_ledger::enabled() || noema_native_ledger::retire_before_submit(*key));
++            }
++            SRV_INF("CPU receipt lab: empty prompt rejected before claim (reservation %s)\n", retired ? "NEVER_STARTED" : "not retired");
++            throw std::runtime_error(retired ? "CPU lab: empty prompt rejected; reservation retired as NEVER_STARTED"
++                                             : "CPU lab: empty prompt rejected; reservation not retired");
++        }
++#endif
          const auto & prompt = data.at("prompt");
          // TODO: this log can become very long, put it behind a flag or think about a more compact format
-@@ -5372,6 +5649,25 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+         //SRV_DBG("Prompt: %s\n", prompt.is_string() ? prompt.get<std::string>().c_str() : prompt.dump(2).c_str());
+@@ -5372,6 +5695,25 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
              tasks.push_back(std::move(task));
          }
  
