@@ -9,6 +9,15 @@ fence site in server-context.cpp, and the header's receipt path, to pass the
 draft context. Each check is also run against a mutant without the draft sync,
 and must fail there.
 
+A data-flow check (ADVERSARY #342 N1) then confirms that the `ctx_dft` each
+site passes is the real draft context, not a same-named local: the only
+`ctx_dft` declarations are the slot and server members, the server member is
+assigned only `spec_init->context()` (followed by a null check that aborts
+load) or `nullptr` when no speculative context exists, and each slot copies it.
+So with a draft model loaded, every site receives the loaded, non-null draft
+context. This is a source property (INFERRED for the running binary); a runtime
+per-site pointer check would need a native patch change.
+
 This proves call presence per context, not drain: whether a draft context with
 queued accelerator work is actually drained stays NOT_COMPUTABLE on CPU.
 Needs g++ and SQLite headers (the lab build already requires both). Layout as
@@ -85,12 +94,67 @@ def site_problems(context_text, header_text):
     return problems
 
 
+# The only declarations of `ctx_dft` (server_slot member, server_context member)
+# and the only writes to it. Anything else, such as a local `ctx_dft` shadowing
+# the member at a fence site, fails the data-flow check.
+DECLARATIONS = 2
+WRITES = sorted([
+    'ctx_dft = nullptr;',                      # server_context::destroy()
+    'ctx_dft = spec_init->context();',         # load_model(), then the null check below
+    'ctx_dft = nullptr;',                      # load_model(): no speculative context
+    'slot.ctx_dft = ctx_dft;',                 # each slot copies the server member
+    'params_base.speculative.draft.ctx_dft = ctx_dft;',
+])
+LOAD_CHECK = re.compile(r'ctx_dft\s*=\s*spec_init->context\(\);(?:(?!ctx_dft\s*=).)*?'
+                        r'if \(ctx_dft == nullptr\) \{\s*SRV_ERR\([^;]*;\s*return false;', re.S)
+NO_SPEC_NULL = re.compile(r'if \(spec\) \{[^{}]*\} else \{\s*spec_init\.reset\(\);\s*ctx_dft\s*=\s*nullptr;')
+
+
+def draft_flow_problems(context_text):
+    """Return reasons the `ctx_dft` handed to fence sites may not be the loaded draft context."""
+    problems = []
+    declarations = re.findall(r'(?:llama_context\s*\*|\bauto\b\s*\*?)\s*ctx_dft\b(?!_)', context_text)
+    if len(declarations) != DECLARATIONS:
+        problems.append(f'ctx_dft declared {len(declarations)} times, expected {DECLARATIONS} (members only)')
+    assignments = re.sub(r'(?:llama_context\s*\*|\bauto\b\s*\*?)\s*ctx_dft\s*=[^;]*;', '', context_text)
+    writes = sorted(re.sub(r'\s+', ' ', w) for w in
+                    re.findall(r'(?<![\w>])(?:[\w.]+\.)?ctx_dft\s*=(?!=)\s*[^;]+;', assignments))
+    if writes != WRITES:
+        problems.append(f'unexpected ctx_dft writes: {writes}')
+    if not LOAD_CHECK.search(context_text):
+        problems.append('loaded draft context is not null-checked before use')
+    if not NO_SPEC_NULL.search(context_text):
+        problems.append('ctx_dft is nulled outside the no-speculative-context branch')
+    return problems
+
+
 class DraftFenceSyncTests(unittest.TestCase):
     def test_fence_synchronizes_target_and_draft_once_each(self):
         self.assertTrue(counts_ok(sync_counts(SERVER)), sync_counts(SERVER))
 
     def test_every_fence_site_passes_the_draft_context(self):
         self.assertEqual(site_problems(CONTEXT.read_text(), HEADER.read_text()), [])
+
+    def test_fence_sites_receive_the_loaded_draft_context(self):
+        self.assertEqual(draft_flow_problems(CONTEXT.read_text()), [])
+
+    def test_draft_flow_check_fails_on_mutants(self):
+        context = CONTEXT.read_text()
+        site = 'noema_cpu_lab::fence(ctx_tgt, ctx_dft);'
+        mutants = {
+            # ADVERSARY #342 M3: a local null ctx_dft shadows the member at one site.
+            'shadowed local': context.replace(site, '{ llama_context * ctx_dft = nullptr; ' + site + ' }', 1),
+            'auto local': context.replace(site, '{ auto * ctx_dft = (llama_context *) nullptr; ' + site + ' }', 1),
+            'nulled before a site': context.replace(site, 'ctx_dft = nullptr; ' + site, 1),
+            'slot copy dropped': context.replace('slot.ctx_dft = ctx_dft;', 'slot.ctx_dft = nullptr;', 1),
+            'load null check removed': context.replace('if (ctx_dft == nullptr) {', 'if (false) {', 1),
+        }
+        for name, mutant in mutants.items():
+            with self.subTest(name):
+                self.assertNotEqual(mutant, context)
+                self.assertTrue(draft_flow_problems(mutant), name)
+                # The name-only site check alone is fooled by each of these.
+                self.assertEqual(site_problems(mutant, HEADER.read_text()), [], name)
 
     def test_count_fails_on_mutant_without_draft_sync(self):
         header = HEADER.read_text()
