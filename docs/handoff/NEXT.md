@@ -1,6 +1,12 @@
 # NEXT: Offline PSR-2/LEARN Spine & `noema-client==0.3.4` Ready — Orin-attached handoff (2026-12-02 14:55Z)
 
-## Current handoff for Orin-attached machine (2026-12-02 14:55Z)
+## Source-only follow-up for #355: agreement formation evidence
+
+Use the already-settled `AGREEMENT_FORMED` command event, with a matching request, actor, counterparty and agreement type. The HTTP and WebSocket SDK results carry the event without adding an observation field. An accepted offer, an observation-only delta, or malformed evidence is uncredited. A bounded, persistent fence of hashed formation identities survives score-window eviction; when full or corrupt, it stops new formation credit rather than forgetting an identity and crediting a replay. No old receipt is reclassified.
+
+This slice does not change live routing, authorize an install or restart, or reopen governance publication. Keep the 0.3.3 canary unchanged pending a separate qualification and rollout decision. In parallel, the archivist's reachable unpublished/unvisited frontier remains the next offline diagnostic; distinguish a reachable new subject from an all-published loop before changing routing.
+
+## Prior machine handoff (2026-12-02 14:55Z)
 
 **No production Worker deploy, Supabase mutation, or physical Jetson Orin touch occurred in this wave.** Live `https://noema.guru` remains on Worker `d28b974a-ea19-470d-868a-020d5bbee5ac` (`official_client: noema-client==0.3.3`, `world.perihelion-reach-3`, 0 resets, `STUDY_ADMIN_UI_ENABLED` unset/fail-closed), and the physical Orin remains on the live `0.3.3` canary (`m01`/`m04`/`m05`, rollback snapshot `~/backups/pre-033-20261202T085940Z.flpfpm`).
 

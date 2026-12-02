@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 import uuid
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ from .transitions import outcome_of, store_failure
 
 MAX_PENDING = 64
 MAX_PROCESSED = 256
+MAX_FORMATIONS = 1024
 MAX_SNAPSHOT_BYTES = 8192
 MAX_FILE_BYTES = 700_000
 _FIELDS = frozenset({
@@ -187,12 +189,6 @@ def _classify_useful_outcome(
                 if after.get("self") and row.get("poster_id") is not None and row.get("poster_id") != after["self"]:
                     continue
                 return True, "contract_posted"
-        return False, None
-
-    if act == "AGREEMENT_FORM":
-        old_a, new_a = _indexed(before.get("agreements"), "agreement_id"), _indexed(after.get("agreements"), "agreement_id")
-        if new_a.keys() - old_a.keys():
-            return True, "agreement_formed"
         return False, None
 
     if act in {"RECONSTRUCT", "RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE"}:
@@ -471,6 +467,59 @@ def _is_institution_notice(row: Mapping[str, Any]) -> bool:
     return "noticed" in kinds and "governance_rule" not in kinds
 
 
+def _formation_key(row: Mapping, after: Mapping, result: Any, command: Any) -> str | None:
+    """Bind an exact settled formation event, never an offer or an observation delta."""
+    before = row["before"]
+    actor = _identifier(before.get("self"))
+    world = _identifier(before.get("world_id") or before.get("world"))
+    b_seq, a_seq = before.get("sequence"), after.get("sequence")
+    if (not actor or not world or after.get("self") != actor
+            or type(b_seq) is not int or type(a_seq) is not int or a_seq <= b_seq):
+        return None
+    args = _get(_get(result, "proposal"), "arguments")
+    if not isinstance(args, Mapping) or not isinstance(args.get("agreement_type"), str):
+        return None
+    requested = args.get("party_ids")
+    if (not isinstance(requested, (tuple, list)) or len(requested) not in (1, 2)
+            or not all(_identifier(p) for p in requested)):
+        return None
+    others = set(requested) - {actor}
+    if len(set(requested)) != len(requested) or len(others) != 1:
+        return None
+    peer = next(iter(others))
+    if row.get("target_id") not in (None, peer):
+        return None
+    raw = _get(command, "raw")
+    request_id = _get(command, "request_id")
+    if not isinstance(raw, Mapping) or not isinstance(request_id, str) or not request_id:
+        return None
+    if "body" in raw:
+        if raw.get("type") != "ACT_RESULT" or raw.get("request_id") != request_id:
+            return None
+        raw = raw["body"]
+    if (not isinstance(raw, Mapping) or raw.get("request_id") != request_id
+            or raw.get("ok") is not True or raw.get("settled") is not True
+            or raw.get("observation") != _get(command, "observation")):
+        return None
+    provenance, events = raw.get("provenance"), raw.get("events")
+    if (not isinstance(provenance, Mapping) or provenance.get("player_id") != actor
+            or not isinstance(events, list) or len(events) > MAX_PROCESSED):
+        return None
+    formed = [e.get("payload") for e in events
+              if isinstance(e, Mapping) and e.get("event_type") == "AGREEMENT_FORMED"]
+    if len(formed) != 1 or not isinstance(formed[0], Mapping):
+        return None
+    event = formed[0]
+    parties = event.get("party_ids")
+    agreement = _identifier(event.get("agreement_id"))
+    if (not agreement or event.get("cost_payer_id") != actor
+            or event.get("agreement_type") != args["agreement_type"].strip().upper()
+            or not isinstance(parties, list) or len(parties) != 2
+            or not all(isinstance(p, str) for p in parties) or set(parties) != {actor, peer}):
+        return None
+    return _digest(["agreement_formed", world, actor, agreement])
+
+
 def _one_shot_keys(markers: list, track: str | None = None) -> set[str]:
     # Scheduling keys are not completion facts. Exclude corroborating state/evidence
     # fingerprints: a subject's changing state or evidence does not identify another action.
@@ -494,6 +543,7 @@ class OutcomeJournal:
         self.abandoned: list[dict] = []
         self.processed: list[str] = []
         self.canonical_receipts: list[dict] = []
+        self.formations: set[str] = set()
         self.counters = {k: 0 for k in ("accepted", "rejected", "abandoned_unknown", "evicted_unknown", "corrupt")}
         self.overflow = 0
         if self.path and self.path.exists():
@@ -519,6 +569,11 @@ class OutcomeJournal:
                     for r in raw_receipts
                 ):
                     raise ValueError("invalid canonical receipts")
+                formations = state.get("formations", [])
+                if (not isinstance(formations, list) or len(formations) > MAX_FORMATIONS
+                        or not all(isinstance(k, str) and re.fullmatch(r"[a-f0-9]{64}", k) for k in formations)):
+                    raise ValueError("invalid formation ledger")
+                self.formations = set(formations)
                 self.canonical_receipts = raw_receipts
                 self.processed = list(state.get("processed", []))[-MAX_PROCESSED:]
                 self.counters.update({k: max(0, int(state.get("counters", {}).get(k, 0))) for k in self.counters})
@@ -540,7 +595,8 @@ class OutcomeJournal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         state = {"v": 1, "pending": self.rows, "abandoned": self.abandoned,
                  "processed": self.processed[-MAX_PROCESSED:], "counters": self.counters,
-                 "canonical_receipts": self.canonical_receipts[-MAX_PROCESSED:]}
+                 "canonical_receipts": self.canonical_receipts[-MAX_PROCESSED:],
+                 "formations": sorted(self.formations)}
         data = json.dumps(state, separators=(",", ":"), allow_nan=False)
         if len(data.encode()) > MAX_FILE_BYTES:
             raise ValueError("bounded outcome journal exceeded")
@@ -815,6 +871,17 @@ class OutcomeJournal:
                             # Noema-Specs#492: accepted institution notices stay NOT_COMPUTABLE
                             # (neither useful=True nor zero-by-design in canonical_receipts).
                             pass
+                        elif row["action"] == "AGREEMENT_FORM":
+                            key = _formation_key(row, after, result, command) if outcome["ok"] else None
+                            # Keep the replay fence independent of the rolling score window.
+                            # Exhaustion or a corrupt journal fails closed; never evict and count again.
+                            if (key and key not in self.formations and len(self.formations) < MAX_FORMATIONS
+                                    and not self.counters["corrupt"]):
+                                self.formations.add(key)
+                                self.canonical_receipts.append(
+                                    {"id": row["id"], "useful": True, "kind": "agreement_formed"}
+                                )
+                                self.canonical_receipts = self.canonical_receipts[-MAX_PROCESSED:]
                         else:
                             useful, useful_kind = _classify_useful_outcome(
                                 row["action"], row.get("target_id"), row["before"], after,
