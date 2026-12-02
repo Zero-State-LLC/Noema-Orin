@@ -677,7 +677,12 @@ def plan_founder_governance_and_commemorate(
                 "SELECT 1 FROM facts WHERE kind='governance_rule' AND text=?", (f"open_charter:{home_org_id}",)
             ).fetchone()
         )
-    if not already_open and not mem_done and any(o.get("action") == "ORG_OFFICE_ACT" for o in options):
+    # #355: the engine advertises ORG_OFFICE_ACT only to a PUBLISH_NOTICE office holder, but accepts a
+    # governance_rule from any founder/officer (world-actions isOrgOfficer). The founder is rarely that holder.
+    founder_here = bool(org and str(org.get("my_role") or "").lower() in ("founder", "officer"))
+    can_pay = int(res.get("compute") or 0) >= 1
+    offered = any(o.get("action") == "ORG_OFFICE_ACT" for o in options)
+    if not already_open and not mem_done and (offered or (founder_here and can_pay)):
         offices = [
             str(off.get("office_id"))
             for off in ((org or {}).get("offices") or [])
@@ -693,7 +698,8 @@ def plan_founder_governance_and_commemorate(
                     "office_id": offices[0],
                     "governance_rule": {
                         "decision": {"offices": offices[:1], "quorum": 1},
-                        "appointment": {"mechanism": "OFFICE_APPOINTED"},
+                        # Engine APPOINTMENT_MECHANISMS has no OFFICE_APPOINTED; DESIGNATED is the office-holder form.
+                        "appointment": {"mechanism": "DESIGNATED"},
                         "jurisdiction": {"rooms": ["room.civic-exchange"], "objects": [], "members": []},
                         "enforcement": {"operation": "PUBLISH_NOTICE"},
                         "failure": {"on_vacancy": "SUCCEED_THEN_DECIDE", "on_deadlock": "REFUSE"},
