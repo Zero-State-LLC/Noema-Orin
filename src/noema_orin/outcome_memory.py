@@ -717,8 +717,8 @@ class OutcomeJournal:
             proof = row.get("dependency_proof")
             direct_settled = (outcome["ok"] and _get(command, "settled") is True
                               and isinstance(observation, Mapping) and after is not None)
-            if (direct_settled and isinstance(proof, dict) and proof.get("seq") == after.get("sequence")
-                    and proof.get("digest") != after_identity):
+            if (direct_settled and isinstance(proof, dict)
+                    and (proof.get("seq") != after.get("sequence") or proof.get("digest") != after_identity)):
                 row["dependency_disputed"] = True
                 self.canonical_receipts = [
                     r for r in self.canonical_receipts if r.get("id") != row["id"]
