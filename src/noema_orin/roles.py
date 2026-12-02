@@ -52,8 +52,8 @@ ROLES: dict[str, dict[str, object]] = {
                    "reconstructions, COMMEMORATE crystallized lore or fossilized scars, and ATTEST observed claims.",
     },
     "speaker": {
-        "verbs": ("MESSAGE", "SHOUT", "BOARD", "ORG_OFFICE_ACT", "ATTEST", "CONTRACT_POST", "RECHARGE", "FOCUS", "COMMIT.FOCUS",
-                  "EQUIP", "UNEQUIP", "USE_ITEM"),
+        "verbs": ("MESSAGE", "SHOUT", "BOARD", "ORG_OFFICE_ACT", "ATTEST", "CONTRACT_POST", "CONTRACT_FULFILL",
+                  "AGREEMENT_FORM", "RECHARGE", "FOCUS", "COMMIT.FOCUS", "EQUIP", "UNEQUIP", "USE_ITEM"),
         "focus_tracks": ("herald",),
         "mission": "Be the Compact's voice: carry grounded news between Players with MESSAGE, SHOUT, and BOARD, "
                    "publish grounded TRADE_NOTICE digests of active barter_stall stock and open contracts, corroborate "

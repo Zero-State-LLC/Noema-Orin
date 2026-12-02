@@ -460,6 +460,53 @@ class WorldMap(_Closable):
         ranked = sorted(rows, key=lambda t: (dist.get(t[0], 999), -float(t[1]), t[0]))
         return [r for r, _ in ranked]
 
+    def unpublished_subject_rooms(
+        self,
+        published: set[str] | frozenset[str],
+        *,
+        exclude: str | None = None,
+        near: str | None = None,
+    ) -> list[str]:
+        """Rooms with observed scars or lore attractors not yet in `published`, nearest first (#355)."""
+        done = set(published or ())
+        dist = self.distances(near) if near else {}
+        best: dict[str, tuple[int, int, float, str]] = {}
+        for room_id, scar_id, strength in self.db.execute(
+            "SELECT room_id, scar_id, strength FROM room_scars WHERE room_id IS NOT ?",
+            (exclude,),
+        ).fetchall():
+            if not scar_id or scar_id in done:
+                continue
+            key = (0, dist.get(room_id, 999) if near else 0, -float(strength or 0.0), room_id)
+            if room_id not in best or key < best[room_id]:
+                best[room_id] = key
+        for room_id, attractor_id, weight in self.db.execute(
+            "SELECT room_id, attractor_id, weight FROM room_lore WHERE room_id IS NOT ?",
+            (exclude,),
+        ).fetchall():
+            if not attractor_id or attractor_id in done:
+                continue
+            key = (1, dist.get(room_id, 999) if near else 0, -float(weight or 0.0), room_id)
+            if room_id not in best or key < best[room_id]:
+                best[room_id] = key
+        return [r for r, _ in sorted(best.items(), key=lambda kv: kv[1])]
+
+    def unvisited_rooms(self, *, exclude: str | None = None, near: str | None = None) -> list[str]:
+        """Reachable rooms known from exits that have never been observed in `rooms`, nearest first (#355)."""
+        rows = self.db.execute(
+            "SELECT DISTINCT e.dest FROM exits e LEFT JOIN rooms r ON r.room_id = e.dest "
+            "WHERE e.dest IS NOT NULL AND e.dest != '' AND e.dest IS NOT ? "
+            "AND (r.room_id IS NULL OR coalesce(r.last_seen_seq, 0) <= 0)",
+            (exclude,),
+        ).fetchall()
+        rooms = [str(r[0]) for r in rows]
+        if not rooms:
+            return []
+        if near is None:
+            return sorted(rooms)
+        dist = self.distances(near)
+        return sorted(rooms, key=lambda r: (dist.get(r, 999), r))
+
     def low_pressure_offered(
         self,
         actions: set[str],

@@ -6,6 +6,7 @@ still passes the client's own validate_proposal and the role policy.
 """
 
 import json
+import math
 import os
 import urllib.request
 
@@ -468,7 +469,7 @@ class OrinAdapter:
             # Hold has enough materials for a build or repair: stop gathering, spend them.
             menu = [{**o, "i": i} for i, o in enumerate(o for o in menu if o["action"] not in self.supply)]
         # D-051: SUPPLY is planner-only (need-gated, D-048); _ask hides it from the model.
-        changed_subjects = _changed_published_subjects(canonical, getattr(self, "memory", None))
+        changed_subjects = _changed_published_subjects(canonical, getattr(self, "memory", None), menu)
         menu = _one_record_per_subject(menu, self._published_subjects(), changed_subjects=changed_subjects)
         if any(o["action"] in self.verbs and o["action"] not in ("CONSTRUCT", "BUILD") for o in menu):
             # S4: role work is affordable here; the model still walked off (m04 MOVE 27/60 beside PUBLISH).
@@ -836,7 +837,15 @@ class OrinAdapter:
         return None
 
     def _phase2_plan(self, ctx):
-        """Project, persist, then execute at most one current legal goal action."""
+        """Project, persist, then execute at most one current legal goal action.
+
+        #358 (Q12): `--agency-phase2` founders are explicitly out of scope for the
+        #355/#358 founder governance publish slice. `OrinAdapter.phase2_enabled`
+        defaults to False (and CLI `--agency-phase2` stays fail-closed exit 4);
+        when Phase II is enabled, founders remain gated behind scoped charters,
+        `institutional_projection`, and `run_steward_playbook` rather than the
+        legacy `run_founder_playbook` governance path.
+        """
         from noema_client.types import ActionProposal
         from .playbooks import run_role_playbook
         from .project_planner import install_projects, project_goal, proposal_matches_goal
@@ -1313,7 +1322,17 @@ def _subject_state_fingerprint(canonical: dict, subject_ref: str) -> str | None:
     ents = [e for e in (loc.get("entities") or canonical.get("entities") or []) if isinstance(e, dict)]
     ent = next((e for e in ents if str(e.get("entity_id") or "") == subject_ref), None)
     if ent is None and str(loc.get("room_id") or "") != subject_ref:
-        return None
+        scar = next(
+            (s for s in (canonical.get("scars") or []) if isinstance(s, dict) and str(s.get("scar_id") or "") == subject_ref),
+            None,
+        )
+        if scar is None:
+            return None
+        conf = scar.get("reconstruction_confidence")
+        conf_s = f"{float(conf):.3f}" if isinstance(conf, (int, float)) and not isinstance(conf, bool) else "none"
+        st = str(scar.get("status") or "").upper()
+        strength = round(float(scar.get("strength") or 0.0), 2)
+        return f"{subject_ref}|conf={conf_s}|status={st}|strength={strength}"
     cond_raw = ent.get("condition") if ent is not None else None
     cond_bucket = (int(cond_raw) // 20) * 20 if isinstance(cond_raw, (int, float)) else -1
     scar_count = len([s for s in (canonical.get("scars") or []) if isinstance(s, dict) and s.get("scar_id")])
@@ -1321,10 +1340,146 @@ def _subject_state_fingerprint(canonical: dict, subject_ref: str) -> str | None:
     return f"{subject_ref}|cond={cond_bucket}|scars={scar_count}|contests={contest_count}"
 
 
-def _changed_published_subjects(canonical: dict, memory) -> set[str]:
-    """Return subject_refs whose live observed fingerprint differs from their latest stored subject_state (T6/#160)."""
+def _finite_float(val) -> float | None:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    f = float(val)
+    return f if math.isfinite(f) else None
+
+
+def _evidence_count_of(row: dict) -> int | None:
+    ev = row.get("evidence_count")
+    if isinstance(ev, (int, float)) and not isinstance(ev, bool):
+        return int(ev)
+    for key in ("evidence_ids", "sources"):
+        seq = row.get(key)
+        if isinstance(seq, list):
+            return len(seq)
+    return None
+
+
+def _subject_confidence(canonical: dict, subject_ref: str) -> tuple[float | None, str, int | None]:
+    """Extract observed (best_confidence, status_upper, max_evidence_count) for a subject."""
+    best_conf: float | None = None
+    best_ev: int | None = None
+    status = ""
+    rows: list[dict] = []
+    for s in canonical.get("scars") or []:
+        if isinstance(s, dict) and str(s.get("scar_id") or "") == subject_ref:
+            rows.append(s)
+    for r in canonical.get("records") or []:
+        if isinstance(r, dict) and str(r.get("subject_ref") or "") == subject_ref:
+            rows.append(r)
+    for row in rows:
+        for key in ("reconstruction_confidence", "reconstruction_fidelity", "fidelity", "confidence"):
+            val = _finite_float(row.get(key))
+            if val is not None and (best_conf is None or val > best_conf):
+                best_conf = val
+        ev = _evidence_count_of(row)
+        if ev is not None and (best_ev is None or ev > best_ev):
+            best_ev = ev
+        st = str(row.get("status") or "").upper()
+        if st:
+            if not status or (status == "CONTESTED" and st != "CONTESTED"):
+                status = st
+    return best_conf, status, best_ev
+
+
+def _subject_evidence_fingerprint(canonical: dict, subject_ref: str, proposal=None) -> str | None:
+    """Record settled evidence/confidence level for a published/superseded subject (#355 / Noema-Specs#492)."""
+    conf, status, ev = _subject_confidence(canonical, subject_ref)
+    args = getattr(proposal, "arguments", None) if proposal is not None else None
+    if isinstance(args, dict):
+        for key in ("expected_confidence", "new_confidence", "reconstruction_confidence", "confidence", "reconstruction_fidelity", "fidelity"):
+            val = _finite_float(args.get(key))
+            if val is not None and (conf is None or val > conf):
+                conf = val
+        arg_ev = _evidence_count_of(args)
+        if arg_ev is not None and (ev is None or arg_ev > ev):
+            ev = arg_ev
+        arg_st = str(args.get("new_status") or args.get("status") or "").upper()
+        if arg_st:
+            status = arg_st
+    if conf is None and ev is None and not status:
+        return None
+    conf_s = f"{conf:.4f}" if conf is not None else "none"
+    ev_s = str(ev) if ev is not None else "none"
+    return f"{subject_ref}|conf={conf_s}|ev={ev_s}|status={status}"
+
+
+def _recorded_subject_evidence(memory) -> dict[str, tuple[float | None, str, int | None]]:
+    """Parse latest stored `subject_evidence` facts into subject_ref -> (conf, status, ev)."""
     if memory is None:
-        return set()
+        return {}
+    rows = memory.db.execute(
+        "SELECT text FROM facts WHERE kind='subject_evidence' AND stale=0 ORDER BY coalesce(source_sequence, 0) ASC, id ASC"
+    ).fetchall()
+    out: dict[str, tuple[float | None, str, int | None]] = {}
+    for (txt,) in rows:
+        parts = str(txt or "").split("|")
+        if len(parts) < 2 or not parts[0]:
+            continue
+        subj = parts[0]
+        kv = dict(p.split("=", 1) for p in parts[1:] if "=" in p)
+        conf = None if kv.get("conf") in (None, "", "none") else _finite_float(float(kv["conf"]))
+        ev = None if kv.get("ev") in (None, "", "none") else int(kv["ev"])
+        status = str(kv.get("status") or "").upper()
+        out[subj] = (conf, status, ev)
+    return out
+
+
+def _evidence_gain_subjects(canonical: dict, options: list[dict], memory) -> set[str]:
+    """Return subject_refs where new evidence strictly raises confidence/evidence or resolves Contested (Rule 1)."""
+    recorded = _recorded_subject_evidence(memory)
+    gained: set[str] = set()
+    # 1. Check live observed scars/records against previously recorded publication evidence.
+    for subj, (rec_conf, rec_status, rec_ev) in recorded.items():
+        live_conf, live_status, live_ev = _subject_confidence(canonical, subj)
+        if live_conf is not None and rec_conf is not None and live_conf > rec_conf:
+            gained.add(subj)
+        elif live_ev is not None and rec_ev is not None and live_ev > rec_ev:
+            gained.add(subj)
+        elif rec_status == "CONTESTED" and live_status and live_status != "CONTESTED":
+            gained.add(subj)
+    # 2. Check RECONSTRUCT_SUPERSEDE affordances advertising strictly higher confidence/evidence than settled baseline.
+    for opt in options or ():
+        if not isinstance(opt, dict) or opt.get("action") != "RECONSTRUCT_SUPERSEDE":
+            continue
+        raw = opt.get("raw") or {}
+        subj = raw.get("subject_ref")
+        if not subj:
+            continue
+        subj = str(subj)
+        live_conf, live_status, live_ev = _subject_confidence(canonical, subj)
+        rec_conf, rec_status, rec_ev = recorded.get(subj, (None, "", None))
+        base_confs = [c for c in (live_conf, rec_conf) if c is not None]
+        base_conf = max(base_confs) if base_confs else None
+        base_evs = [e for e in (live_ev, rec_ev) if e is not None]
+        base_ev = max(base_evs) if base_evs else None
+
+        cand_conf = None
+        for key in ("expected_confidence", "new_confidence", "reconstruction_confidence", "confidence", "reconstruction_fidelity", "fidelity"):
+            val = _finite_float(raw.get(key))
+            if val is not None:
+                cand_conf = val
+                break
+        cand_ev = _evidence_count_of(raw)
+        cand_status = str(raw.get("new_status") or raw.get("status") or "").upper()
+
+        if cand_conf is not None and base_conf is not None and cand_conf > base_conf:
+            gained.add(subj)
+        elif cand_ev is not None and base_ev is not None and cand_ev > base_ev:
+            gained.add(subj)
+        elif (live_status == "CONTESTED" or rec_status == "CONTESTED") and cand_status and cand_status != "CONTESTED" and rec_status != cand_status:
+            gained.add(subj)
+    return gained
+
+
+def _changed_published_subjects(canonical: dict, memory, options: list[dict] | None = None) -> set[str]:
+    """Return subject_refs eligible for RECONSTRUCT_SUPERSEDE by state delta (T6/#160) or Rule 1 evidence gain (#355)."""
+    changed: set[str] = _evidence_gain_subjects(canonical, options or [], memory)
+    if memory is None:
+        return changed
     rows = memory.db.execute(
         "SELECT text FROM facts WHERE kind='subject_state' AND stale=0 ORDER BY coalesce(source_sequence, 0) ASC, id ASC"
     ).fetchall()
@@ -1333,7 +1488,6 @@ def _changed_published_subjects(canonical: dict, memory) -> set[str]:
         if "|" in str(txt or ""):
             subj = str(txt).split("|", 1)[0]
             latest[subj] = str(txt)
-    changed: set[str] = set()
     for subj, recorded in latest.items():
         live = _subject_state_fingerprint(canonical, subj)
         if live is not None and live != recorded:
@@ -1659,14 +1813,28 @@ def _depleted(canonical: dict) -> bool:
     return isinstance(energy, (int, float)) and energy <= 0
 
 
-def _offered_here(canonical: dict, verbs: set[str], done: set[str] | frozenset = frozenset()) -> bool:
+def _offered_here(
+    canonical: dict,
+    verbs: set[str],
+    done: set[str] | frozenset = frozenset(),
+    *,
+    changed_subjects: set[str] | frozenset = frozenset(),
+) -> bool:
     """D-035: the room advertises a role verb even if unaffordable now; stay and rest rather than walk off.
     S4: a depleted node ("Not enough stock") does not count; WAIT cannot fix it.
-    D-073: neither does a record of an already-published subject (m04 WAITed 181/600 beside 125 such offers)."""
-    return any(isinstance(a, dict) and str(a.get("operation") or a.get("action") or "").upper() in verbs
-               and (a.get("available") is not False or _budget_blocked(a))
-               and not (str(a.get("action") or "").startswith("RECONSTRUCT") and a.get("subject_ref") in done)
-               for a in canonical.get("affordances") or [])
+    D-073: neither does a record of an already-published subject (m04 WAITed 181/600 beside 125 such offers),
+    unless Rule 1 evidence gain or state delta unlocked RECONSTRUCT_SUPERSEDE (#355)."""
+    for a in canonical.get("affordances") or []:
+        if not isinstance(a, dict):
+            continue
+        op = str(a.get("operation") or a.get("action") or "").upper()
+        if op not in verbs or not (a.get("available") is not False or _budget_blocked(a)):
+            continue
+        subj = a.get("subject_ref")
+        if op.startswith("RECONSTRUCT") and subj in done and not (op == "RECONSTRUCT_SUPERSEDE" and subj in changed_subjects):
+            continue
+        return True
+    return False
 
 
 def _wait_refuels(res: dict) -> bool:

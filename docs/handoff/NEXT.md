@@ -75,6 +75,10 @@ All four NOEMA repositories, `noema-client==0.3.2` on PyPI, Cloudflare rehearsal
 5. **Next campaign milestone after fleet stabilization**:
    - **2026-12-01 21:10Z fleet check:** every unit closed one session on 0.3.2 with 0 tracebacks and 0 restarts. Canonical useful_outcomes: m03 21/62 (all repairs); m01 0/9, m02 0/22, m04 0/13, m05 0/12, m06 0/15, maint 0/14. This is not a defect: their sessions were WAIT/MOVE/HARVEST/CONVERT/INSPECT/RECHARGE/SUPPLY plus one ORG_OFFICE_ACT that published nothing, and none of those verbs is a useful kind. Only infra repair currently produces useful work. Improving the non-custodian roles is a separate slice.
    - **2026-12-02 03:39Z, #355:** per-role diagnosis in issue #355. #356 (founder governance without the affordance) was refused client-side by noema-client 0.3.2 `advertised()`, so nothing reached the engine. #357 `e1e487d` reverts to offer-only and keeps the `DESIGNATED` mechanism fix. The shared venv holds `e1e487d`, and m01 restarted on it at 03:38Z. Other units still run `0c7353b` processes until they restart. **Next:** an engine PR in Noema to advertise governance `ORG_OFFICE_ACT` to founders/officers. Also needed: a decision on whether entity reconstruction publication and notices count as useful.
+   - **2026-12-02 Post-Grill Cleanup Wave (`#358`, `#355`, `Noema-Specs#492`, Q9/Q12):**
+     - `#358` (F1/F2/F3): Founder `ORG_OFFICE_ACT` governance publish remains strictly advertised-only (`mechanism="DESIGNATED"`), verified end-to-end against real `noema_client.actions.validate_proposal`; `--agency-phase2` founders are explicitly out of scope (phase2 defaults off, CLI stays fail-closed exit 4).
+     - `#355` + `Noema-Specs#492`: `m04` Archivist routes toward rooms with unpublished subjects or unvisited rooms when local subjects are already published, and unlocks `RECONSTRUCT_SUPERSEDE` only on Rule 1 evidence/confidence gain or state delta (never loops on identical evidence). `m05` Speaker keeps accepted institution notices `NOT_COMPUTABLE` (neither useful nor zero-by-design) and routes to eligible advertised civic/governance or contract work (`ORG_OFFICE_ACT` governance for officers, `CONTRACT_FULFILL`, `CONTRACT_POST`, `AGREEMENT_FORM`, or moving toward rooms with eligible work) passing `noema_client` `validate_proposal`.
+     - Nov 28 pre-realignment Orin Grill items (Round 1/Round 2 alert & "cohort" naming, `D-094` second generator/storage bay) are **RETIRED / SUPERSEDED** below by `OD-05` freeze + `PSR-1` gate (do not revive).
    - **Independent mode started on m03 only** (20:39:05Z) via drop-in `~/.config/systemd/user/noema-player@m03.service.d/psr1-independent.conf` (`ExecStart=... --independent-mode`). First session: 58 actions, 0 rejections, 0 tracebacks, no memory_sync/cohort/lease log lines, useful outcomes still accruing. Undo: delete the drop-in, `daemon-reload`, restart m03.
    - **PSR-1 itself stays BLOCKED** in Specs (`current-state.v1.yaml`): it needs a tier-3 non-first-party Controller enrollment path (Specs #383, OPEN), 6 Controllers on 3 integration paths, and Danny's human-yes. The Orin fleet is first-party only, so this local independent-mode soak is preparation, not a PSR-1 run. Specs also still records `psr1_client_version: noema-client==0.1.21`, which is stale against the 0.3.2 pin.
    - Execute `PSR-1` independent-operator soak using `--independent-mode` (which disables `MEMORY_SYNC_*`, `shared/map.db`, `cohort.tsv`, `shared/home_org`, and SQLite target leases per `PSR-1:66`).
@@ -234,19 +238,17 @@ Draft0146 and Stage2 ranking/veto remain excluded. Rollback cannot undo world ac
   - #62: the opening ENTER_WORLD is a bare CommandResult in the report.
   - When #58 and #60 ship, bump the Orin venv and both CI pins together.
 
-## Open decisions (user)
-- **Grill round 1** (posted, unanswered):
-  - Q1: superseded for source intent by the November 30 Civic Steward program (D-117). Charter content and live activation remain separately gated; no identity replacement or office grant.
-  - Q2: founder treasury view.
-  - Q3: archivist and speaker routing.
-  - Q4: consent scrub of turn logs.
-  - Q5: review bypass for #984 and #985 approved 11-30 08:15Z and both merged green. Production deploy separately approved at 08:30Z and completed at 08:31Z.
-  - Q6: scheduled token renewal.
-  - Round 2 is queued: alert recipient and channel, and the term "cohort".
-- **Supabase compute:** approved 11-30 at 09:53:58Z and applied to production only at 10:06:49Z. Production reports Micro, acceptance remains Nano. This is no longer an open billing decision. See current State and D-116 for verification limits.
-- **D-094:** whether to build a second generator or storage bay (the vault sits near its 64 cap).
-- **Historical idle members:** earlier m01/m04/m05 idle measurements motivated the program. D-117 prepares an opt-in continuing mission for m01 but has not changed live behavior. Q3 movement/routing and maint mission decisions are not silently resolved by a charter.
-- **maint with a full hold** (new, 22:05Z entry): it alternates a 1-unit HARVEST with a WAIT that burns the unit straight back: all of its last 400 turns. Its mission allows only ENTER, LOOK, INSPECT, WAIT and HARVEST. Options: WAIT instead of harvesting into a full hold (no work, the same result), give it a verb to empty the hold (a mission change), or leave it as it is. A role decision, so it waits on you.
+## Open decisions (user) — historical Nov 28 pre-realignment items RETIRED (Q9)
+> **RETIRED / SUPERSEDED (2026-12-02, Strategic Realignment `OD-05` freeze + `PSR-1` gate):** All pre-realignment Nov 28 Orin Grill items below (Round 1 Q1–Q6, Round 2 alert channel / "cohort" naming, and the `D-094` second generator / storage bay question) are retired and must **not** be revived in future sessions.
+- **Grill round 1 & queued Round 2 (Nov 28) — RETIRED / SUPERSEDED:**
+  - Q1–Q2, Q4, Q6: retired/superseded by Strategic Realignment (`OD-05` Orin Expansion Freeze + `PSR-1` gate); Q1 had already been superseded by `D-117` (which stays gated behind `--agency-phase2`).
+  - Q3 (archivist and speaker routing): **resolved** by `#355` + `Noema-Specs#492` (`USEFUL-OUTCOMES-ACCOUNTS-AND-NOTICES.md`) in the 2026-12-02 Post-Grill Cleanup Wave.
+  - Q5: review bypass for `#984` and `#985` approved 11-30 08:15Z, merged green, and deployed 11-30 08:31Z (completed).
+  - Round 2 (alert recipient/channel, "cohort" naming vs glossary): **RETIRED / SUPERSEDED** by Strategic Realignment (`OD-05` freeze + `PSR-1` independent-mode gate).
+- **Supabase compute:** approved 11-30 at 09:53:58Z and applied to production only at 10:06:49Z. Production reports Micro, acceptance remains Nano. Closed.
+- **D-094 (second generator or storage bay) — RETIRED / SUPERSEDED:** retired by `OD-05` Orin Expansion Freeze; existing `D-061`/`D-094` one-per-class behavior stands.
+- **Historical idle members:** superseded by `#355` / `#358` / `Noema-Specs#492`. `--agency-phase2` founders remain explicitly out of scope (Q12; phase2 defaults off).
+- **maint with a full hold** (operator-tier patrol, `ENTER`/`LOOK`/`INSPECT`/`WAIT`/`HARVEST` only): frozen under `OD-05` / `OPERATOR-MAINT-EVOLVE.md`; do not expand without explicit owner authorization.
 - **Past decisions:** S9 (treasury CONSTRUCT) and S19 (custodian throughput) were approved on 11-25 and are done (D-061 onward).
 
 ## Next slices

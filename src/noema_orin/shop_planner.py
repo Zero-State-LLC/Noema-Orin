@@ -677,10 +677,11 @@ def plan_founder_governance_and_commemorate(
                 "SELECT 1 FROM facts WHERE kind='governance_rule' AND text=?", (f"open_charter:{home_org_id}",)
             ).fetchone()
         )
-    # #355: the engine advertises ORG_OFFICE_ACT only to a PUBLISH_NOTICE office holder. It would accept a
-    # governance_rule from any founder/officer, but noema-client 0.3.2 refuses unadvertised actions before
-    # sending (actions.advertised). Live m01 2026-12-02: the proposal was dropped client-side. So publish only
-    # when offered; enabling the founder needs an engine affordance (see #355).
+    # #355/#358: the engine advertises ORG_OFFICE_ACT only to an eligible holder, and noema-client
+    # refuses unadvertised actions before sending (actions.advertised / validate_proposal). Live m01
+    # 2026-12-02 dropped an unadvertised proposal client-side. Publish only when ORG_OFFICE_ACT is
+    # advertised in `options`, using appointment mechanism DESIGNATED. `--agency-phase2` founders are
+    # explicitly out of scope (phase2 defaults off; see OrinAdapter._phase2_plan).
     offered = any(o.get("action") == "ORG_OFFICE_ACT" for o in options)
     if not already_open and not mem_done and offered:
         offices = [
@@ -737,8 +738,8 @@ def plan_civic_contract(
     home_org_id: str | None,
     world_map=None,
 ) -> Any | None:
-    """Deterministic m01 Aphelia-Founder civic contract issuer (1..2 open WS06 contracts across 4 kinds, T5/#159)."""
-    if role != "founder" or not home_org_id:
+    """Deterministic civic contract issuer (1..2 open WS06 contracts across 4 kinds, T5/#159 + #355)."""
+    if role not in ("founder", "speaker") or not home_org_id:
         return None
     loc = canonical.get("location") or {}
     room_id = str(loc.get("room_id") or "")

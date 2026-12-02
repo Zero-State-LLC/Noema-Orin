@@ -32,7 +32,8 @@ _FIELDS = frozenset({
     "material_lots", "lot_id", "quantity", "quality", "material", "equipment",
     "agreements", "agreement_id", "trades", "trade_id", "parties", "subject_ref", "record_id", "records",
     "world", "world_id", "genesis_id", "genesis_hash", "item_id", "poster_id", "shop_listings",
-    "listing_id", "fills_remaining", "stall_id", "reconstruction_confidence", "exits", "to_room_id",
+    "listing_id", "fills_remaining", "stall_id", "reconstruction_confidence", "reconstruction_fidelity", "fidelity",
+    "exits", "to_room_id",
     "completed", "fulfilled", "progress", "level", "capacity", "used", "free",
     "profile", "protocol", "protocol_version", "controller_id",
 })
@@ -195,17 +196,46 @@ def _classify_useful_outcome(
         return False, None
 
     if act in {"RECONSTRUCT", "RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE"}:
+        # Noema-Specs#492 (USEFUL-OUTCOMES-ACCOUNTS-AND-NOTICES.md), Rule 1 only:
+        # Count published accounts when settled confidence/fidelity rises or status leaves
+        # Contested, or on the first non-contested account of an unrecorded subject.
+        # Re-publishing or superseding the same subject with identical evidence never counts.
+        def _metric_rose(old_row: Mapping[str, Any], new_row: Mapping[str, Any]) -> bool:
+            for key in ("reconstruction_confidence", "reconstruction_fidelity", "fidelity"):
+                a, b = _num(old_row.get(key)), _num(new_row.get(key))
+                if a is not None and b is not None and b > a:
+                    return True
+            old_st = str(old_row.get("status") or "").upper()
+            new_st = str(new_row.get("status") or "").upper()
+            return old_st == "CONTESTED" and bool(new_st) and new_st != "CONTESTED"
+
         old_s, new_s = _indexed(before.get("scars"), "scar_id"), _indexed(after.get("scars"), "scar_id")
         candidates = [target] if target and target in old_s and target in new_s else sorted(new_s.keys() & old_s.keys())
         for sid in candidates:
-            a, b = _num(old_s[sid].get("reconstruction_confidence")), _num(new_s[sid].get("reconstruction_confidence"))
-            if a is not None and b is not None and b > a:
+            if _metric_rose(old_s[sid], new_s[sid]):
                 return True, "reconstruction_published"
-            if new_s[sid].get("published") is True and old_s[sid].get("published") is not True:
+            if (
+                act != "RECONSTRUCT_SUPERSEDE"
+                and new_s[sid].get("published") is True
+                and old_s[sid].get("published") is not True
+                and str(new_s[sid].get("status") or "").upper() != "CONTESTED"
+            ):
                 return True, "reconstruction_published"
         old_r, new_r = _indexed(before.get("records"), "record_id"), _indexed(after.get("records"), "record_id")
-        if new_r.keys() - old_r.keys():
-            return True, "reconstruction_published"
+        for rid in sorted(new_r.keys() & old_r.keys()):
+            if _metric_rose(old_r[rid], new_r[rid]):
+                return True, "reconstruction_published"
+        for rid in sorted(new_r.keys() - old_r.keys()):
+            row = new_r[rid]
+            subj = row.get("subject_ref")
+            new_st = str(row.get("status") or "").upper()
+            prior = [r for r in old_r.values() if subj and r.get("subject_ref") == subj]
+            if act == "RECONSTRUCT_SUPERSEDE" or prior:
+                if any(_metric_rose(prev, row) for prev in prior):
+                    return True, "reconstruction_published"
+                continue
+            if new_st != "CONTESTED":
+                return True, "reconstruction_published"
         return False, None
 
     if act in {"SANCTION", "CONTEST", "CONTEST_DECLARE", "CONTEST_DEFEND", "CONTEST_RESOLVE"}:
@@ -417,8 +447,9 @@ def _markers(canonical: dict, proposal: Any, metadata: dict) -> list[list]:
         subject = _identifier(args.get("subject_ref"))
         if subject:
             add(("revised:" if action == "RECONSTRUCT_SUPERSEDE" else "") + subject, "published")
-            from .orin_adapter import _subject_state_fingerprint
+            from .orin_adapter import _subject_evidence_fingerprint, _subject_state_fingerprint
             add(_subject_state_fingerprint(canonical, subject), "subject_state")
+            add(_subject_evidence_fingerprint(canonical, subject, proposal), "subject_evidence")
     elif action == "AGREEMENT_FORM":
         party = _identifier(args.get("player_id")) or target
         if party:
@@ -426,10 +457,24 @@ def _markers(canonical: dict, proposal: Any, metadata: dict) -> list[list]:
     return rows
 
 
+def _is_institution_notice(row: Mapping[str, Any]) -> bool:
+    """True for ORG_OFFICE_ACT notice posts (not governance_rule publication).
+
+    Per Noema-Specs#492 (USEFUL-OUTCOMES-ACCOUNTS-AND-NOTICES.md), institution notices
+    remain NOT_COMPUTABLE (neither useful=True nor zero-by-design) until canonical
+    attribution links exist.
+    """
+    if str(row.get("action") or "").upper() != "ORG_OFFICE_ACT":
+        return False
+    markers = row.get("markers") or []
+    kinds = {m[1] for m in markers if isinstance(m, (list, tuple)) and len(m) >= 2}
+    return "noticed" in kinds and "governance_rule" not in kinds
+
+
 def _one_shot_keys(markers: list, track: str | None = None) -> set[str]:
-    # Scheduling keys are not completion facts. Exclude corroborating state
-    # fingerprints: a subject's changing state does not identify another action.
-    keys = {_digest([kind, text]) for text, kind, _ in markers if kind != "subject_state"}
+    # Scheduling keys are not completion facts. Exclude corroborating state/evidence
+    # fingerprints: a subject's changing state or evidence does not identify another action.
+    keys = {_digest([kind, text]) for text, kind, _ in markers if kind not in ("subject_state", "subject_evidence")}
     if track:
         keys.add(_digest(["focus", track]))
     return keys
@@ -704,6 +749,22 @@ class OutcomeJournal:
                     if memory is not None:
                         memory.remember(text, kind=kind, room=room, sequence=(after or {}).get("sequence"))
                         counts["markers"] += 1
+                if (
+                    memory is not None
+                    and after is not None
+                    and row["action"] in ("RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE")
+                ):
+                    from .orin_adapter import _subject_evidence_fingerprint, _subject_state_fingerprint
+                    for text, kind, room in row["markers"]:
+                        if kind != "published" or not isinstance(text, str):
+                            continue
+                        subj = text.removeprefix("revised:")
+                        for fp, fp_kind in (
+                            (_subject_state_fingerprint(after, subj), "subject_state"),
+                            (_subject_evidence_fingerprint(after, subj), "subject_evidence"),
+                        ):
+                            if fp:
+                                memory.remember(fp, kind=fp_kind, room=room, sequence=after.get("sequence"))
                 if row.get("supply_party") and memory is not None and hasattr(memory, "note_player"):
                     memory.note_player(row["supply_party"], "accepted SUPPLY receipt:" + row["id"],
                                        sign=1, sequence=row["before"].get("sequence"))
@@ -750,17 +811,22 @@ class OutcomeJournal:
                 if direct_canonical and not row.get("dependency_disputed"):
                     b_seq, a_seq = row["before"].get("sequence"), after.get("sequence")
                     if not (type(b_seq) is int and type(a_seq) is int and a_seq < b_seq):
-                        useful, useful_kind = _classify_useful_outcome(
-                            row["action"], row.get("target_id"), row["before"], after,
-                            outcome_ok=bool(outcome["ok"]),
-                        )
-                        self.canonical_receipts = [
-                            r for r in self.canonical_receipts if r.get("id") != row["id"]
-                        ]
-                        self.canonical_receipts.append(
-                            {"id": row["id"], "useful": useful, "kind": useful_kind}
-                        )
-                        self.canonical_receipts = self.canonical_receipts[-MAX_PROCESSED:]
+                        if outcome["ok"] and _is_institution_notice(row):
+                            # Noema-Specs#492: accepted institution notices stay NOT_COMPUTABLE
+                            # (neither useful=True nor zero-by-design in canonical_receipts).
+                            pass
+                        else:
+                            useful, useful_kind = _classify_useful_outcome(
+                                row["action"], row.get("target_id"), row["before"], after,
+                                outcome_ok=bool(outcome["ok"]),
+                            )
+                            self.canonical_receipts = [
+                                r for r in self.canonical_receipts if r.get("id") != row["id"]
+                            ]
+                            self.canonical_receipts.append(
+                                {"id": row["id"], "useful": useful, "kind": useful_kind}
+                            )
+                            self.canonical_receipts = self.canonical_receipts[-MAX_PROCESSED:]
                 self.processed.append(row["id"])
                 self.processed = self.processed[-MAX_PROCESSED:]
                 counts[status] += 1

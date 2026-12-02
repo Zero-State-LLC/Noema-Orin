@@ -1,9 +1,12 @@
 """T4 (#158) m02 complete storefront and T5 (#159) m01 civic contracts, OPEN_CHARTER & colocated diplomacy."""
 from __future__ import annotations
 
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+
+_HAS_CLIENT = importlib.util.find_spec("noema_client") is not None
 
 from noema_orin.memory import Memory, WorldMap
 from noema_orin.planner import refine
@@ -199,9 +202,219 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
         args = p.arguments if hasattr(p, "arguments") else p["arguments"]
         self.assertEqual(act, "ORG_OFFICE_ACT")
         rule = args["governance_rule"]
-        # Engine APPOINTMENT_MECHANISMS: DESIGNATED, RULE_BASED, CONSENSUS, INHERITED_BY_ORGANIZATION.
-        self.assertIn(rule["appointment"]["mechanism"],
-                      {"DESIGNATED", "RULE_BASED", "CONSENSUS", "INHERITED_BY_ORGANIZATION"})
+        # #358 (F3): exact mechanism assertion so a CONSENSUS or RULE_BASED mutant fails immediately.
+        self.assertEqual(rule["appointment"]["mechanism"], "DESIGNATED")
+
+    @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+    def test_founder_advertised_governance_passes_real_noema_client_validate_proposal(self):
+        # #358 (F1): end-to-end proof through real OrinAdapter + noema_client validate_proposal.
+        import contextlib
+        import io
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_client.policy import ClientPolicy
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.roles import role_for
+
+        raw_obs = {
+            "sequence": 40,
+            "cycle": 12,
+            "player_id": "player.Aphelia-Founder",
+            "world": "world.perihelion-reach-3",
+            "location": {
+                "room_id": "room.civic-exchange",
+                "name": "Civic Exchange",
+                "entities": [],
+                "exits": [],
+            },
+            "budgets": {"energy": 10, "attention": 8, "compute": 5, "storage": 16},
+            "organizations": [{
+                "org_id": "org.compact.1",
+                "my_role": "founder",
+                "governance_rule": None,
+                "offices": [{"office_id": "office.notice.1", "status": "OCCUPIED"}],
+                "treasury": {"energy": 0, "storage": 0},
+            }],
+            "affordances": [
+                {
+                    "action": "ORG_OFFICE_ACT",
+                    "operation": "ORG_OFFICE_ACT",
+                    "verb": "COMMIT",
+                    "org_id": "org.compact.1",
+                    "target_id": "org.compact.1",
+                    "available": True,
+                },
+                {"action": "WAIT", "available": True},
+            ],
+        }
+        policy = ClientPolicy()
+        obs = to_observation(raw_obs)
+        ctx = prepare_context(obs, [], policy)
+        spec = role_for("founder")
+        adapter = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+        adapter.allowed = frozenset(spec["allow"])
+        adapter.verbs = set(spec["verbs"])
+        adapter.default_args = dict(spec.get("args") or {})
+        adapter.health.role = "Aphelia-founder"
+        self.assertFalse(adapter.phase2_enabled)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            proposal = adapter.decide(ctx)
+        self.assertIsNotNone(proposal)
+        self.assertEqual(proposal.action, "ORG_OFFICE_ACT")
+        self.assertEqual(proposal.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
+        self.assertEqual(proposal.arguments["governance_rule"]["admission_mode"], "OPEN_CHARTER")
+
+        validated = validate_proposal(proposal, obs, policy)
+        self.assertEqual(validated.command, "COMMIT")
+        self.assertEqual(validated.arguments["operation"], "ORG_OFFICE_ACT")
+        self.assertEqual(validated.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
+
+    @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+    def test_founder_unadvertised_governance_stays_fail_closed_on_official_client(self):
+        # #358 (F1): when ORG_OFFICE_ACT is not advertised (only WAIT), founder stays fail-closed
+        # and never emits an unadvertised ORG_OFFICE_ACT that noema-client would reject.
+        import contextlib
+        import io
+        from noema_client.actions import validate_proposal
+        from noema_client.errors import NoemaActionRejected
+        from noema_client.observations import prepare_context, to_observation
+        from noema_client.policy import ClientPolicy
+        from noema_client.types import ActionProposal
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.roles import role_for
+
+        raw_obs = {
+            "sequence": 41,
+            "cycle": 12,
+            "player_id": "player.Aphelia-Founder",
+            "world": "world.perihelion-reach-3",
+            "location": {
+                "room_id": "room.civic-exchange",
+                "name": "Civic Exchange",
+                "entities": [],
+                "exits": [],
+            },
+            "budgets": {"energy": 10, "attention": 8, "compute": 5, "storage": 16},
+            "organizations": [{
+                "org_id": "org.compact.1",
+                "my_role": "founder",
+                "governance_rule": None,
+                "offices": [{"office_id": "office.notice.1", "status": "OCCUPIED"}],
+                "treasury": {"energy": 0, "storage": 0},
+            }],
+            "affordances": [{"action": "WAIT", "available": True}],
+        }
+        policy = ClientPolicy()
+        obs = to_observation(raw_obs)
+        ctx = prepare_context(obs, [], policy)
+        spec = role_for("founder")
+        adapter = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+        adapter.allowed = frozenset(spec["allow"])
+        adapter.verbs = set(spec["verbs"])
+        adapter.default_args = dict(spec.get("args") or {})
+        adapter.health.role = "Aphelia-founder"
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            proposal = adapter.decide(ctx)
+        self.assertIsNotNone(proposal)
+        self.assertNotEqual(proposal.action, "ORG_OFFICE_ACT")
+        validated = validate_proposal(proposal, obs, policy)
+        self.assertEqual(validated.command, proposal.action)
+
+        # Confirm real noema-client would reject an unadvertised ORG_OFFICE_ACT proposal.
+        forced = ActionProposal(
+            action="ORG_OFFICE_ACT",
+            target_id="org.compact.1",
+            arguments={
+                "org_id": "org.compact.1",
+                "office_id": "office.notice.1",
+                "governance_rule": {"appointment": {"mechanism": "DESIGNATED"}},
+            },
+        )
+        with self.assertRaisesRegex(NoemaActionRejected, "not advertised"):
+            validate_proposal(forced, obs, policy)
+
+    @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+    def test_founder_phase2_default_off_and_explicitly_out_of_scope_when_enabled(self):
+        # #358 (F2 / Q12): default founder has phase2_enabled=False and emits advertised governance;
+        # `--agency-phase2` founders are explicitly out of scope and remain guarded by Phase II gates.
+        import contextlib
+        import io
+        import json
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.roles import role_for
+
+        spec = role_for("founder")
+        obs = {
+            "self": "fixture.founder",
+            "world_id": "fixture.world",
+            "genesis_id": "fixture.genesis",
+            "sequence": 50,
+            "cycle": 15,
+            "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
+            "resources": {"energy": 10, "attention": 8, "compute": 5, "storage": 16},
+            "organizations": [{
+                "org_id": "org.compact.1",
+                "my_role": "founder",
+                "governance_rule": None,
+                "offices": [{"office_id": "office.notice.1", "status": "OCCUPIED"}],
+                "treasury": {"energy": 0, "storage": 0},
+            }],
+            "open_contracts": [],
+            "scars": [],
+            "inventory": [],
+            "affordances": [
+                {
+                    "action": "ORG_OFFICE_ACT",
+                    "operation": "ORG_OFFICE_ACT",
+                    "verb": "COMMIT",
+                    "org_id": "org.compact.1",
+                    "target_id": "org.compact.1",
+                    "available": True,
+                },
+                {"action": "WAIT", "available": True},
+            ],
+        }
+
+        # Default (phase2 off): founder publishes advertised governance with DESIGNATED.
+        default_ad = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+        default_ad.allowed = frozenset(spec["allow"])
+        default_ad.verbs = set(spec["verbs"])
+        default_ad.health.role = "Aphelia-founder"
+        self.assertFalse(default_ad.phase2_enabled)
+        with contextlib.redirect_stdout(io.StringIO()):
+            p_default = default_ad.decide({"canonical": obs})
+        self.assertIsNotNone(p_default)
+        self.assertEqual(p_default.action, "ORG_OFFICE_ACT")
+        self.assertEqual(p_default.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
+
+        # Phase II enabled (out of scope for #358): guarded by Phase II charter/steward boundary.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mind = root / "m01" / "mind"
+            mind.mkdir(parents=True)
+            (mind / "charter.json").write_text(json.dumps({
+                "schema_version": 1,
+                "charter_version": 1,
+                "enabled": True,
+                "role": "founder",
+                "player_id": "fixture.founder",
+                "world_id": "fixture.world",
+                "genesis_id": "fixture.genesis",
+            }))
+            p2_ad = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+            p2_ad.allowed = frozenset(spec["allow"])
+            p2_ad.verbs = set(spec["verbs"])
+            p2_ad.health.role = "Aphelia-founder"
+            p2_ad.configure_phase2(root=root, mind=mind, controller_id="m01", profile="hosted", protocol="1")
+            try:
+                self.assertTrue(p2_ad.phase2_enabled)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_phase2 = p2_ad.decide({"canonical": obs})
+                self.assertTrue(p_phase2 is None or p_phase2.action != "ORG_OFFICE_ACT")
+            finally:
+                p2_ad._detach_phase2()
 
     def test_m01_open_charter_and_commemorate_crystallized_lore(self):
         with tempfile.TemporaryDirectory() as d:
