@@ -25,27 +25,12 @@ def _speaker_org_id(canonical: dict, options: list[dict]) -> str | None:
     return str(orgs[0]["org_id"]) if orgs else None
 
 
-def _is_org_officer(canonical: dict, org_id: str | None) -> bool:
-    if not org_id:
-        return False
-    for org in canonical.get("organizations") or []:
-        if isinstance(org, dict) and org.get("org_id") == org_id:
-            return str(org.get("my_role") or "").lower() in ("founder", "officer")
-    return False
-
-
 def run_speaker_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     from noema_client.types import ActionProposal
 
     from ..orin_adapter import _can_afford_move, _proposal, grounded_market_and_contract_digest
     from ..planner import home_org
-    from ..shop_planner import (
-        is_governance_only_office_act,
-        matching_governance_office_act_option,
-        plan_civic_contract,
-        plan_founder_governance_and_commemorate,
-        storefront_room,
-    )
+    from ..shop_planner import is_governance_only_office_act, plan_civic_contract, storefront_room
 
     ad = ctx.adapter
     canonical = ctx.canonical
@@ -56,28 +41,9 @@ def run_speaker_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     if eq is not None:
         return eq
 
-    # #355 (Noema-Specs#492) + P01 (Noema#1040): institution notices stay NOT_COMPUTABLE. Prioritize
-    # eligible advertised civic/governance or contract work, strictly matching org/office/target and
-    # never misusing a notice-only ORG_OFFICE_ACT to submit a governance rule.
+    # #355 (Noema-Specs#492): institution notices stay NOT_COMPUTABLE.
+    # Prioritize eligible advertised civic or contract work.
     org_id = _speaker_org_id(canonical, options)
-    officer_orgs = [
-        str(o["org_id"])
-        for o in (canonical.get("organizations") or [])
-        if isinstance(o, dict) and o.get("org_id") and _is_org_officer(canonical, str(o["org_id"]))
-    ]
-    if org_id and org_id in officer_orgs:
-        officer_orgs = [org_id] + [oid for oid in officer_orgs if oid != org_id]
-    for gov_org in officer_orgs:
-        matched = matching_governance_office_act_option(canonical, gov_org, options)
-        if matched is None:
-            continue
-        gov_opt, _office_id, _target_id = matched
-        gov_prop = plan_founder_governance_and_commemorate(
-            canonical, gov_org, ad.memory, [gov_opt], pending=pending
-        )
-        if gov_prop is not None and getattr(gov_prop, "action", None) == "ORG_OFFICE_ACT":
-            ad.dwell = 0
-            return PlaybookResult("SPEAKER_GOVERNANCE", gov_prop)
 
     for opt in options:
         if opt["action"] != "CONTRACT_FULFILL":

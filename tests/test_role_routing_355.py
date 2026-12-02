@@ -374,7 +374,7 @@ class ArchivistRoutingAndSupersedeTests(unittest.TestCase):
 
 @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
 class SpeakerCivicRoutingTests(unittest.TestCase):
-    def test_speaker_picks_advertised_governance_publish_and_passes_validate_proposal(self):
+    def test_speaker_ignores_unversioned_governance_offer(self):
         from noema_client.actions import validate_proposal
         from noema_client.observations import prepare_context, to_observation
         from noema_client.policy import ClientPolicy
@@ -416,12 +416,8 @@ class SpeakerCivicRoutingTests(unittest.TestCase):
                 ctx = prepare_context(obs, [], policy)
                 with contextlib.redirect_stdout(io.StringIO()):
                     prop = ad.decide(ctx)
-                self.assertEqual(prop.action, "ORG_OFFICE_ACT")
-                self.assertEqual(ad.last_playbook_state, "SPEAKER_GOVERNANCE")
-                self.assertEqual(prop.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
-                validated = validate_proposal(prop, obs, policy)
-                self.assertEqual(validated.command, "COMMIT")
-                self.assertEqual(validated.arguments["operation"], "ORG_OFFICE_ACT")
+                self.assertEqual(prop.action, "WAIT")
+                self.assertEqual(validate_proposal(prop, obs, policy).command, "WAIT")
             finally:
                 ad.memory.close()
                 ad.world_map.close()

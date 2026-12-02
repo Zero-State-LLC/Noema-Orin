@@ -1,6 +1,10 @@
 # NEXT: Post-Grill Cleanup Wave & `noema-client==0.3.3` live — Orin-attached handoff (2026-12-02)
 
-## Handoff summary for Orin-attached machine (2026-12-02 07:15Z)
+## Source repair: hold unattended governance publication (2026-12-02)
+
+Noema #1040 was closed by #1045; the separate negotiated design in Specs #494 stays deferred. Noema #1044 restores the legacy observation shape. Orin #362 rejects ambiguous/unversioned office offers before SDK mapping and pauses unattended publication. The #363 target matcher remains covered but does not authorize resident publication. Existing notices, civic work, and #363's quartermaster/surveyor routing remain. Governed live rollout steps below are historical until a separately approved canary is reconciled; do not upgrade the shared Orin venv or restart services from this source change.
+
+## Historical handoff summary for Orin-attached machine (2026-12-02 07:15Z)
 
 All four NOEMA repositories, `noema-client==0.3.3` on PyPI, Supabase forward migration `20261202030000`, and live `https://noema.guru` production Worker **`43ac5b4e-134b-4857-932c-b9090b4b673d`** are **merged, deployed, verified live, and pin-synced**. **No changes have been applied to the physical Jetson Orin since the `0.3.2` fleet rollout (and `m01` `e1e487d` restart).**
 

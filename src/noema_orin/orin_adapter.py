@@ -838,12 +838,10 @@ class OrinAdapter:
     def _phase2_plan(self, ctx):
         """Project, persist, then execute at most one current legal goal action.
 
-        #358 (Q12): `--agency-phase2` founders are explicitly out of scope for the
-        #355/#358 founder governance publish slice. `OrinAdapter.phase2_enabled`
-        defaults to False (and CLI `--agency-phase2` stays fail-closed exit 4);
-        when Phase II is enabled, founders remain gated behind scoped charters,
-        `institutional_projection`, and `run_steward_playbook` rather than the
-        legacy `run_founder_playbook` governance path.
+        Unattended governance publication is on hold outside Phase II as well.
+        `OrinAdapter.phase2_enabled` defaults to False (and CLI `--agency-phase2`
+        stays fail-closed with exit 4). Scoped charters and the steward path are
+        unchanged.
         """
         from noema_client.types import ActionProposal
         from .playbooks import run_role_playbook
@@ -2008,6 +2006,13 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
         op = str(aff.get("operation") or shown).upper()
         if allowed and op not in allowed and shown not in allowed:
             continue
+        if "ORG_OFFICE_ACT" in (shown, op):
+            # #1040: only the existing notice shape is eligible. An ambiguous
+            # row must not fall through to the SDK's generic proposal mapper.
+            cmd = str(aff.get("cmd") or "").split(None, 1)
+            notice = aff.get("authority_profile") == "PUBLISH_NOTICE" or cmd[:1] == ["notice"]
+            if not notice or "governance_rule" in aff or "rule_decision" in aff:
+                continue
         if op == "CONVERT" and not _convert_has_material(aff, canonical):
             continue
         if op == "REFINE" and not _refine_has_sound(aff, canonical):

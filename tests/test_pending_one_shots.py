@@ -131,7 +131,7 @@ class PendingOneShotTests(unittest.TestCase):
         self.assertEqual(self.journal.rows[-1]["action"], "WAIT")
         self.assertEqual(self.facts(), [])
 
-    def test_founder_advances_past_pending_governance_and_lore(self):
+    def test_founder_advances_past_pending_lore(self):
         from noema_orin.shop_planner import plan_founder_governance_and_commemorate
 
         self.canonical["organizations"] = [{"org_id": "org.fixture", "offices": [{"office_id": "office.fixture"}]}]
@@ -139,8 +139,7 @@ class PendingOneShotTests(unittest.TestCase):
             {"attractor_id": "lore.first", "basin": "crystallized"},
             {"attractor_id": "lore.second", "basin": "crystallized"}]
         options = [{"action": "ORG_OFFICE_ACT"}, {"action": "COMMEMORATE"}]
-        for action, target in (("ORG_OFFICE_ACT", "org.fixture"),
-                               ("COMMEMORATE", "lore.first"), ("COMMEMORATE", "lore.second")):
+        for action, target in (("COMMEMORATE", "lore.first"), ("COMMEMORATE", "lore.second")):
             proposal = plan_founder_governance_and_commemorate(
                 self.canonical, "org.fixture", self.adapter.memory, options, pending=self.journal.is_pending)
             self.assertEqual((proposal.action, proposal.target_id), (action, target))

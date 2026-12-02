@@ -929,56 +929,15 @@ def plan_founder_governance_and_commemorate(
     options: list[dict[str, Any]],
     *, pending=None,
 ) -> Any | None:
-    """Propose governance/lore acts without recording completion (T5/#159).
+    """Propose commemoration without recording completion (T5/#159).
 
-    Completion markers belong to successful submission outcomes, not selection.
+    Unattended publication stays off while Noema #1040 has no compatible offer.
+    A notice or an unversioned rule payload is not publication permission.
     """
     if not home_org_id:
         return None
     res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
-    # 1. Publish OPEN_CHARTER governance rule once when org has an occupied office and no published open charter.
-    org = next(
-        (o for o in (canonical.get("organizations") or []) if isinstance(o, dict) and o.get("org_id") == home_org_id),
-        None,
-    )
-    gov = (org or {}).get("governance_rule") if isinstance((org or {}).get("governance_rule"), dict) else {}
-    already_open = bool(gov.get("published") and str(gov.get("admission_mode") or "").upper() == "OPEN_CHARTER")
-    mem_done = False
-    if memory is not None:
-        mem_done = bool(
-            memory.db.execute(
-                "SELECT 1 FROM facts WHERE kind='governance_rule' AND text=?", (f"open_charter:{home_org_id}",)
-            ).fetchone()
-        )
-    # #355/#358 + P01 (Noema#1040): publish ONLY when a target-bound, non-notice-only, available
-    # governance ORG_OFFICE_ACT for `home_org_id` is advertised in `options`, using mechanism DESIGNATED.
-    # `--agency-phase2` founders are explicitly out of scope (phase2 defaults off; see OrinAdapter._phase2_plan).
-    matched = matching_governance_office_act_option(canonical, home_org_id, options)
-    if not already_open and not mem_done and matched is not None:
-        _opt, chosen_office, chosen_target = matched
-        # Selection is not evidence that the governance rule was published.
-        proposal = _proposal(
-            "ORG_OFFICE_ACT",
-            target_id=chosen_target,
-            arguments={
-                "org_id": home_org_id,
-                "office_id": chosen_office,
-                "governance_rule": {
-                    "decision": {"offices": [chosen_office], "quorum": 1},
-                    # Engine APPOINTMENT_MECHANISMS has no OFFICE_APPOINTED; DESIGNATED is the office-holder form.
-                    "appointment": {"mechanism": "DESIGNATED"},
-                    "jurisdiction": {"rooms": ["room.civic-exchange"], "objects": [], "members": []},
-                    "enforcement": {"operation": "PUBLISH_NOTICE"},
-                    "failure": {"on_vacancy": "SUCCEED_THEN_DECIDE", "on_deadlock": "REFUSE"},
-                    "evidence": {"record": "PUBLIC_NOTICE"},
-                    "admission_mode": "OPEN_CHARTER",
-                },
-            },
-        )
-        if pending is None or not pending(canonical, proposal):
-            return proposal
-
-    # 2. COMMEMORATE crystallized lore attractors in the current room, once per attractor.
+    # COMMEMORATE crystallized lore attractors in the current room, once per attractor.
     if int(res.get("compute") or 0) >= 1 and any(o.get("action") == "COMMEMORATE" for o in options):
         commemorated: set[str] = set()
         if memory is not None:
