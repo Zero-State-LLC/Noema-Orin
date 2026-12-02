@@ -1,5 +1,13 @@
 # NEXT: Post-Grill Cleanup Wave & `noema-client==0.3.3` live — Orin-attached handoff (2026-12-02)
 
+## Current rollout: Worker live; SDK 0.3.3 on three Orin canaries (2026-12-02 09:06Z)
+
+The operator explicitly authorized the deployment and Orin upgrade/restart. [Worker deploy 46846391258](https://github.com/Zero-State-LLC/Noema/actions/runs/46846391258) succeeded from `9aa3f7ef`; live `/version` reports Worker `d28b974a-ea19-470d-868a-020d5bbee5ac`, Specs `b392776` and SDK pin `noema-client==0.3.3`. `/ready` was ACTIVE/HEALTHY and all eight public consistency checks passed. Pin reconciliation is tracked in Noema #1047 and Specs #498.
+
+Orin `1c84e4a9` with SDK 0.3.3 passed 1,056 isolated unit tests and 14 official-client loopback tests on the physical device. The shared venv was upgraded from those wheels; `pip check` passed and installed adapter bytes matched the qualified wheel. The serial restart of m01, m04, m05 exited zero; each logged a fresh turn with no new traceback. All eight services are active with no automatic restarts, kiosk active, dashboard HTTP 200. m02/m03/m06, patrol and dashboard were **not** restarted; m03's independent-mode drop-in is intact.
+
+**Next:** Watch the restarted units for full session summaries and attributable settled outcomes before widening. A turn is liveness only; further fleet restarts and Phase II are not cleared by this cut. Unattended publication stays off, and Specs #494 stays deferred. Evidence on device: `~/noema-033-stage.oUxwY3/`; tested rollback snapshot (SDK 0.3.2 and source): `~/backups/pre-033-20261202T085940Z.flpfpm`. Role-specific scoring remains tracked in [#355](https://github.com/Zero-State-LLC/Noema-Orin/issues/355#issuecomment-7340378297).
+
 ## Source repair: hold unattended governance publication (2026-12-02)
 
 Noema #1040 was closed by #1045; the separate negotiated design in Specs #494 stays deferred. Noema #1044 restores the legacy observation shape. Orin #362 rejects ambiguous/unversioned office offers before SDK mapping and pauses unattended publication. The #363 target matcher remains covered but does not authorize resident publication. Existing notices, civic work, and #363's quartermaster/surveyor routing remain. Governed live rollout steps below are historical until a separately approved canary is reconciled; do not upgrade the shared Orin venv or restart services from this source change.
