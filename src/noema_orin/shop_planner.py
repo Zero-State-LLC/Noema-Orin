@@ -308,6 +308,10 @@ def quartermaster_needs_shop_visit(
     shop = storefront_room(world_map, home_org_id)
     if loc.get("room_id") == shop:
         return False
+    if world_map is not None and hasattr(world_map, "observed_stalls"):
+        shop_stalls = [s for s in (world_map.observed_stalls() or []) if isinstance(s, dict) and s.get("room_id") == shop]
+        if shop_stalls and all(int(s.get("condition") if s.get("condition") is not None else 100) < 25 for s in shop_stalls):
+            return False
     knobs = knobs or {}
     battery_reserve = max(0, min(3, int(knobs.get("battery_reserve_target", 1))))
     qm_loadout = set(ROLE_LOADOUTS.get("quartermaster", ()))
@@ -347,6 +351,127 @@ def quartermaster_needs_shop_visit(
 
 
 STOREFRONT_DEFAULT = "room.civic-exchange"  # RFC-0141 §2.2's intended site; used until a stall is recorded
+
+
+def _material_lot_totals(canonical: dict[str, Any]) -> dict[str, int]:
+    lots = canonical.get("material_lots") or []
+    by_mat: dict[str, int] = {}
+    for lot in lots:
+        if isinstance(lot, dict) and lot.get("material"):
+            mat = str(lot["material"]).upper()
+            amt = lot.get("amount") if lot.get("amount") is not None else lot.get("quantity")
+            if isinstance(amt, (int, float)) and not isinstance(amt, bool):
+                by_mat[mat] = by_mat.get(mat, 0) + int(amt)
+    return by_mat
+
+
+def craft_option_has_materials(opt: dict[str, Any], canonical: dict[str, Any]) -> bool:
+    """Verify regional material lots cover an advertised CRAFT recipe when lots are observed (#355 P04)."""
+    raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
+    recipe_id = str(raw.get("recipe_id") or (opt.get("arguments") or {}).get("recipe_id") or "").strip()
+    lots = canonical.get("material_lots")
+    if not recipe_id or recipe_id not in CRAFT_RECIPE_COSTS or not isinstance(lots, list):
+        return True
+    return _can_craft_recipe(recipe_id, _material_lot_totals(canonical))
+
+
+def can_fulfill_trade_listing(
+    opt: dict[str, Any],
+    canonical: dict[str, Any],
+    *,
+    home_org_id: str | None = None,
+    energy_floor: int = 2,
+) -> bool:
+    """True when an advertised TRADE fulfill option is non-self, non-1:1-resource-swap, and affordable (#355 P04)."""
+    if not isinstance(opt, dict):
+        return False
+    raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
+    args = opt.get("arguments") if isinstance(opt.get("arguments"), dict) else {}
+    phase = str(raw.get("phase") or args.get("phase") or "").strip().lower()
+    if phase != "fulfill":
+        return False
+    listing_id = str(raw.get("listing_id") or args.get("listing_id") or opt.get("target_id") or "").strip()
+    if not listing_id:
+        return False
+    listings = [l for l in (canonical.get("shop_listings") or []) if isinstance(l, dict)]
+    listing = next((l for l in listings if str(l.get("listing_id") or "") == listing_id), None)
+    if listing is None:
+        return True
+    if int(listing.get("fills_remaining") or 0) <= 0:
+        return False
+    me = str(canonical.get("self") or "")
+    owner = str(listing.get("owner_id") or "")
+    if owner and (owner == me or (home_org_id and owner == home_org_id)):
+        return False
+    offer = listing.get("offer_asset") if isinstance(listing.get("offer_asset"), dict) else {}
+    ask = listing.get("ask_asset") if isinstance(listing.get("ask_asset"), dict) else {}
+    if (
+        str(offer.get("kind") or "").upper() == "RESOURCE"
+        and str(ask.get("kind") or "").upper() == "RESOURCE"
+        and str(offer.get("resource") or "").lower() == str(ask.get("resource") or "").lower()
+    ):
+        return False
+    ask_kind = str(ask.get("kind") or "").upper()
+    if ask_kind == "LOT":
+        mat = str(ask.get("material") or "").upper()
+        amt = int(ask.get("amount") or 0)
+        if mat and amt > 0 and isinstance(canonical.get("material_lots"), list):
+            if _material_lot_totals(canonical).get(mat, 0) < amt:
+                return False
+    elif ask_kind == "RESOURCE" and str(ask.get("resource") or "").lower() == "energy":
+        res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
+        energy = res.get("energy")
+        amt = int(ask.get("amount") or 0)
+        if isinstance(energy, (int, float)) and energy < amt + energy_floor:
+            return False
+    elif ask_kind == "ITEM":
+        pred = ask.get("predicate") if isinstance(ask.get("predicate"), dict) else {}
+        arch = str(pred.get("archetype") or ask.get("archetype") or "")
+        min_cond = int(pred.get("min_condition") or 0)
+        if arch and isinstance(canonical.get("inventory"), list):
+            has_it = any(
+                isinstance(it, dict)
+                and it.get("archetype") == arch
+                and not it.get("equipped_slot")
+                and int(it.get("condition") or 0) >= min_cond
+                for it in canonical["inventory"]
+            )
+            if not has_it:
+                return False
+    return True
+
+
+def find_damaged_barter_stall_room(
+    world_map,
+    home_org_id: str | None = None,
+    *,
+    exclude_room: str | None = None,
+    min_condition: int = 25,
+) -> str | None:
+    """Locate a known room with a damaged barter_stall needing REPAIR/contract attention (#355 P04)."""
+    if world_map is None or not hasattr(world_map, "observed_stalls"):
+        return None
+    stalls = [
+        s for s in (world_map.observed_stalls() or [])
+        if isinstance(s, dict)
+        and s.get("room_id")
+        and s.get("room_id") != exclude_room
+        and int(s.get("condition") if s.get("condition") is not None else 100) < min_condition
+    ]
+    if not stalls:
+        return None
+    if home_org_id:
+        own = [s for s in stalls if s.get("owner_id") == home_org_id]
+        if own:
+            stalls = own
+    if exclude_room and hasattr(world_map, "distances"):
+        dist = world_map.distances(exclude_room) or {}
+        reach = [s for s in stalls if s["room_id"] in dist]
+        if not reach:
+            return None
+        reach.sort(key=lambda s: (dist[s["room_id"]], int(s.get("condition") or 0), -int(s.get("seen_seq") or 0)))
+        return str(reach[0]["room_id"])
+    return str(stalls[0]["room_id"])
 
 
 def storefront_room(world_map, home_org_id: str | None = None) -> str:
@@ -649,6 +774,154 @@ def founder_needs_exchange_visit(
     return int(treasury.get("energy") or 0) >= 6 or int(treasury.get("storage") or 0) >= 4
 
 
+_GOVERNANCE_PROFILES = frozenset({"GOVERNANCE", "PUBLISH_GOVERNANCE", "ORG_GOVERNANCE"})
+
+
+def is_governance_only_office_act(opt: dict[str, Any]) -> bool:
+    """True when an ORG_OFFICE_ACT option explicitly advertises governance publication rather than a notice."""
+    if not isinstance(opt, dict):
+        return False
+    raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
+    args = opt.get("arguments") if isinstance(opt.get("arguments"), dict) else {}
+    if raw.get("governance_rule") is not None or args.get("governance_rule") is not None:
+        return True
+    prof = str(raw.get("authority_profile") or args.get("authority_profile") or opt.get("authority_profile") or "").strip().upper()
+    if prof in _GOVERNANCE_PROFILES:
+        return True
+    for key in ("act_kind", "purpose", "mode", "subtype", "cmd", "label"):
+        val = str(raw.get(key) or opt.get(key) or "").strip().lower()
+        if "governance" in val:
+            return True
+    return False
+
+
+def is_notice_only_office_act(opt: dict[str, Any]) -> bool:
+    """True when an ORG_OFFICE_ACT option is a notice-only (or non-governance profile) offer."""
+    if not isinstance(opt, dict):
+        return True
+    if is_governance_only_office_act(opt):
+        return False
+    raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
+    args = opt.get("arguments") if isinstance(opt.get("arguments"), dict) else {}
+    prof = str(raw.get("authority_profile") or args.get("authority_profile") or opt.get("authority_profile") or "").strip().upper()
+    if prof:
+        return prof not in _GOVERNANCE_PROFILES
+    if raw.get("notice") is not None or args.get("notice") is not None:
+        return True
+    for key in ("act_kind", "purpose", "mode", "subtype"):
+        val = str(raw.get(key) or opt.get(key) or "").strip().lower()
+        if val and "governance" not in val:
+            return True
+    for key in ("cmd", "label"):
+        val = str(raw.get(key) or opt.get(key) or "").strip().lower()
+        if "notice" in val and "governance" not in val:
+            return True
+    return False
+
+
+def matching_governance_office_act_option(
+    canonical: dict[str, Any],
+    org_id: str | None,
+    options: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str, str | None] | None:
+    """Find an advertised, available governance ORG_OFFICE_ACT bound specifically to `org_id` (P01 / Noema#1040).
+
+    Returns `(option, office_id, target_id)` or `None`. Never matches another org's offer,
+    a retired/unrelated office, an unavailable/under-budget offer, or a notice-only offer.
+    """
+    if not org_id:
+        return None
+    orgs = [o for o in (canonical.get("organizations") or []) if isinstance(o, dict)]
+    org = next((o for o in orgs if o.get("org_id") == org_id), None)
+    live_offices = [
+        str(off.get("office_id"))
+        for off in ((org or {}).get("offices") or [])
+        if isinstance(off, dict) and off.get("office_id") and off.get("status") != "RETIRED"
+    ]
+    if not live_offices:
+        return None
+    live_office_set = set(live_offices)
+    office_to_org: dict[str, str] = {}
+    for row in orgs:
+        oid = str(row.get("org_id") or "")
+        if not oid:
+            continue
+        for off in row.get("offices") or []:
+            if isinstance(off, dict) and off.get("office_id"):
+                office_to_org[str(off["office_id"])] = oid
+
+    res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
+    comp = res.get("compute")
+    if isinstance(comp, (int, float)) and not isinstance(comp, bool) and comp < 1:
+        return None
+
+    for opt in options or ():
+        if not isinstance(opt, dict):
+            continue
+        raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
+        args = opt.get("arguments") if isinstance(opt.get("arguments"), dict) else {}
+        act = str(opt.get("action") or raw.get("operation") or raw.get("action") or "").upper()
+        if act != "ORG_OFFICE_ACT":
+            continue
+        if opt.get("available") is False or raw.get("available") is False:
+            continue
+        req = raw.get("requires")
+        if isinstance(req, dict) and res:
+            if any(
+                isinstance(req.get(b), (int, float))
+                and not isinstance(req.get(b), bool)
+                and isinstance(res.get(b), (int, float))
+                and not isinstance(res.get(b), bool)
+                and res[b] < req[b]
+                for b in ("energy", "attention", "compute", "storage")
+            ):
+                continue
+        if is_notice_only_office_act(opt):
+            continue
+
+        cmd_tokens = str(raw.get("cmd") or opt.get("cmd") or "").split()
+        opt_target_raw = opt.get("target_id") if opt.get("target_id") is not None else raw.get("target_id")
+        opt_target = str(opt_target_raw) if opt_target_raw else None
+
+        opt_office = None
+        for cand in (args.get("office_id"), raw.get("office_id"), opt.get("office_id"), opt_target, *cmd_tokens):
+            if isinstance(cand, str) and cand.startswith("office."):
+                opt_office = cand
+                break
+
+        opt_org = None
+        for cand in (args.get("org_id"), raw.get("org_id"), opt.get("org_id"), opt_target, *cmd_tokens):
+            if isinstance(cand, str) and cand.startswith("org."):
+                opt_org = cand
+                break
+        if opt_org is None and opt_office:
+            opt_org = office_to_org.get(opt_office)
+            if opt_org is None and opt_office.count(".") >= 3:
+                parts = opt_office.split(".")
+                opt_org = f"org.{parts[1]}.{parts[2]}"
+
+        if opt_org is not None and opt_org != org_id:
+            continue
+        if opt_office is not None and opt_office not in live_office_set:
+            continue
+        if opt_target is not None and opt_target != org_id and opt_target not in live_office_set:
+            continue
+
+        bound = (
+            opt_org == org_id
+            or (opt_office is not None and opt_office in live_office_set)
+            or opt_target == org_id
+            or (opt_target is not None and opt_target in live_office_set)
+        )
+        if raw and not bound:
+            continue
+
+        chosen_office = opt_office if (opt_office and opt_office in live_office_set) else live_offices[0]
+        chosen_target = opt_target if opt_target is not None else (None if raw else org_id)
+        return opt, chosen_office, chosen_target
+    return None
+
+
 def plan_founder_governance_and_commemorate(
     canonical: dict[str, Any],
     home_org_id: str | None,
@@ -677,40 +950,33 @@ def plan_founder_governance_and_commemorate(
                 "SELECT 1 FROM facts WHERE kind='governance_rule' AND text=?", (f"open_charter:{home_org_id}",)
             ).fetchone()
         )
-    # #355/#358: the engine advertises ORG_OFFICE_ACT only to an eligible holder, and noema-client
-    # refuses unadvertised actions before sending (actions.advertised / validate_proposal). Live m01
-    # 2026-12-02 dropped an unadvertised proposal client-side. Publish only when ORG_OFFICE_ACT is
-    # advertised in `options`, using appointment mechanism DESIGNATED. `--agency-phase2` founders are
-    # explicitly out of scope (phase2 defaults off; see OrinAdapter._phase2_plan).
-    offered = any(o.get("action") == "ORG_OFFICE_ACT" for o in options)
-    if not already_open and not mem_done and offered:
-        offices = [
-            str(off.get("office_id"))
-            for off in ((org or {}).get("offices") or [])
-            if isinstance(off, dict) and off.get("office_id") and off.get("status") != "RETIRED"
-        ]
-        if offices:
-            # Selection is not evidence that the governance rule was published.
-            proposal = _proposal(
-                "ORG_OFFICE_ACT",
-                target_id=home_org_id,
-                arguments={
-                    "org_id": home_org_id,
-                    "office_id": offices[0],
-                    "governance_rule": {
-                        "decision": {"offices": offices[:1], "quorum": 1},
-                        # Engine APPOINTMENT_MECHANISMS has no OFFICE_APPOINTED; DESIGNATED is the office-holder form.
-                        "appointment": {"mechanism": "DESIGNATED"},
-                        "jurisdiction": {"rooms": ["room.civic-exchange"], "objects": [], "members": []},
-                        "enforcement": {"operation": "PUBLISH_NOTICE"},
-                        "failure": {"on_vacancy": "SUCCEED_THEN_DECIDE", "on_deadlock": "REFUSE"},
-                        "evidence": {"record": "PUBLIC_NOTICE"},
-                        "admission_mode": "OPEN_CHARTER",
-                    },
+    # #355/#358 + P01 (Noema#1040): publish ONLY when a target-bound, non-notice-only, available
+    # governance ORG_OFFICE_ACT for `home_org_id` is advertised in `options`, using mechanism DESIGNATED.
+    # `--agency-phase2` founders are explicitly out of scope (phase2 defaults off; see OrinAdapter._phase2_plan).
+    matched = matching_governance_office_act_option(canonical, home_org_id, options)
+    if not already_open and not mem_done and matched is not None:
+        _opt, chosen_office, chosen_target = matched
+        # Selection is not evidence that the governance rule was published.
+        proposal = _proposal(
+            "ORG_OFFICE_ACT",
+            target_id=chosen_target,
+            arguments={
+                "org_id": home_org_id,
+                "office_id": chosen_office,
+                "governance_rule": {
+                    "decision": {"offices": [chosen_office], "quorum": 1},
+                    # Engine APPOINTMENT_MECHANISMS has no OFFICE_APPOINTED; DESIGNATED is the office-holder form.
+                    "appointment": {"mechanism": "DESIGNATED"},
+                    "jurisdiction": {"rooms": ["room.civic-exchange"], "objects": [], "members": []},
+                    "enforcement": {"operation": "PUBLISH_NOTICE"},
+                    "failure": {"on_vacancy": "SUCCEED_THEN_DECIDE", "on_deadlock": "REFUSE"},
+                    "evidence": {"record": "PUBLIC_NOTICE"},
+                    "admission_mode": "OPEN_CHARTER",
                 },
-            )
-            if pending is None or not pending(canonical, proposal):
-                return proposal
+            },
+        )
+        if pending is None or not pending(canonical, proposal):
+            return proposal
 
     # 2. COMMEMORATE crystallized lore attractors in the current room, once per attractor.
     if int(res.get("compute") or 0) >= 1 and any(o.get("action") == "COMMEMORATE" for o in options):

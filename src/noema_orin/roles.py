@@ -21,7 +21,8 @@ ROLES: dict[str, dict[str, object]] = {
     },
     "quartermaster": {
         "verbs": ("HARVEST", "COMMIT.HARVEST", "SHARE", "VEST", "CONSTRUCT", "BUILD_CONTRIBUTE", "SUPPLY", "RECHARGE", "REMEDIATE",
-                  "CONTRACT_POST", "CONVERT", "TRADE", "EQUIP", "UNEQUIP", "USE_ITEM", "SCRAP_ITEM", "ASSIGN_STEWARD", "BOARD"),
+                  "CONTRACT_POST", "CONTRACT_FULFILL", "CRAFT", "CONVERT", "TRADE", "EQUIP", "UNEQUIP", "USE_ITEM", "SCRAP_ITEM",
+                  "ASSIGN_STEWARD", "BOARD"),
         # D-041 + RFC-0140/0141: builds storage bays, generators, and the Compact barter_stall at Civic Exchange;
         # storefront TRADE phases (stock/withdraw/list/unlist) are strictly planner-only (_hidden_verbs).
         "builds": ("barter_stall", "storage_bay", "generator"),
@@ -60,8 +61,10 @@ ROLES: dict[str, dict[str, object]] = {
                    "rumors, and ATTEST witnessed room states. Every claim must come from something observed.",
     },
     "surveyor": {
-        "verbs": ("FOCUS", "COMMIT.FOCUS", "CONNECT", "ATTEST", "RECHARGE", "CONTRACT_FULFILL", "HARVEST", "COMMIT.HARVEST",
-                  "CONTEST_DEFEND", "SANCTION", "INVESTIGATE", "EQUIP", "UNEQUIP", "USE_ITEM", "TRADE"),
+        "verbs": ("FOCUS", "COMMIT.FOCUS", "CONNECT", "ATTEST", "RECHARGE", "REPAIR", "COMMIT.REPAIR",
+                  "CONTRACT_FULFILL", "RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE",
+                  "HARVEST", "COMMIT.HARVEST", "CONTEST_DEFEND", "SANCTION", "INVESTIGATE",
+                  "EQUIP", "UNEQUIP", "USE_ITEM", "TRADE"),
         "focus_tracks": ("explorer", "surveyor"),
         "mission": "Chart and guard the Reach: MOVE to the least recently visited room, map lots, stalls, scars, lore "
                    "attractors, and open contests into shared memory, harvest edge salvage, defend Compact assets via "

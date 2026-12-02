@@ -402,9 +402,10 @@ class SpeakerCivicRoutingTests(unittest.TestCase):
                             "action": "ORG_OFFICE_ACT",
                             "operation": "ORG_OFFICE_ACT",
                             "verb": "COMMIT",
-                            "authority_profile": "PUBLISH_NOTICE",
                             "org_id": ORG,
+                            "office_id": "office.notice.1",
                             "target_id": ORG,
+                            "label": "Publish governance rule",
                             "available": True,
                         },
                         {"action": "WAIT", "available": True},
@@ -607,6 +608,722 @@ class SpeakerCivicRoutingTests(unittest.TestCase):
                 self.assertEqual(ad.last_playbook_state, "SPEAKER_SEEK_CIVIC_WORK")
                 validated = validate_proposal(prop, obs, policy)
                 self.assertEqual((validated.command, validated.arguments["direction"]), ("MOVE", "south"))
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+    def test_speaker_does_not_hijack_notice_only_office_act_for_governance(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        with tempfile.TemporaryDirectory() as d:
+            ad = _make_adapter("speaker", d)
+            try:
+                ad.memory.remember("Salvage Cache holds 195 units.", kind="consequence", room="room.civic-exchange", sequence=5)
+                raw_obs = {
+                    "sequence": 61,
+                    "cycle": 12,
+                    "player_id": "player.Cantor-Speaker",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
+                    "budgets": {"energy": 10, "attention": 8, "compute": 5, "storage": 16},
+                    "organizations": [{
+                        "org_id": ORG,
+                        "my_role": "officer",
+                        "governance_rule": None,
+                        "offices": [{"office_id": "office.notice.1", "authority_profile": "PUBLISH_NOTICE", "status": "OCCUPIED"}],
+                    }],
+                    "affordances": [
+                        {
+                            "action": "ORG_OFFICE_ACT",
+                            "operation": "ORG_OFFICE_ACT",
+                            "verb": "COMMIT",
+                            "authority_profile": "PUBLISH_NOTICE",
+                            "org_id": ORG,
+                            "target_id": ORG,
+                            "cmd": f"office act {ORG} notice",
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                policy = build_policy("speaker")
+                obs = to_observation(raw_obs)
+                ctx = prepare_context(obs, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop = ad.decide(ctx)
+                self.assertEqual(prop.action, "ORG_OFFICE_ACT")
+                self.assertEqual(ad.last_playbook_state, "PUBLISH_NOTICE")
+                self.assertNotIn("governance_rule", prop.arguments or {})
+                self.assertIn("notice", prop.arguments or {})
+                validated = validate_proposal(prop, obs, policy)
+                self.assertEqual(validated.command, "COMMIT")
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+
+@unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+class QuartermasterRouting355Tests(unittest.TestCase):
+    """P04 (#355): m02 Quartermaster routing when no ready barter_stall is in room."""
+
+    def _qm(self, tmp: str) -> OrinAdapter:
+        spec = role_for("quartermaster")
+        ad = _make_adapter("quartermaster", tmp)
+        ad.builds = tuple(spec.get("builds") or ())
+        ad.health.role = "Tallow-quartermaster"
+        return ad
+
+    def test_quartermaster_routes_to_known_ready_barter_stall_and_damaged_stall(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        policy = build_policy("quartermaster")
+        with tempfile.TemporaryDirectory() as d:
+            ad = self._qm(d)
+            try:
+                # 1. Known ready barter_stall in room.archive with no live listings and enough energy -> move east.
+                ad.world_map.observe("room.civic-exchange", "Civic Exchange", 50, ["room.archive"], ["WAIT"])
+                ad.world_map.observe("room.archive", "Archive", 49, ["room.civic-exchange"], ["WAIT"])
+                ad.world_map.observe_market_and_equipment(
+                    "room.archive",
+                    "player.Vellum-Archivist",
+                    {
+                        "sequence": 49,
+                        "location": {
+                            "entities": [
+                                {"entity_id": "entity.stall-1", "infra_type": "barter_stall", "owner_id": ORG, "condition": 90}
+                            ]
+                        },
+                        "shop_listings": [],
+                    },
+                )
+                raw_ready = {
+                    "sequence": 60,
+                    "cycle": 15,
+                    "player_id": "player.Tallow-Quartermaster",
+                    "world": "world.perihelion-reach-3",
+                    "location": {
+                        "room_id": "room.civic-exchange",
+                        "name": "Civic Exchange",
+                        "entities": [],
+                        "exits": [{"direction": "east", "to_room_id": "room.archive"}],
+                    },
+                    "budgets": {"energy": 20, "attention": 8, "compute": 10, "storage": 16},
+                    "organizations": [{"org_id": ORG, "my_role": "member", "treasury": {"storage": 10, "energy": 10}}],
+                    "affordances": [
+                        {"action": "MOVE", "target_id": "east", "direction": "east", "available": True},
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_ready = to_observation(raw_ready)
+                ctx_ready = prepare_context(obs_ready, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop = ad.decide(ctx_ready)
+                self.assertEqual((prop.action, prop.target_id), ("MOVE", "east"))
+                self.assertEqual(ad.last_playbook_state, "RETURN_STOREFRONT")
+                validated = validate_proposal(prop, obs_ready, policy)
+                self.assertEqual((validated.command, validated.arguments["direction"]), ("MOVE", "east"))
+
+                # 2. Anti-loop (D-092): when energy is too low to fund a listing on arrival, do NOT ping-pong.
+                raw_low = {**raw_ready, "sequence": 61, "budgets": {"energy": 6, "attention": 8, "compute": 10, "storage": 16}}
+                obs_low = to_observation(raw_low)
+                ctx_low = prepare_context(obs_low, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop_low = ad.decide(ctx_low)
+                self.assertNotEqual(ad.last_playbook_state, "RETURN_STOREFRONT")
+                validate_proposal(prop_low, obs_low, policy)
+
+                # 3. Known damaged barter_stall (condition < 25) in room.archive + treasury can post repair contract -> route east.
+                ad.recent.clear()
+                ad.world_map.observe_market_and_equipment(
+                    "room.archive",
+                    "player.Vellum-Archivist",
+                    {
+                        "sequence": 62,
+                        "location": {
+                            "entities": [
+                                {"entity_id": "entity.stall-1", "infra_type": "barter_stall", "owner_id": ORG, "condition": 15}
+                            ]
+                        },
+                        "shop_listings": [],
+                    },
+                )
+                raw_dmg = {**raw_ready, "sequence": 63, "budgets": {"energy": 10, "attention": 8, "compute": 10, "storage": 16}}
+                obs_dmg = to_observation(raw_dmg)
+                ctx_dmg = prepare_context(obs_dmg, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop_dmg = ad.decide(ctx_dmg)
+                self.assertEqual((prop_dmg.action, prop_dmg.target_id), ("MOVE", "east"))
+                self.assertEqual(ad.last_playbook_state, "SEEK_DAMAGED_STALL")
+                validated_dmg = validate_proposal(prop_dmg, obs_dmg, policy)
+                self.assertEqual((validated_dmg.command, validated_dmg.arguments["direction"]), ("MOVE", "east"))
+
+                # 4. Upon arriving at damaged barter_stall with CONTRACT_POST advertised, posts REPAIR_TARGET contract.
+                raw_at_dmg = {
+                    "sequence": 64,
+                    "cycle": 15,
+                    "player_id": "player.Tallow-Quartermaster",
+                    "world": "world.perihelion-reach-3",
+                    "location": {
+                        "room_id": "room.archive",
+                        "name": "Archive",
+                        "entities": [{"entity_id": "entity.stall-1", "infra_type": "barter_stall", "condition": 15}],
+                        "exits": [],
+                    },
+                    "budgets": {"energy": 10, "attention": 8, "compute": 10, "storage": 16},
+                    "organizations": [{"org_id": ORG, "my_role": "member", "treasury": {"storage": 10, "energy": 10}}],
+                    "open_contracts": [],
+                    "affordances": [
+                        {
+                            "action": "CONTRACT_POST",
+                            "operation": "CONTRACT_POST",
+                            "verb": "COMMIT",
+                            "org_id": ORG,
+                            "target_id": ORG,
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_at_dmg = to_observation(raw_at_dmg)
+                ctx_at_dmg = prepare_context(obs_at_dmg, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop_cp = ad.decide(ctx_at_dmg)
+                self.assertEqual(prop_cp.action, "CONTRACT_POST")
+                self.assertEqual(prop_cp.arguments["contract_kind"], "REPAIR_TARGET")
+                self.assertEqual(prop_cp.arguments["entity_id"], "entity.stall-1")
+                self.assertEqual(ad.last_playbook_state, "CONTRACT_BARTER_STALL")
+                self.assertEqual(validate_proposal(prop_cp, obs_at_dmg, policy).arguments["operation"], "CONTRACT_POST")
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+    def test_quartermaster_constructs_barter_stall_when_advertised_and_affordable(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        policy = build_policy("quartermaster")
+        with tempfile.TemporaryDirectory() as d:
+            ad = self._qm(d)
+            try:
+                raw_obs = {
+                    "sequence": 70,
+                    "cycle": 16,
+                    "player_id": "player.Tallow-Quartermaster",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
+                    "budgets": {"energy": 12, "attention": 8, "compute": 10, "storage": 8},
+                    "organizations": [{"org_id": ORG, "my_role": "member", "treasury": {"storage": 5, "energy": 0}}],
+                    "affordances": [
+                        {
+                            "action": "BUILD",
+                            "verb": "BUILD",
+                            "operation": "CONSTRUCT",
+                            "class": "barter_stall",
+                            "requires": {"energy": 6},
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs = to_observation(raw_obs)
+                ctx = prepare_context(obs, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop = ad.decide(ctx)
+                self.assertEqual(prop.action, "CONSTRUCT")
+                self.assertEqual(prop.arguments.get("class"), "barter_stall")
+                self.assertEqual(ad.last_playbook_state, "CONSTRUCT_BARTER_STALL")
+                validated = validate_proposal(prop, obs, policy)
+                self.assertEqual(validated.command, "BUILD")
+                self.assertEqual(validated.arguments["operation"], "CONSTRUCT")
+                self.assertEqual(validated.arguments["class"], "barter_stall")
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+    def test_quartermaster_participates_in_advertised_contract_fulfill_craft_and_trade_fulfill(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        policy = build_policy("quartermaster")
+        with tempfile.TemporaryDirectory() as d:
+            ad = self._qm(d)
+            try:
+                # 1. Advertised CONTRACT_FULFILL -> picked and validated.
+                raw_cf = {
+                    "sequence": 80,
+                    "cycle": 18,
+                    "player_id": "player.Tallow-Quartermaster",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.relay-quarter", "name": "Relay Quarter", "entities": [], "exits": []},
+                    "budgets": {"energy": 10, "attention": 8, "compute": 10, "storage": 12},
+                    "affordances": [
+                        {
+                            "action": "CONTRACT_FULFILL",
+                            "operation": "CONTRACT_FULFILL",
+                            "verb": "COMMIT",
+                            "contract_id": "contract.42",
+                            "target_id": "contract.42",
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_cf = to_observation(raw_cf)
+                ctx_cf = prepare_context(obs_cf, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_cf = ad.decide(ctx_cf)
+                self.assertEqual((p_cf.action, p_cf.target_id), ("CONTRACT_FULFILL", "contract.42"))
+                self.assertEqual(ad.last_playbook_state, "QUARTERMASTER_CONTRACT_FULFILL")
+                self.assertEqual(validate_proposal(p_cf, obs_cf, policy).arguments["operation"], "CONTRACT_FULFILL")
+
+                # 2. Anti-loop: repeating same contract_id in recent[-3:] is skipped (does not spin).
+                raw_cf2 = {**raw_cf, "sequence": 81}
+                obs_cf2 = to_observation(raw_cf2)
+                ctx_cf2 = prepare_context(obs_cf2, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_cf2 = ad.decide(ctx_cf2)
+                self.assertNotEqual(ad.last_playbook_state, "QUARTERMASTER_CONTRACT_FULFILL")
+
+                # 3. Advertised CRAFT with missing regional material lots -> skipped cleanly.
+                raw_craft_miss = {
+                    "sequence": 82,
+                    "cycle": 18,
+                    "player_id": "player.Tallow-Quartermaster",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.workshop", "name": "Workshop", "entities": [], "exits": []},
+                    "budgets": {"energy": 10, "attention": 8, "compute": 10, "storage": 12},
+                    "material_lots": [{"material": "SALVAGE_COMPOSITE", "amount": 2, "grade": "SOUND"}],
+                    "affordances": [
+                        {
+                            "action": "CRAFT",
+                            "operation": "CRAFT",
+                            "verb": "COMMIT",
+                            "recipe_id": "power_cell",
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_cm = to_observation(raw_craft_miss)
+                ctx_cm = prepare_context(obs_cm, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_cm = ad.decide(ctx_cm)
+                self.assertNotEqual(ad.last_playbook_state, "QUARTERMASTER_CRAFT")
+
+                # 4. Advertised CRAFT with sufficient SILICA_CELL -> picked and validated.
+                raw_craft_ok = {
+                    **raw_craft_miss,
+                    "sequence": 83,
+                    "material_lots": [{"material": "SILICA_CELL", "amount": 3, "grade": "SOUND"}],
+                }
+                obs_co = to_observation(raw_craft_ok)
+                ctx_co = prepare_context(obs_co, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_co = ad.decide(ctx_co)
+                self.assertEqual(p_co.action, "CRAFT")
+                self.assertEqual(p_co.arguments.get("recipe_id"), "power_cell")
+                self.assertEqual(ad.last_playbook_state, "QUARTERMASTER_CRAFT")
+                self.assertEqual(validate_proposal(p_co, obs_co, policy).arguments["operation"], "CRAFT")
+
+                # 5. Advertised TRADE fulfill rejects 1:1 energy swap & P2P propose, accepts real lot/item fulfill.
+                raw_trade = {
+                    "sequence": 84,
+                    "cycle": 18,
+                    "player_id": "player.Tallow-Quartermaster",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.market", "name": "Market", "entities": [], "exits": []},
+                    "budgets": {"energy": 12, "attention": 8, "compute": 10, "storage": 10},
+                    "material_lots": [{"material": "FERROUS_ORE", "amount": 4, "grade": "SOUND"}],
+                    "shop_listings": [
+                        {
+                            "listing_id": "listing.swap1to1",
+                            "stall_id": "entity.other-stall",
+                            "owner_id": "player.other",
+                            "listing_kind": "BUY_ORDER",
+                            "offer_asset": {"kind": "RESOURCE", "resource": "energy", "amount": 3},
+                            "ask_asset": {"kind": "RESOURCE", "resource": "energy", "amount": 3},
+                            "fills_remaining": 1,
+                        },
+                        {
+                            "listing_id": "listing.good",
+                            "stall_id": "entity.other-stall",
+                            "owner_id": "player.other",
+                            "listing_kind": "SELL_OFFER",
+                            "offer_asset": {"kind": "ITEM", "archetype": "power_cell", "count": 1},
+                            "ask_asset": {"kind": "LOT", "material": "FERROUS_ORE", "amount": 3},
+                            "fills_remaining": 1,
+                        },
+                    ],
+                    "affordances": [
+                        {
+                            "action": "TRADE",
+                            "operation": "TRADE",
+                            "phase": "propose",
+                            "target_id": "player.other",
+                            "available": True,
+                        },
+                        {
+                            "action": "TRADE",
+                            "operation": "TRADE",
+                            "phase": "fulfill",
+                            "listing_id": "listing.swap1to1",
+                            "stall_id": "entity.other-stall",
+                            "target_id": "listing.swap1to1",
+                            "available": True,
+                        },
+                        {
+                            "action": "TRADE",
+                            "operation": "TRADE",
+                            "phase": "fulfill",
+                            "listing_id": "listing.good",
+                            "stall_id": "entity.other-stall",
+                            "target_id": "listing.good",
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_tr = to_observation(raw_trade)
+                ctx_tr = prepare_context(obs_tr, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_tr = ad.decide(ctx_tr)
+                self.assertEqual(p_tr.action, "TRADE")
+                self.assertEqual(p_tr.arguments.get("phase"), "fulfill")
+                self.assertEqual(p_tr.arguments.get("listing_id"), "listing.good")
+                self.assertEqual(ad.last_playbook_state, "QUARTERMASTER_TRADE_FULFILL")
+                validated_tr = validate_proposal(p_tr, obs_tr, policy)
+                self.assertEqual((validated_tr.command, validated_tr.arguments["phase"]), ("TRADE", "fulfill"))
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+
+@unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+class SurveyorRouting355Tests(unittest.TestCase):
+    """P04 (#355): m06 Surveyor useful-work participation, attention recovery, and target routing."""
+
+    def _surveyor(self, tmp: str) -> OrinAdapter:
+        ad = _make_adapter("surveyor", tmp)
+        ad.explorer = True
+        ad.health.role = "Perigee-surveyor"
+        return ad
+
+    def test_surveyor_participates_in_advertised_repair_contract_fulfill_and_reconstruct_publish(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        policy = build_policy("surveyor")
+        with tempfile.TemporaryDirectory() as d:
+            ad = self._surveyor(d)
+            try:
+                # 1. Advertised CONTRACT_FULFILL -> picked and validated.
+                raw_cf = {
+                    "sequence": 90,
+                    "cycle": 20,
+                    "player_id": "player.Perigee-Surveyor",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.relay-quarter", "name": "Relay Quarter", "entities": [], "exits": []},
+                    "budgets": {"energy": 10, "attention": 8, "compute": 8, "storage": 10},
+                    "affordances": [
+                        {
+                            "action": "CONTRACT_FULFILL",
+                            "operation": "CONTRACT_FULFILL",
+                            "verb": "COMMIT",
+                            "contract_id": "contract.77",
+                            "target_id": "contract.77",
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_cf = to_observation(raw_cf)
+                ctx_cf = prepare_context(obs_cf, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_cf = ad.decide(ctx_cf)
+                self.assertEqual((p_cf.action, p_cf.target_id), ("CONTRACT_FULFILL", "contract.77"))
+                self.assertEqual(ad.last_playbook_state, "SURVEYOR_CONTRACT_FULFILL")
+                self.assertEqual(validate_proposal(p_cf, obs_cf, policy).arguments["operation"], "CONTRACT_FULFILL")
+
+                # 2. Advertised REPAIR (unclaimed) -> picked and validated.
+                raw_rep = {
+                    "sequence": 91,
+                    "cycle": 20,
+                    "player_id": "player.Perigee-Surveyor",
+                    "world": "world.perihelion-reach-3",
+                    "location": {
+                        "room_id": "room.relay-quarter",
+                        "name": "Relay Quarter",
+                        "entities": [{"entity_id": "entity.relay-9", "entity_type": "INFRASTRUCTURE", "condition": 45}],
+                        "exits": [],
+                    },
+                    "budgets": {"energy": 10, "attention": 8, "compute": 8, "storage": 10},
+                    "affordances": [
+                        {
+                            "action": "REPAIR",
+                            "operation": "REPAIR",
+                            "verb": "COMMIT",
+                            "entity_id": "entity.relay-9",
+                            "target_id": "entity.relay-9",
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_rep = to_observation(raw_rep)
+                ctx_rep = prepare_context(obs_rep, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_rep = ad.decide(ctx_rep)
+                self.assertEqual((p_rep.action, p_rep.target_id), ("REPAIR", "entity.relay-9"))
+                self.assertEqual(ad.last_playbook_state, "SURVEYOR_REPAIR")
+                self.assertEqual(validate_proposal(p_rep, obs_rep, policy).arguments["operation"], "REPAIR")
+
+                # 2b. Advisory lease guard: REPAIR target claimed by another cohort member is skipped.
+                ad.world_map.release_claim("entity.relay-9")
+                self.assertTrue(ad.world_map.claim_target("entity.relay-9", "player.Rivet-Custodian", "REPAIR", 91))
+                raw_rep_claimed = {**raw_rep, "sequence": 91}
+                obs_rep_c = to_observation(raw_rep_claimed)
+                ctx_rep_c = prepare_context(obs_rep_c, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_rep_c = ad.decide(ctx_rep_c)
+                self.assertNotEqual(ad.last_playbook_state, "SURVEYOR_REPAIR")
+
+                # 3. Advertised RECONSTRUCT_PUBLISH on unpublished scar -> picked and validated.
+                raw_pub = {
+                    "sequence": 92,
+                    "cycle": 20,
+                    "player_id": "player.Perigee-Surveyor",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.archive", "name": "Archive", "entities": [], "exits": []},
+                    "budgets": {"energy": 10, "attention": 6, "compute": 8, "storage": 16},
+                    "scars": [{"scar_id": "scar.new", "strength": 0.5, "published": False}],
+                    "affordances": [
+                        {
+                            "action": "RECONSTRUCT_PUBLISH",
+                            "operation": "RECONSTRUCT_PUBLISH",
+                            "verb": "COMMIT",
+                            "subject_ref": "scar.new",
+                            "target_id": "scar.new",
+                            "available": True,
+                        },
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_pub = to_observation(raw_pub)
+                ctx_pub = prepare_context(obs_pub, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_pub = ad.decide(ctx_pub)
+                self.assertEqual(p_pub.action, "RECONSTRUCT_PUBLISH")
+                self.assertEqual(ad.last_playbook_state, "SURVEYOR_RECONSTRUCT_PUBLISH")
+                self.assertEqual(validate_proposal(p_pub, obs_pub, policy).arguments["operation"], "RECONSTRUCT_PUBLISH")
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+    def test_surveyor_reconstruct_supersede_only_on_evidence_gain_no_loop(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        policy = build_policy("surveyor")
+        with tempfile.TemporaryDirectory() as d:
+            ad = self._surveyor(d)
+            try:
+                ad.memory.remember("scar.5", kind="published", room="room.archive", sequence=10)
+                ad.memory.remember("revised:scar.5", kind="published", room="room.archive", sequence=12)
+                ad.memory.remember("scar.5|conf=0.400|status=PUBLISHED|strength=0.5", kind="subject_state", room=None, sequence=12)
+                ad.memory.remember("scar.5|conf=0.4000|ev=1|status=PUBLISHED", kind="subject_evidence", room=None, sequence=12)
+
+                def _raw(seq: int, expected_conf: float, ev: int) -> dict:
+                    return {
+                        "sequence": seq,
+                        "cycle": 22,
+                        "player_id": "player.Perigee-Surveyor",
+                        "world": "world.perihelion-reach-3",
+                        "location": {"room_id": "room.archive", "name": "Archive", "entities": [], "exits": []},
+                        "budgets": {"energy": 10, "attention": 6, "compute": 8, "storage": 16},
+                        "scars": [{"scar_id": "scar.5", "strength": 0.5, "reconstruction_confidence": 0.4, "status": "PUBLISHED"}],
+                        "affordances": [
+                            {
+                                "action": "RECONSTRUCT_SUPERSEDE",
+                                "operation": "RECONSTRUCT_SUPERSEDE",
+                                "verb": "COMMIT",
+                                "subject_ref": "scar.5",
+                                "target_id": "scar.5",
+                                "expected_confidence": expected_conf,
+                                "evidence_count": ev,
+                                "available": True,
+                            },
+                            {"action": "WAIT", "available": True},
+                        ],
+                    }
+
+                # Identical evidence -> suppressed, no loop.
+                obs_same = to_observation(_raw(95, 0.4, 1))
+                ctx_same = prepare_context(obs_same, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_same = ad.decide(ctx_same)
+                self.assertNotEqual(p_same.action, "RECONSTRUCT_SUPERSEDE")
+
+                # Strictly higher evidence/confidence -> unlocked and validated.
+                obs_gain = to_observation(_raw(96, 0.85, 2))
+                ctx_gain = prepare_context(obs_gain, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    p_gain = ad.decide(ctx_gain)
+                self.assertEqual(p_gain.action, "RECONSTRUCT_SUPERSEDE")
+                self.assertEqual(ad.last_playbook_state, "SURVEYOR_RECONSTRUCT_SUPERSEDE")
+                self.assertEqual(validate_proposal(p_gain, obs_gain, policy).arguments["operation"], "RECONSTRUCT_SUPERSEDE")
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+    def test_surveyor_recovers_attention_or_recharges_when_reconstruct_blocked_instead_of_moving(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        policy = build_policy("surveyor")
+        with tempfile.TemporaryDirectory() as d:
+            ad = self._surveyor(d)
+            try:
+                ad.world_map.observe("room.archive", "Archive", 50, ["room.depot"], ["RECONSTRUCT_PUBLISH"])
+                ad.world_map.observe("room.depot", "Depot", 40, ["room.archive"], ["WAIT"])
+
+                # 1. Blocked solely on attention (even with empty hold and 3 consecutive WAITs) -> rests via WAIT, never burns MOVE!
+                for step_i, att_now in enumerate((0, 2, 4)):
+                    raw_att = {
+                        "sequence": 100 + step_i,
+                        "cycle": 25 + step_i,
+                        "player_id": "player.Perigee-Surveyor",
+                        "world": "world.perihelion-reach-3",
+                        "location": {
+                            "room_id": "room.archive",
+                            "name": "Archive",
+                            "entities": [],
+                            "exits": [{"direction": "north", "to_room_id": "room.depot"}],
+                        },
+                        "budgets": {"energy": 10, "attention": att_now, "compute": 8, "storage": 16},
+                        "scars": [{"scar_id": "scar.unpub", "strength": 0.6}],
+                        "affordances": [
+                            {
+                                "action": "RECONSTRUCT_PUBLISH",
+                                "operation": "RECONSTRUCT_PUBLISH",
+                                "verb": "COMMIT",
+                                "subject_ref": "scar.unpub",
+                                "target_id": "scar.unpub",
+                                "requires": {"attention": 6},
+                                "available": False,
+                                "reason": "Not enough attention.",
+                            },
+                            {"action": "MOVE", "target_id": "north", "direction": "north", "available": True},
+                            {"action": "WAIT", "available": True},
+                        ],
+                    }
+                    obs_att = to_observation(raw_att)
+                    ctx_att = prepare_context(obs_att, [], policy)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        prop_att = ad.decide(ctx_att)
+                    self.assertEqual(prop_att.action, "WAIT", f"turn {step_i} att={att_now}")
+                    self.assertEqual(ad.last_playbook_state, "SURVEYOR_RECOVER_ATTENTION")
+                    self.assertEqual(validate_proposal(prop_att, obs_att, policy).command, "WAIT")
+
+                # 2. Blocked on energy with a ready generator offering RECHARGE -> uses RECHARGE!
+                raw_en = {
+                    "sequence": 110,
+                    "cycle": 28,
+                    "player_id": "player.Perigee-Surveyor",
+                    "world": "world.perihelion-reach-3",
+                    "location": {
+                        "room_id": "room.generator-hall",
+                        "name": "Generator Hall",
+                        "entities": [{"entity_id": "entity.gen-1", "infra_type": "generator", "condition": 90}],
+                        "exits": [{"direction": "south", "to_room_id": "room.archive"}],
+                    },
+                    "budgets": {"energy": 4, "attention": 6, "compute": 8, "storage": 16},
+                    "scars": [{"scar_id": "scar.gen", "strength": 0.5}],
+                    "affordances": [
+                        {
+                            "action": "RECONSTRUCT",
+                            "operation": "RECONSTRUCT",
+                            "verb": "COMMIT",
+                            "subject_ref": "scar.gen",
+                            "target_id": "scar.gen",
+                            "requires": {"energy": 6},
+                            "available": False,
+                            "reason": "Not enough energy.",
+                        },
+                        {
+                            "action": "RECHARGE",
+                            "operation": "RECHARGE",
+                            "entity_id": "entity.gen-1",
+                            "target_id": "entity.gen-1",
+                            "available": True,
+                        },
+                        {"action": "MOVE", "target_id": "south", "direction": "south", "available": True},
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs_en = to_observation(raw_en)
+                ctx_en = prepare_context(obs_en, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop_en = ad.decide(ctx_en)
+                self.assertEqual(prop_en.action, "RECHARGE")
+                self.assertEqual(ad.last_playbook_state, "SURVEYOR_RECOVER_RECHARGE")
+                self.assertEqual(validate_proposal(prop_en, obs_en, policy).command, "RECHARGE")
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
+    def test_surveyor_routes_toward_unpublished_subjects_or_damaged_infra_when_attention_sufficient(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.players import build_policy
+
+        policy = build_policy("surveyor")
+        with tempfile.TemporaryDirectory() as d:
+            ad = self._surveyor(d)
+            try:
+                ad.world_map.observe("room.hub", "Hub", 50, ["room.quiet", "room.scarred"], ["WAIT"])
+                ad.world_map.observe("room.quiet", "Quiet", 10, ["room.hub"], ["WAIT"])  # older (least_recent would pick this!)
+                ad.world_map.observe("room.scarred", "Scarred", 48, ["room.hub"], ["RECONSTRUCT_PUBLISH"])
+                ad.world_map.observe_deep_time("room.scarred", {"sequence": 48, "scars": [{"scar_id": "scar.fresh", "strength": 0.5}]})
+
+                raw_obs = {
+                    "sequence": 120,
+                    "cycle": 30,
+                    "player_id": "player.Perigee-Surveyor",
+                    "world": "world.perihelion-reach-3",
+                    "location": {
+                        "room_id": "room.hub",
+                        "name": "Hub",
+                        "entities": [],
+                        "exits": [
+                            {"direction": "west", "to_room_id": "room.quiet"},
+                            {"direction": "east", "to_room_id": "room.scarred"},
+                        ],
+                    },
+                    "budgets": {"energy": 10, "attention": 6, "compute": 8, "storage": 16},
+                    "affordances": [
+                        {"action": "MOVE", "target_id": "west", "direction": "west", "available": True},
+                        {"action": "MOVE", "target_id": "east", "direction": "east", "available": True},
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs = to_observation(raw_obs)
+                ctx = prepare_context(obs, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop = ad.decide(ctx)
+                # Picks east (unpublished scar) over west (older quiet room).
+                self.assertEqual((prop.action, prop.target_id), ("MOVE", "east"))
+                self.assertEqual(ad.last_playbook_state, "SURVEYOR_SEEK_USEFUL_WORK")
+                validated = validate_proposal(prop, obs, policy)
+                self.assertEqual((validated.command, validated.arguments["direction"]), ("MOVE", "east"))
             finally:
                 ad.memory.close()
                 ad.world_map.close()
