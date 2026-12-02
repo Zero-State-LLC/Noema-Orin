@@ -13,7 +13,7 @@ import tempfile
 from typing import Mapping
 from urllib.parse import urlsplit
 
-SUPPORTED_CLIENT_VERSIONS = frozenset({"0.3.2"})
+SUPPORTED_CLIENT_VERSIONS = frozenset({"0.3.2", "0.3.3"})
 
 _SELECTORS = (
     "NOEMA_TOKEN", "NOEMA_SERVER", "NOEMA_CONFIG_DIR", "NOEMA_WORLD_ID",
