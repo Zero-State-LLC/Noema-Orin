@@ -1,4 +1,4 @@
-"""m01 Aphelia-Founder declarative playbook: WELCOME -> GOVERNANCE -> CONTRACTS -> EXCHANGE."""
+"""m01 Aphelia-Founder playbook: WELCOME -> COMMEMORATE -> CONTRACTS -> EXCHANGE."""
 
 from __future__ import annotations
 
@@ -20,11 +20,11 @@ def run_founder_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     if eq is not None:
         return eq
     home_id = home_org(ctx.canonical)
-    gov_prop = plan_founder_governance_and_commemorate(
+    lore_prop = plan_founder_governance_and_commemorate(
         ctx.canonical, home_id, ad.memory, ctx.options, pending=getattr(ad, "_pending", None))
-    if gov_prop is not None and hasattr(gov_prop, "action"):
+    if lore_prop is not None and hasattr(lore_prop, "action"):
         ad.dwell = 0
-        return PlaybookResult("GOVERNANCE_OR_COMMEMORATE", gov_prop)
+        return PlaybookResult("COMMEMORATE", lore_prop)
     contract_prop = plan_civic_contract("founder", ctx.canonical, home_id, world_map=ad.world_map)
     if contract_prop is not None and hasattr(contract_prop, "action"):
         ad.dwell = 0

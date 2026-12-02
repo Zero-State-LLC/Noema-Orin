@@ -196,18 +196,13 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
             }],
         }
         self.assertIsNone(plan_founder_governance_and_commemorate(canon, "org.compact.1", None, [{"action": "WAIT"}]))
-        p = plan_founder_governance_and_commemorate(canon, "org.compact.1", None, [{"action": "ORG_OFFICE_ACT"}])
-        self.assertIsNotNone(p)
-        act = p.action if hasattr(p, "action") else p["action"]
-        args = p.arguments if hasattr(p, "arguments") else p["arguments"]
-        self.assertEqual(act, "ORG_OFFICE_ACT")
-        rule = args["governance_rule"]
-        # #358 (F3): exact mechanism assertion so a CONSENSUS or RULE_BASED mutant fails immediately.
-        self.assertEqual(rule["appointment"]["mechanism"], "DESIGNATED")
+        self.assertIsNone(plan_founder_governance_and_commemorate(
+            canon, "org.compact.1", None, [{"action": "ORG_OFFICE_ACT"}]
+        ))
 
     @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
-    def test_founder_advertised_governance_passes_real_noema_client_validate_proposal(self):
-        # #358 (F1): end-to-end proof through real OrinAdapter + noema_client validate_proposal.
+    def test_founder_ignores_ambiguous_office_offer_through_real_sdk(self):
+        # A bare same-organization office offer is not publication permission.
         import contextlib
         import io
         from noema_client.actions import validate_proposal
@@ -261,14 +256,8 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             proposal = adapter.decide(ctx)
         self.assertIsNotNone(proposal)
-        self.assertEqual(proposal.action, "ORG_OFFICE_ACT")
-        self.assertEqual(proposal.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
-        self.assertEqual(proposal.arguments["governance_rule"]["admission_mode"], "OPEN_CHARTER")
-
-        validated = validate_proposal(proposal, obs, policy)
-        self.assertEqual(validated.command, "COMMIT")
-        self.assertEqual(validated.arguments["operation"], "ORG_OFFICE_ACT")
-        self.assertEqual(validated.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
+        self.assertEqual(proposal.action, "WAIT")
+        self.assertEqual(validate_proposal(proposal, obs, policy).command, "WAIT")
 
     @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
     def test_founder_unadvertised_governance_stays_fail_closed_on_official_client(self):
@@ -337,8 +326,7 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
 
     @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
     def test_founder_phase2_default_off_and_explicitly_out_of_scope_when_enabled(self):
-        # #358 (F2 / Q12): default founder has phase2_enabled=False and emits advertised governance;
-        # `--agency-phase2` founders are explicitly out of scope and remain guarded by Phase II gates.
+        # Default founder keeps governance paused; Phase II remains separately gated.
         import contextlib
         import io
         import json
@@ -377,7 +365,7 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
             ],
         }
 
-        # Default (phase2 off): founder publishes advertised governance with DESIGNATED.
+        # Default (phase2 off): an ambiguous office offer does not enable publication.
         default_ad = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
         default_ad.allowed = frozenset(spec["allow"])
         default_ad.verbs = set(spec["verbs"])
@@ -386,8 +374,7 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             p_default = default_ad.decide({"canonical": obs})
         self.assertIsNotNone(p_default)
-        self.assertEqual(p_default.action, "ORG_OFFICE_ACT")
-        self.assertEqual(p_default.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
+        self.assertEqual(p_default.action, "WAIT")
 
         # Phase II enabled (out of scope for #358): guarded by Phase II charter/steward boundary.
         with tempfile.TemporaryDirectory() as d:
@@ -433,16 +420,11 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
                     ],
                     "lore_attractors": [{"attractor_id": "lore.9", "label": "first relay", "basin": "crystallized"}],
                 }
-                p1 = plan_founder_governance_and_commemorate(
+                self.assertIsNone(plan_founder_governance_and_commemorate(
                     canon_gov, "org.compact.1", mem, [{"action": "ORG_OFFICE_ACT"}]
-                )
-                act1 = p1.action if hasattr(p1, "action") else p1["action"]
-                args1 = p1.arguments if hasattr(p1, "arguments") else p1["arguments"]
-                self.assertEqual(act1, "ORG_OFFICE_ACT")
-                self.assertEqual(args1["office_id"], "office.notice.1")
-                self.assertEqual(args1["governance_rule"]["admission_mode"], "OPEN_CHARTER")
+                ))
 
-                # This is only another proposal, not an observed publication.
+                # This is only a proposal, not an observed commemoration.
                 p2 = plan_founder_governance_and_commemorate(
                     canon_gov, "org.compact.1", mem, [{"action": "COMMEMORATE", "target_id": "lore.9"}]
                 )

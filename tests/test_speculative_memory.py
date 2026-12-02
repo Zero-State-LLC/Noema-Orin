@@ -48,10 +48,7 @@ class SpeculativeMemoryTests(unittest.TestCase):
     def test_unsent_or_refused_founder_proposals_remain_eligible(self):
         # Neither leaving a proposal unsent nor a refusal gives this pure helper
         # successful outcome evidence. Calling it again must offer the same act.
-        for action, kind, text in (
-            ("ORG_OFFICE_ACT", "governance_rule", "open_charter:org.1"),
-            ("COMMEMORATE", "commemorated", "lore.1"),
-        ):
+        for action, kind, text in (("COMMEMORATE", "commemorated", "lore.1"),):
             for outcome in ("unsent", "refused"):
                 with self.subTest(action=action, outcome=outcome):
                     first = self.founder(action)
@@ -75,12 +72,8 @@ class SpeculativeMemoryTests(unittest.TestCase):
                     self.assert_marker_absent("commemorated", "scar.1")
 
     def test_confirmed_completion_markers_still_suppress_duplicates(self):
-        for action, kind, text in (
-            ("ORG_OFFICE_ACT", "governance_rule", "open_charter:org.1"),
-            ("COMMEMORATE", "commemorated", "lore.1"),
-        ):
-            self.memory.remember(text, kind=kind, room=None, sequence=41)
-            self.assertIsNone(self.founder(action))
+        self.memory.remember("lore.1", kind="commemorated", room=None, sequence=41)
+        self.assertIsNone(self.founder("COMMEMORATE"))
         self.canonical["scars"] = [{"scar_id": "scar.1", "fossilized": True}]
         self.memory.remember("scar.1", kind="commemorated", room="room.civic-exchange", sequence=41)
         if importlib.util.find_spec("noema_client"):

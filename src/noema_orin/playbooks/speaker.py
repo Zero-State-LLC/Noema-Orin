@@ -25,25 +25,12 @@ def _speaker_org_id(canonical: dict, options: list[dict]) -> str | None:
     return str(orgs[0]["org_id"]) if orgs else None
 
 
-def _is_org_officer(canonical: dict, org_id: str | None) -> bool:
-    if not org_id:
-        return False
-    for org in canonical.get("organizations") or []:
-        if isinstance(org, dict) and org.get("org_id") == org_id:
-            return str(org.get("my_role") or "").lower() in ("founder", "officer")
-    return False
-
-
 def run_speaker_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     from noema_client.types import ActionProposal
 
     from ..orin_adapter import _can_afford_move, _proposal, grounded_market_and_contract_digest
     from ..planner import home_org
-    from ..shop_planner import (
-        plan_civic_contract,
-        plan_founder_governance_and_commemorate,
-        storefront_room,
-    )
+    from ..shop_planner import plan_civic_contract, storefront_room
 
     ad = ctx.adapter
     canonical = ctx.canonical
@@ -54,27 +41,9 @@ def run_speaker_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     if eq is not None:
         return eq
 
-    # #355 (Noema-Specs#492): institution notices stay NOT_COMPUTABLE. Prioritize eligible advertised
-    # civic/governance or contract work (all strictly advertised so they pass noema_client validate_proposal).
+    # #355 (Noema-Specs#492): institution notices stay NOT_COMPUTABLE.
+    # Prioritize eligible advertised civic or contract work.
     org_id = _speaker_org_id(canonical, options)
-    if org_id and _is_org_officer(canonical, org_id):
-        gov_opt = next(
-            (
-                o for o in options
-                if o["action"] == "ORG_OFFICE_ACT"
-                and (o.get("arguments") or {}).get("org_id", o.get("target_id")) in (None, org_id)
-            ),
-            None,
-        )
-        if gov_opt is not None:
-            gov_prop = plan_founder_governance_and_commemorate(
-                canonical, org_id, ad.memory, [gov_opt], pending=pending
-            )
-            if gov_prop is not None and getattr(gov_prop, "action", None) == "ORG_OFFICE_ACT":
-                if gov_opt.get("target_id") is None:
-                    gov_prop.target_id = None
-                ad.dwell = 0
-                return PlaybookResult("SPEAKER_GOVERNANCE", gov_prop)
 
     for opt in options:
         if opt["action"] != "CONTRACT_FULFILL":
