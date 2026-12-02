@@ -677,12 +677,12 @@ def plan_founder_governance_and_commemorate(
                 "SELECT 1 FROM facts WHERE kind='governance_rule' AND text=?", (f"open_charter:{home_org_id}",)
             ).fetchone()
         )
-    # #355: the engine advertises ORG_OFFICE_ACT only to a PUBLISH_NOTICE office holder, but accepts a
-    # governance_rule from any founder/officer (world-actions isOrgOfficer). The founder is rarely that holder.
-    founder_here = bool(org and str(org.get("my_role") or "").lower() in ("founder", "officer"))
-    can_pay = int(res.get("compute") or 0) >= 1
+    # #355: the engine advertises ORG_OFFICE_ACT only to a PUBLISH_NOTICE office holder. It would accept a
+    # governance_rule from any founder/officer, but noema-client 0.3.2 refuses unadvertised actions before
+    # sending (actions.advertised). Live m01 2026-12-02: the proposal was dropped client-side. So publish only
+    # when offered; enabling the founder needs an engine affordance (see #355).
     offered = any(o.get("action") == "ORG_OFFICE_ACT" for o in options)
-    if not already_open and not mem_done and (offered or (founder_here and can_pay)):
+    if not already_open and not mem_done and offered:
         offices = [
             str(off.get("office_id"))
             for off in ((org or {}).get("offices") or [])
