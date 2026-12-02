@@ -180,6 +180,46 @@ class UsefulOutcomeSpec492BoundaryTests(unittest.TestCase):
 
 @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
 class ArchivistRoutingAndSupersedeTests(unittest.TestCase):
+    def test_archivist_takes_first_hop_to_unpublished_subject_over_revisit(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_client.policy import ClientPolicy
+
+        for published, expected in ((True, "west"), (False, "east")):
+            with self.subTest(published=published), tempfile.TemporaryDirectory() as d:
+                ad = _make_adapter("archivist", d)
+                try:
+                    start, east, archive, back, west = [f"room.{r}" for r in
+                                                        ("start", "east", "archive", "back", "west")]
+                    for room, seq, exits in ((start, 55, [east, west]), (east, 50, [archive]),
+                                             (archive, 40, [back]), (back, 30, [west]),
+                                             (west, 20, [start])):
+                        ad.world_map.observe(room, room, seq, exits, ["MOVE"])
+                    ad.world_map.observe_deep_time(archive, {"sequence": 40, "scars": [
+                        {"scar_id": "scar.archive", "strength": 0.4},
+                    ]})
+                    if published:
+                        ad.memory.remember("scar.archive", kind="published", room=archive, sequence=40)
+                    obs = to_observation({
+                        "sequence": 60, "cycle": 15, "player_id": "player.Vellum-Archivist",
+                        "world": "world.perihelion-reach-3",
+                        "location": {"room_id": start, "name": "Start", "entities": [], "exits": [
+                            {"direction": direction, "to_room_id": room}
+                            for direction, room in (("east", east), ("west", west))
+                        ]},
+                        "budgets": {"energy": 10, "attention": 8, "compute": 5, "storage": 16},
+                        "affordances": [{"action": "MOVE", "available": True, "target_id": direction,
+                                         "direction": direction} for direction in ("east", "west")],
+                    })
+                    policy = ClientPolicy()
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        proposal = ad.decide(prepare_context(obs, [], policy))
+                    result = validate_proposal(proposal, obs, policy)
+                    self.assertEqual((result.command, result.arguments["direction"]), ("MOVE", expected))
+                finally:
+                    ad.memory.close()
+                    ad.world_map.close()
+
     def test_archivist_routes_toward_room_with_unpublished_subject(self):
         from noema_client.actions import validate_proposal
         from noema_client.observations import prepare_context, to_observation
