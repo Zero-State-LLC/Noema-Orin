@@ -6,7 +6,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 PYPROJECT = ROOT / "pyproject.toml"
-PINNED_SHA = "d64f7cdf5bbbc413b0f17e7873dd441df07513e1"
+PINNED_SHA = "207d21149c6406024b2b7d3fafe0bbd666f18ae1"
 
 
 class WorkflowShell(unittest.TestCase):
@@ -40,8 +40,8 @@ class ClientPinParity(unittest.TestCase):
         from noema_orin.official_client import SUPPORTED_CLIENT_VERSIONS as LOOPBACK_VERSIONS
         from noema_orin.official_isolated import SUPPORTED_CLIENT_VERSIONS as ISOLATED_VERSIONS
 
-        self.assertEqual(LOOPBACK_VERSIONS, frozenset({"0.3.2"}))
-        self.assertEqual(ISOLATED_VERSIONS, frozenset({"0.3.2"}))
+        self.assertEqual(LOOPBACK_VERSIONS, frozenset({"0.3.2", "0.3.3"}))
+        self.assertEqual(ISOLATED_VERSIONS, frozenset({"0.3.2", "0.3.3"}))
 
 
 if __name__ == "__main__":

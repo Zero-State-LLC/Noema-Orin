@@ -1,4 +1,48 @@
-# NEXT: Strategic Realignment landed — physical Orin `0.3.2` canary handoff (2026-12-01)
+# NEXT: Post-Grill Cleanup Wave & `noema-client==0.3.3` live — Orin-attached handoff (2026-12-02)
+
+## Handoff summary for Orin-attached machine (2026-12-02 07:15Z)
+
+All four NOEMA repositories, `noema-client==0.3.3` on PyPI, Supabase forward migration `20261202030000`, and live `https://noema.guru` production Worker **`43ac5b4e-134b-4857-932c-b9090b4b673d`** are **merged, deployed, verified live, and pin-synced**. **No changes have been applied to the physical Jetson Orin since the `0.3.2` fleet rollout (and `m01` `e1e487d` restart).**
+
+### Reconciled ecosystem state (`main` HEADs, 2026-12-02 07:15Z)
+
+| Repository | `main` HEAD | What landed | Alignment |
+|---|---|---|---|
+| `Zero-State-LLC/Noema-Specs` | `f05b5a5` | `#495` (closes `#490`, names `Daniel Meyer` interim Research & Ethics Steward in `PSR-2`), `#496` (live pin sync) | `live_worker_version_id: 43ac5b4e-134b-4857-932c-b9090b4b673d`, `official_client_pin: noema-client==0.3.3`, `psr1_client_version: noema-client==0.3.3` |
+| `Zero-State-LLC/Noema` | `d216f14` | `#1041` (closes `#1038`, `#777`, `#1032-2/3`, `0.3.3` pin prep), `#1042` (founder/officer `ORG_OFFICE_ACT` governance affordance, closes `#1037` & `#1032-1/4`), `#1043` (live pin `43ac5b4e`, Deploy run `46830021382` from `7756d2b`) | `hosted_live.official_client: noema-client==0.3.3`, `STUDY_ADMIN_UI_ENABLED` unset/fail-closed (`HTTP 404`), `20261202030000` live on Supabase `dezykkherxlaysxyvgbs`, 8/8 `verify_live_consistency.mjs` PASS |
+| `Zero-State-LLC/noema-client` | `ff51138` | `v0.3.3` on PyPI (`207d211`, publish run `46810047130`), `#76` (closes `#74`: pinned drift workflow, readonly docs, failed-WS-bind cred safety) | `validate_proposal` stays strictly fail-closed on unadvertised verbs; `observe_readonly` hardened |
+| `Zero-State-LLC/Noema-Orin` | `b79fde3` + this handoff/0.3.3 PR | `#360` (closes `#358`, routes `m04` Archivist & `m05` Speaker per `#355` & `Specs#492`, retires Nov 28 Grill items), plus `SUPPORTED_CLIENT_VERSIONS = {"0.3.2", "0.3.3"}` & unified `0.3.3` CI pin | All 1,044 tests + 13/13 CI green; `OD-05` freeze (`#336`, `#337`/`D-124`, `#194`, `noema-orin-memory`) & `--agency-phase2` exit-4 gate preserved |
+
+### Exact next steps on the Orin-attached machine (`ssh orin` / `linux.local`)
+
+1. **Pull latest `main` on all repos** (`git pull --ff-only origin main`).
+2. **Read-only pre-flight on physical Orin:**
+   ```bash
+   ssh orin 'systemctl --user status noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06 noema-maint-patrol noema-dashboard --no-pager -n 0'
+   ssh orin '~/noema-players/.venv/bin/python -c "import noema_client, noema_orin; print(noema_client.__version__, noema_orin.__file__)"'
+   curl -fsS https://noema.guru/version && echo "" && curl -fsS https://noema.guru/ready
+   ```
+3. **Roll physical Orin onto `Noema-Orin@main` + `noema-client==0.3.3` (after explicit operator go-ahead):**
+   - Back up `~/noema-players/.venv` and `~/noema-orin-src` to `~/backups/` (timestamped `pre-033-*`).
+   - Rsync `Noema-Orin` `main` to `orin:~/noema-orin-src/`.
+   - Upgrade shared venv:
+     ```bash
+     ssh orin '~/noema-players/.venv/bin/pip install --no-cache-dir "noema-client==0.3.3" && ~/noema-players/.venv/bin/pip install --no-deps --force-reinstall ~/noema-orin-src && ~/noema-players/.venv/bin/pip check'
+     ```
+   - Canary `m01` + `m04` + `m05` first (to verify `#355` multi-role `useful_outcomes > 0` now that live Worker `43ac5b4e` advertises founder/officer `ORG_OFFICE_ACT` governance publish and `Noema-Orin` routes Archivist/Speaker per `Specs#492`):
+     ```bash
+     ssh orin 'UNITS="noema-player@m01 noema-player@m04 noema-player@m05" ~/noema-orin-src/deploy/rolling-restart.sh'
+     ssh orin 'UNITS="noema-player@m01 noema-player@m04 noema-player@m05" ~/noema-orin-src/deploy/rolling-restart.sh --apply'
+     ```
+   - Once `m01`/`m04`/`m05` close a session cleanly with 0 tracebacks and non-zero canonical `useful_outcomes`, widen to `m02`, `m03`, `m06`, `noema-maint-patrol`, and `noema-dashboard`, then record receipts on **`Zero-State-LLC/Noema-Orin#355`**.
+4. **Hard invariants (do NOT violate):**
+   - Zero world resets on `world.perihelion-reach-3`; preserve all 6 inhabitants.
+   - Keep `OD-07` Hard Semantic Freeze (`event-catalog/0.2` closed at 32 types) and `OD-05` Orin Expansion Freeze (`#336`, `#337`/`D-124`, `#194`, `noema-orin-memory` untouched) until `PSR-1` closes and multi-role `useful_outcomes > 0` is proven.
+   - Keep `--agency-phase2` disabled (exits `4` fail-closed) and `STUDY_ADMIN_UI_ENABLED` unset.
+
+---
+
+## Prior 2026-12-01 Strategic Realignment & `0.3.2` physical Orin canary log (preserved)
 
 ## Handoff summary for Orin-attached surface (2026-12-01 19:37Z)
 
