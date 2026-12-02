@@ -487,6 +487,276 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
             [("NON_AGGRESSION", "player.visitor"), ("MUTUAL_DEFENSE", "player.q")],
         )
 
+    @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+    def test_p01_cross_org_governance_publishes_only_for_advertised_org(self):
+        # P01 (Noema#1040): when org A advertises governance ORG_OFFICE_ACT and org B does not,
+        # founder publishes ONLY for org A (passing real noema-client 0.3.3 validate_proposal),
+        # never org B.
+        import contextlib
+        import io
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_client.policy import ClientPolicy
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.players import build_policy
+        from noema_orin.roles import role_for
+
+        raw_obs = {
+            "sequence": 60,
+            "cycle": 20,
+            "player_id": "player.Aphelia-Founder",
+            "world": "world.perihelion-reach-3",
+            "location": {
+                "room_id": "room.civic-exchange",
+                "name": "Civic Exchange",
+                "entities": [],
+                "exits": [],
+            },
+            "budgets": {"energy": 10, "attention": 8, "compute": 5, "storage": 16},
+            "organizations": [
+                {
+                    "org_id": "org.alpha.1",
+                    "my_role": "founder",
+                    "created_cycle": 1,
+                    "governance_rule": None,
+                    "offices": [
+                        {"office_id": "office.alpha.1", "status": "OCCUPIED"},
+                        {"office_id": "office.alpha.2", "status": "OCCUPIED"},
+                    ],
+                    "treasury": {"energy": 0, "storage": 0},
+                },
+                {
+                    "org_id": "org.beta.2",
+                    "my_role": "founder",
+                    "created_cycle": 2,
+                    "governance_rule": None,
+                    "offices": [{"office_id": "office.beta.1", "status": "OCCUPIED"}],
+                    "treasury": {"energy": 0, "storage": 0},
+                },
+            ],
+            "affordances": [
+                {
+                    "action": "ORG_OFFICE_ACT",
+                    "operation": "ORG_OFFICE_ACT",
+                    "verb": "COMMIT",
+                    "org_id": "org.alpha.1",
+                    "office_id": "office.alpha.2",
+                    "target_id": "office.alpha.2",
+                    "label": "Publish governance rule for org.alpha.1",
+                    "available": True,
+                },
+                {"action": "WAIT", "available": True},
+            ],
+        }
+        policy = build_policy("founder")
+        obs = to_observation(raw_obs)
+        ctx = prepare_context(obs, [], policy)
+
+        # Direct planner call for org B MUST NOT reuse org A's advertised governance offer.
+        opts_with_a = [
+            {
+                "action": "ORG_OFFICE_ACT",
+                "target_id": "office.alpha.2",
+                "arguments": {"org_id": "org.alpha.1", "office_id": "office.alpha.2"},
+                "raw": raw_obs["affordances"][0],
+            }
+        ]
+        self.assertIsNone(
+            plan_founder_governance_and_commemorate(ctx["canonical"], "org.beta.2", None, opts_with_a)
+        )
+
+        # End-to-end OrinAdapter publishes ONLY for org A with the exact advertised office_id & target_id.
+        spec = role_for("founder")
+        ad = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+        ad.allowed = frozenset(spec["allow"])
+        ad.verbs = set(spec["verbs"])
+        ad.default_args = dict(spec.get("args") or {})
+        ad.health.role = "Aphelia-founder"
+        with contextlib.redirect_stdout(io.StringIO()):
+            prop = ad.decide(ctx)
+        self.assertIsNotNone(prop)
+        self.assertEqual(prop.action, "ORG_OFFICE_ACT")
+        self.assertEqual(prop.target_id, "office.alpha.2")
+        self.assertEqual(prop.arguments["org_id"], "org.alpha.1")
+        self.assertEqual(prop.arguments["office_id"], "office.alpha.2")
+        self.assertEqual(prop.arguments["governance_rule"]["appointment"]["mechanism"], "DESIGNATED")
+        validated = validate_proposal(prop, obs, policy)
+        self.assertEqual(validated.command, "COMMIT")
+        self.assertEqual(validated.arguments["operation"], "ORG_OFFICE_ACT")
+        self.assertEqual(validated.arguments["org_id"], "org.alpha.1")
+        self.assertEqual(validated.arguments["office_id"], "office.alpha.2")
+
+    @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+    def test_p01_notice_only_office_act_is_never_hijacked_for_governance(self):
+        # P01 (Noema#1040): ordinary member with a notice office in org B (or notice-only offer in org A)
+        # must NEVER be hijacked to submit a governance rule for org A.
+        import contextlib
+        import io
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.players import build_policy
+        from noema_orin.roles import role_for
+
+        for label, notice_aff in (
+            (
+                "other_org_notice_office_by_office_id",
+                {
+                    "action": "ORG_OFFICE_ACT",
+                    "operation": "ORG_OFFICE_ACT",
+                    "verb": "COMMIT",
+                    "authority_profile": "PUBLISH_NOTICE",
+                    "office_id": "office.beta.notice",
+                    "target_id": "office.beta.notice",
+                    "cmd": "office act org.beta.2 notice",
+                    "available": True,
+                },
+            ),
+            (
+                "other_org_notice_office_by_org_id",
+                {
+                    "action": "ORG_OFFICE_ACT",
+                    "operation": "ORG_OFFICE_ACT",
+                    "verb": "COMMIT",
+                    "authority_profile": "PUBLISH_NOTICE",
+                    "org_id": "org.beta.2",
+                    "target_id": "org.beta.2",
+                    "cmd": "office act org.beta.2 notice",
+                    "available": True,
+                },
+            ),
+            (
+                "same_org_notice_only_no_governance_offer",
+                {
+                    "action": "ORG_OFFICE_ACT",
+                    "operation": "ORG_OFFICE_ACT",
+                    "verb": "COMMIT",
+                    "authority_profile": "PUBLISH_NOTICE",
+                    "org_id": "org.alpha.1",
+                    "target_id": "org.alpha.1",
+                    "cmd": "office act org.alpha.1 notice",
+                    "available": True,
+                },
+            ),
+        ):
+            with self.subTest(case=label):
+                raw_obs = {
+                    "sequence": 61,
+                    "cycle": 20,
+                    "player_id": "player.Aphelia-Founder",
+                    "world": "world.perihelion-reach-3",
+                    "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
+                    "budgets": {"energy": 10, "attention": 8, "compute": 5, "storage": 16},
+                    "organizations": [
+                        {
+                            "org_id": "org.alpha.1",
+                            "my_role": "founder",
+                            "created_cycle": 1,
+                            "governance_rule": None,
+                            "offices": [{"office_id": "office.alpha.1", "status": "OCCUPIED"}],
+                            "treasury": {"energy": 0, "storage": 0},
+                        },
+                        {
+                            "org_id": "org.beta.2",
+                            "my_role": "member",
+                            "created_cycle": 2,
+                            "governance_rule": None,
+                            "offices": [{
+                                "office_id": "office.beta.notice",
+                                "authority_profile": "PUBLISH_NOTICE",
+                                "status": "OCCUPIED",
+                            }],
+                            "treasury": {"energy": 0, "storage": 0},
+                        },
+                    ],
+                    "affordances": [notice_aff, {"action": "WAIT", "available": True}],
+                }
+                policy = build_policy("founder")
+                obs = to_observation(raw_obs)
+                ctx = prepare_context(obs, [], policy)
+                self.assertIsNone(
+                    plan_founder_governance_and_commemorate(
+                        ctx["canonical"],
+                        "org.alpha.1",
+                        None,
+                        [{"action": "ORG_OFFICE_ACT", "target_id": notice_aff.get("target_id"), "raw": notice_aff}],
+                    )
+                )
+                spec = role_for("founder")
+                ad = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+                ad.allowed = frozenset(spec["allow"])
+                ad.verbs = set(spec["verbs"])
+                ad.default_args = dict(spec.get("args") or {})
+                ad.health.role = "Aphelia-founder"
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop = ad.decide(ctx)
+                self.assertIsNotNone(prop)
+                # Founder must never emit a governance_rule on a notice-only or other-org affordance.
+                self.assertNotIn("governance_rule", prop.arguments or {})
+                validated = validate_proposal(prop, obs, policy)
+                self.assertEqual(validated.command, prop.action)
+
+    @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
+    def test_p01_insufficient_compute_unavailable_governance_offer_is_respected(self):
+        # P01 (Noema#1040): available=False (insufficient compute) must prevent governance publication.
+        import contextlib
+        import io
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.players import build_policy
+        from noema_orin.roles import role_for
+
+        unavail_aff = {
+            "action": "ORG_OFFICE_ACT",
+            "operation": "ORG_OFFICE_ACT",
+            "verb": "COMMIT",
+            "org_id": "org.alpha.1",
+            "office_id": "office.alpha.1",
+            "target_id": "org.alpha.1",
+            "requires": {"compute": 2},
+            "available": False,
+            "reason": "Not enough compute.",
+        }
+        raw_obs = {
+            "sequence": 62,
+            "cycle": 20,
+            "player_id": "player.Aphelia-Founder",
+            "world": "world.perihelion-reach-3",
+            "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
+            "budgets": {"energy": 10, "attention": 8, "compute": 0, "storage": 16},
+            "organizations": [{
+                "org_id": "org.alpha.1",
+                "my_role": "founder",
+                "governance_rule": None,
+                "offices": [{"office_id": "office.alpha.1", "status": "OCCUPIED"}],
+                "treasury": {"energy": 0, "storage": 0},
+            }],
+            "affordances": [unavail_aff, {"action": "WAIT", "available": True}],
+        }
+        policy = build_policy("founder")
+        obs = to_observation(raw_obs)
+        ctx = prepare_context(obs, [], policy)
+        # Even if a caller passes the unavailable option directly, planner respects available=False / compute=0.
+        self.assertIsNone(
+            plan_founder_governance_and_commemorate(
+                ctx["canonical"],
+                "org.alpha.1",
+                None,
+                [{"action": "ORG_OFFICE_ACT", "target_id": "org.alpha.1", "raw": unavail_aff}],
+            )
+        )
+        spec = role_for("founder")
+        ad = OrinAdapter(base_url="http://127.0.0.1:9/v1", model="m", brief="b")
+        ad.allowed = frozenset(spec["allow"])
+        ad.verbs = set(spec["verbs"])
+        ad.default_args = dict(spec.get("args") or {})
+        ad.health.role = "Aphelia-founder"
+        with contextlib.redirect_stdout(io.StringIO()):
+            prop = ad.decide(ctx)
+        self.assertEqual(prop.action, "WAIT")
+        self.assertEqual(validate_proposal(prop, obs, policy).command, "WAIT")
+
 
 if __name__ == "__main__":
     unittest.main()

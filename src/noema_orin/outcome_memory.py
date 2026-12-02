@@ -259,7 +259,7 @@ def _classify_useful_outcome(
     if act == "ORG_OFFICE_ACT":
         old_o, new_o = _indexed(before.get("organizations"), "org_id"), _indexed(after.get("organizations"), "org_id")
         for oid in sorted(new_o.keys()):
-            if target is not None and oid != target:
+            if target is not None and target.startswith("org.") and oid != target:
                 continue
             new_gov = new_o[oid].get("governance_rule") if isinstance(new_o[oid].get("governance_rule"), Mapping) else {}
             old_gov = old_o.get(oid, {}).get("governance_rule") if isinstance(old_o.get(oid, {}).get("governance_rule"), Mapping) else {}
