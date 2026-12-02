@@ -182,6 +182,49 @@ class FounderContractsGovernanceAndDiplomacyTests(unittest.TestCase):
             finally:
                 wm.close()
 
+    def test_founder_publishes_open_charter_without_notice_affordance(self):
+        # #355: the engine advertises ORG_OFFICE_ACT only to a PUBLISH_NOTICE holder, but
+        # accepts a governance_rule from any founder/officer. m01 saw 0 of 41 offers.
+        canon = {
+            "sequence": 40,
+            "resources": {"compute": 5, "energy": 2},
+            "organizations": [{
+                "org_id": "org.compact.1", "my_role": "founder", "governance_rule": None,
+                "offices": [{"office_id": "office.notice.1", "status": "OCCUPIED"}],
+            }],
+        }
+        p = plan_founder_governance_and_commemorate(canon, "org.compact.1", None, [{"action": "WAIT"}])
+        self.assertIsNotNone(p)
+        act = p.action if hasattr(p, "action") else p["action"]
+        args = p.arguments if hasattr(p, "arguments") else p["arguments"]
+        self.assertEqual(act, "ORG_OFFICE_ACT")
+        rule = args["governance_rule"]
+        # Engine APPOINTMENT_MECHANISMS: DESIGNATED, RULE_BASED, CONSENSUS, INHERITED_BY_ORGANIZATION.
+        self.assertIn(rule["appointment"]["mechanism"],
+                      {"DESIGNATED", "RULE_BASED", "CONSENSUS", "INHERITED_BY_ORGANIZATION"})
+
+    def test_non_founder_member_does_not_publish_without_offer(self):
+        canon = {
+            "sequence": 40,
+            "resources": {"compute": 5},
+            "organizations": [{
+                "org_id": "org.compact.1", "my_role": "member", "governance_rule": None,
+                "offices": [{"office_id": "office.notice.1", "status": "OCCUPIED"}],
+            }],
+        }
+        self.assertIsNone(plan_founder_governance_and_commemorate(canon, "org.compact.1", None, [{"action": "WAIT"}]))
+
+    def test_founder_without_compute_does_not_publish(self):
+        canon = {
+            "sequence": 40,
+            "resources": {"compute": 0},
+            "organizations": [{
+                "org_id": "org.compact.1", "my_role": "founder", "governance_rule": None,
+                "offices": [{"office_id": "office.notice.1", "status": "OCCUPIED"}],
+            }],
+        }
+        self.assertIsNone(plan_founder_governance_and_commemorate(canon, "org.compact.1", None, [{"action": "WAIT"}]))
+
     def test_m01_open_charter_and_commemorate_crystallized_lore(self):
         with tempfile.TemporaryDirectory() as d:
             mem = Memory(Path(d))
