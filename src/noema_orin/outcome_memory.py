@@ -547,7 +547,9 @@ class OutcomeJournal:
         self.processed: list[str] = []
         self.canonical_receipts: list[dict] = []
         self.formations: set[str] = set()
-        self.counters = {k: 0 for k in ("accepted", "rejected", "abandoned_unknown", "evicted_unknown", "corrupt")}
+        self.counters = {k: 0 for k in (
+            "accepted", "rejected", "abandoned_unknown", "evicted_unknown", "corrupt", "formation_fence_full",
+        )}
         self.overflow = 0
         if self.path and self.path.exists():
             try:
@@ -723,7 +725,10 @@ class OutcomeJournal:
             except (ValueError, TypeError):
                 return False
 
-        counts = {k: 0 for k in ("accepted", "rejected", "unknown", "duplicate", "mismatch", "markers", "after_missing")}
+        counts = {k: 0 for k in (
+            "accepted", "rejected", "unknown", "duplicate", "mismatch", "markers", "after_missing",
+            "formation_fence_full",
+        )}
         confirmed_tracks = []
         turns = report if isinstance(report, (list, tuple)) else _get(report, "turns", [])
         results = [r for r in (turns or []) if _get(r, "proposal") is not None]
@@ -881,10 +886,13 @@ class OutcomeJournal:
                                 if not formed:
                                     score = False, None
                                 # Never evict a fence identity to make room for new credit.
-                                elif (key and key not in self.formations and len(self.formations) < MAX_FORMATIONS
-                                      and not self.counters["corrupt"]):
-                                    self.formations.add(key)
-                                    score = True, "agreement_formed"
+                                elif key and key not in self.formations and not self.counters["corrupt"]:
+                                    if len(self.formations) >= MAX_FORMATIONS:
+                                        counts["formation_fence_full"] += 1
+                                        self.counters["formation_fence_full"] += 1
+                                    else:
+                                        self.formations.add(key)
+                                        score = True, "agreement_formed"
                         else:
                             score = _classify_useful_outcome(
                                 row["action"], row.get("target_id"), row["before"], after,
