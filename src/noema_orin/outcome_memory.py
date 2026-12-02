@@ -467,14 +467,14 @@ def _is_institution_notice(row: Mapping[str, Any]) -> bool:
     return "noticed" in kinds and "governance_rule" not in kinds
 
 
-def _formation_key(row: Mapping, after: Mapping, result: Any, command: Any) -> str | None:
-    """Bind an exact settled formation event, never an offer or an observation delta."""
+def _agreement_evidence(row: Mapping, after: Mapping, result: Any, command: Any) -> tuple[bool, str | None] | None:
+    """Return (formed, replay key) for verified acceptance, or None for uncertain evidence."""
     before = row["before"]
     actor = _identifier(before.get("self"))
     world = _identifier(before.get("world_id") or before.get("world"))
     b_seq, a_seq = before.get("sequence"), after.get("sequence")
     if (not actor or not world or after.get("self") != actor
-            or type(b_seq) is not int or type(a_seq) is not int or a_seq <= b_seq):
+            or type(b_seq) is not int or type(a_seq) is not int or a_seq < b_seq):
         return None
     args = _get(_get(result, "proposal"), "arguments")
     if not isinstance(args, Mapping) or not isinstance(args.get("agreement_type"), str):
@@ -503,11 +503,14 @@ def _formation_key(row: Mapping, after: Mapping, result: Any, command: Any) -> s
         return None
     provenance, events = raw.get("provenance"), raw.get("events")
     if (not isinstance(provenance, Mapping) or provenance.get("player_id") != actor
-            or not isinstance(events, list) or len(events) > MAX_PROCESSED):
+            or not isinstance(events, list) or len(events) > MAX_PROCESSED
+            or any(not isinstance(e, Mapping) or not isinstance(e.get("event_type"), str)
+                   or not e["event_type"] for e in events)):
         return None
-    formed = [e.get("payload") for e in events
-              if isinstance(e, Mapping) and e.get("event_type") == "AGREEMENT_FORMED"]
-    if len(formed) != 1 or not isinstance(formed[0], Mapping):
+    formed = [e.get("payload") for e in events if e["event_type"] == "AGREEMENT_FORMED"]
+    if not formed:
+        return False, None  # A verified settled offer is observed, but not useful.
+    if a_seq <= b_seq or len(formed) != 1 or not isinstance(formed[0], Mapping):
         return None
     event = formed[0]
     parties = event.get("party_ids")
@@ -517,7 +520,7 @@ def _formation_key(row: Mapping, after: Mapping, result: Any, command: Any) -> s
             or not isinstance(parties, list) or len(parties) != 2
             or not all(isinstance(p, str) for p in parties) or set(parties) != {actor, peer}):
         return None
-    return _digest(["agreement_formed", world, actor, agreement])
+    return True, _digest(["agreement_formed", world, actor, agreement])
 
 
 def _one_shot_keys(markers: list, track: str | None = None) -> set[str]:
@@ -867,26 +870,28 @@ class OutcomeJournal:
                 if direct_canonical and not row.get("dependency_disputed"):
                     b_seq, a_seq = row["before"].get("sequence"), after.get("sequence")
                     if not (type(b_seq) is int and type(a_seq) is int and a_seq < b_seq):
+                        score = None
                         if outcome["ok"] and _is_institution_notice(row):
-                            # Noema-Specs#492: accepted institution notices stay NOT_COMPUTABLE
-                            # (neither useful=True nor zero-by-design in canonical_receipts).
+                            # Noema-Specs#492: accepted institution notices stay NOT_COMPUTABLE.
                             pass
-                        elif row["action"] == "AGREEMENT_FORM":
-                            key = _formation_key(row, after, result, command) if outcome["ok"] else None
-                            # Keep the replay fence independent of the rolling score window.
-                            # Exhaustion or a corrupt journal fails closed; never evict and count again.
-                            if (key and key not in self.formations and len(self.formations) < MAX_FORMATIONS
-                                    and not self.counters["corrupt"]):
-                                self.formations.add(key)
-                                self.canonical_receipts.append(
-                                    {"id": row["id"], "useful": True, "kind": "agreement_formed"}
-                                )
-                                self.canonical_receipts = self.canonical_receipts[-MAX_PROCESSED:]
+                        elif row["action"] == "AGREEMENT_FORM" and outcome["ok"]:
+                            evidence = _agreement_evidence(row, after, result, command)
+                            if evidence is not None:
+                                formed, key = evidence
+                                if not formed:
+                                    score = False, None
+                                # Never evict a fence identity to make room for new credit.
+                                elif (key and key not in self.formations and len(self.formations) < MAX_FORMATIONS
+                                      and not self.counters["corrupt"]):
+                                    self.formations.add(key)
+                                    score = True, "agreement_formed"
                         else:
-                            useful, useful_kind = _classify_useful_outcome(
+                            score = _classify_useful_outcome(
                                 row["action"], row.get("target_id"), row["before"], after,
                                 outcome_ok=bool(outcome["ok"]),
                             )
+                        if score is not None:
+                            useful, useful_kind = score
                             self.canonical_receipts = [
                                 r for r in self.canonical_receipts if r.get("id") != row["id"]
                             ]

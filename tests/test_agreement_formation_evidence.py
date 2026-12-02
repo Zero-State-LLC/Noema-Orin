@@ -47,6 +47,19 @@ class AgreementFormationEvidenceTests(unittest.TestCase):
                     journal.reconcile([turn], None)
                     score = compute_useful_outcomes({"canonical_receipts": journal.canonical_receipts})
                     self.assertEqual(score["numerator"], 0 if kwargs else 1)
+                    self.assertEqual(score["denominator"], 1 if not kwargs or kwargs == {"positively_formed": False} else 0)
+
+    def test_settled_offer_and_rejection_are_observed_zero_not_unknown(self):
+        journal = OutcomeJournal(None)
+        journal.begin_session()
+        offer = recorded_turn(journal, positively_formed=False, after_sequence=20)
+        rejected = recorded_turn(journal, after_sequence=20)
+        rejected.ok = rejected.result.ok = False
+        rejected.result.error = {"code": "NOT_COLOCATED"}
+        rejected.result.raw = {"ok": False, "settled": True, "error": rejected.result.error}
+        journal.reconcile([offer, rejected], None)
+        score = compute_useful_outcomes({"canonical_receipts": journal.canonical_receipts})
+        self.assertEqual((score["status"], score["numerator"], score["denominator"]), ("OBSERVED", 0, 2))
 
     def test_formation_counts_once_across_duplicate_report_sessions_and_reload(self):
         with tempfile.TemporaryDirectory() as path:
