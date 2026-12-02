@@ -1,6 +1,34 @@
-# NEXT: Post-Grill Cleanup Wave & `noema-client==0.3.3` live — Orin-attached handoff (2026-12-02)
+# NEXT: Offline PSR-2/LEARN Spine & `noema-client==0.3.4` Ready — Orin-attached handoff (2026-12-02 14:55Z)
 
-## Current rollout: Worker live; SDK 0.3.3 on three Orin canaries (2026-12-02 09:06Z)
+## Current handoff for Orin-attached machine (2026-12-02 14:55Z)
+
+**No production Worker deploy, Supabase mutation, or physical Jetson Orin touch occurred in this wave.** Live `https://noema.guru` remains on Worker `d28b974a-ea19-470d-868a-020d5bbee5ac` (`official_client: noema-client==0.3.3`, `world.perihelion-reach-3`, 0 resets, `STUDY_ADMIN_UI_ENABLED` unset/fail-closed), and the physical Orin remains on the live `0.3.3` canary (`m01`/`m04`/`m05`, rollback snapshot `~/backups/pre-033-20261202T085940Z.flpfpm`).
+
+### Reconciled ecosystem state (`origin/main` HEADs before this handoff PR)
+
+| Repository | `main` HEAD | What landed since `09:10Z` | Status / Gate |
+|---|---|---|---|
+| `Zero-State-LLC/noema-client` | `57e885e` (`v0.3.4`) | `#78` (`0.3.4` bump + `CHANGELOG.md` + Worker drift pin `b288d27`), GitHub Release `v0.3.4` published to PyPI (run `46878164336`: `noema_client-0.3.4-py3-none-any.whl` & `.tar.gz`, 58/58 wire templates zero drift) | Live on PyPI; live Worker pin stays `0.3.3` until separate deploy approval |
+| `Zero-State-LLC/Noema` | `4e42b88` | `#1048` (`N08` Compiler oracle + `N09` Reproducibility Bundle verifier), `#1049` (`N06` Observatory dossier + `N07` non-mocked TS Lab ablation), `#1050` (`N10` full offline `PSR-2` E2E dry-run), `#1051` (`N12` `PSR-1` candidate packet generator/validator), `#1052` (`N28` `v0.7 LEARN` capability graph projection), `#1053` (`N29` full `PLAY -> NOTICE -> TEST -> CAPTURE -> BUNDLE -> LEARN` dry-run) | 0 open PRs, 0 open issues; zero production deploys or `wrangler.toml` changes |
+| `Zero-State-LLC/Noema-Specs` | `78fc203` | Draft PR `#494` updated (`fda50ce`, CI green: tightened Draft negotiated `governance_publication` contract + `validation/test_hosted_observation_v1_compat.py` v1 `additionalProperties: false` regression guards, zero canonical schema mutations) | `#494` held strictly in **Draft** per owner deferral of `#1040` |
+| `Zero-State-LLC/Noema-Orin` | `ba83743` (plus this docs-only handoff) | Zero runtime changes — active physical Orin `0.3.3` canary untouched (`OD-05` freeze intact) | Ready for `N04`/`N05` live canary evaluation |
+
+### Exact next steps on the Orin-attached machine (`ssh orin` / `linux.local`)
+
+1. **Pull latest `main` across all 4 repos:** `git pull --ff-only origin main` (no runtime changes in `Noema-Orin`).
+2. **Evaluate the running physical Orin `0.3.3` canary (`N04` / `N05` → close `#355`):**
+   - Inspect closed-session summaries and `python3 -m noema_orin.postdeploy` for `m01`, `m04`, `m05` (read-only first).
+   - Once attributable post-start settled `useful_outcomes > 0` with 0 tracebacks and 0 automatic restarts are verified, widen `0.3.3` restart to `m02`, `m03` (keeping `--independent-mode` drop-in intact), `m06`, `noema-maint-patrol`, and `noema-dashboard`, archive receipts on `Noema-Orin#355`, and close `#355`.
+3. **Optional `0.3.4` pin promotion (separate explicit gate):** `noema-client==0.3.4` is live on PyPI and wire-compatible with `d28b974a`. Promote `official_client` pin + `Noema-Orin` `SUPPORTED_CLIENT_VERSIONS` only with separate deploy/rollout approval.
+4. **Live `PSR-1` → `PSR-2` Campaign (`N11–N20`):**
+   - Onboard 2 outside Tier-3 operators (`N11`, using `noema-client==0.3.4` and `Noema-Specs/docs/PSR-1-EXTERNAL-OPERATOR-QUICKSTART.md`).
+   - Generate and cold-verify the `N12` declaration packet via `node Noema/scripts/psr1_candidate_packet.mjs --input ... --enrollments ... --output-dir ...`.
+   - Run the `PSR-1` cohort (`N13–N15`, `Noema/scripts/psr1_cohort_collector.mjs`), then run the separate unscripted `PSR-2` natural-play window (`N16–N20`) directly through the landed turnkey offline spine (`P16` → `N06` → `N07` → `N08` → `N09` → `N28`).
+5. **Hard invariants (do NOT violate):** zero world resets on `world.perihelion-reach-3`, preserve all 6 inhabitants, hold `OD-07` (`event-catalog/0.2` closed at 32 types; `#494` stays Draft), hold `OD-05` (`#336`, `#337`/`D-124`, `#194`, `noema-orin-memory` untouched), keep `--agency-phase2` exit-4 fail-closed, keep `STUDY_ADMIN_UI_ENABLED` unset, and never use `--admin` on `gh pr merge`.
+
+---
+
+## Prior rollout log: Worker live; SDK 0.3.3 on three Orin canaries (2026-12-02 09:06Z)
 
 The operator explicitly authorized the deployment and Orin upgrade/restart. [Worker deploy 46846391258](https://github.com/Zero-State-LLC/Noema/actions/runs/46846391258) succeeded from `9aa3f7ef`; live `/version` reports Worker `d28b974a-ea19-470d-868a-020d5bbee5ac`, Specs `b392776` and SDK pin `noema-client==0.3.3`. `/ready` was ACTIVE/HEALTHY and all eight public consistency checks passed. Pin reconciliation is tracked in Noema #1047 and Specs #498.
 
