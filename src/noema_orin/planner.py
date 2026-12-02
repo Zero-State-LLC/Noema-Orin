@@ -25,11 +25,32 @@ def home_org(canonical: dict) -> str | None:
     return min(mine, key=lambda o: (o.get("created_cycle") or 0, o.get("org_id") or ""))["org_id"]
 
 
-def _org_of(opt: dict) -> str | None:
+def _org_of(opt: dict, canonical: dict | None = None) -> str | None:
     args = opt.get("arguments") or {}
-    for v in (args.get("org_id"), opt.get("target_id")):
+    raw = opt.get("raw") or {}
+    for v in (args.get("org_id"), raw.get("org_id"), opt.get("org_id"), opt.get("target_id"), raw.get("target_id")):
         if isinstance(v, str) and v.startswith("org."):
             return v
+    office_id = None
+    for v in (args.get("office_id"), raw.get("office_id"), opt.get("office_id"), opt.get("target_id"), raw.get("target_id")):
+        if isinstance(v, str) and v.startswith("office."):
+            office_id = v
+            if v.count(".") >= 3:
+                parts = v.split(".")
+                return f"org.{parts[1]}.{parts[2]}"
+            break
+    if office_id and isinstance(canonical, dict):
+        for org in canonical.get("organizations") or []:
+            if not isinstance(org, dict) or not org.get("org_id"):
+                continue
+            for off in org.get("offices") or []:
+                if isinstance(off, dict) and str(off.get("office_id") or "") == office_id:
+                    return str(org["org_id"])
+    cmd = str(raw.get("cmd") or "")
+    if cmd:
+        for tok in cmd.split():
+            if tok.startswith("org."):
+                return tok
     return None
 
 
@@ -63,7 +84,7 @@ def refine(options: list[dict], canonical: dict, cohort_ids: set[str], *, indepe
             continue
         if action == "ORG_OFFICE_CREATE" and home and _office_named(canonical, home, opt):
             continue
-        if action in ORG_VERBS and home and _org_of(opt) not in (None, home):
+        if action in ORG_VERBS and home and _org_of(opt, canonical) not in (None, home):
             continue
         if action in ("ORG_INVITE", "ORG_MEMBER_ADD"):
             pid = handles.get(opt.get("target_label"))

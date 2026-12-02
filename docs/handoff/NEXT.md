@@ -2,7 +2,7 @@
 
 ## Source repair: hold unattended governance publication (2026-12-02)
 
-Noema #1040 and Specs #494 stay deferred. Noema #1044 restores the legacy observation shape; this Orin source change also rejects ambiguous/unversioned office offers before the SDK can turn them into proposals and pauses unattended publication. Existing notices and other civic work remain. Governed live rollout steps below are historical until a separately approved canary is reconciled; do not upgrade the shared Orin venv or restart services from this source change.
+Noema #1040 was closed by #1045; the separate negotiated design in Specs #494 stays deferred. Noema #1044 restores the legacy observation shape. Orin #362 rejects ambiguous/unversioned office offers before SDK mapping and pauses unattended publication. The #363 target matcher remains covered but does not authorize resident publication. Existing notices, civic work, and #363's quartermaster/surveyor routing remain. Governed live rollout steps below are historical until a separately approved canary is reconciled; do not upgrade the shared Orin venv or restart services from this source change.
 
 ## Historical handoff summary for Orin-attached machine (2026-12-02 07:15Z)
 

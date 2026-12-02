@@ -679,12 +679,11 @@ class OrinAdapter:
         return {direction for room, direction in closed if room == here}
 
     def _hidden_verbs(self) -> set[str]:
-        """Planner-only verbs: neither the model nor the fallback may pick them (D-051, S11, D-059, D-067, RFC-0141 §2)."""
+        """Planner-only verbs: neither the model nor the fallback may pick them (D-051, S11, D-059, D-067, RFC-0141 §2, P01)."""
         verbs = getattr(self, "verbs", ())
         return (
-            {"SUPPLY", "CONTRACT_POST", "SANCTION", "TRADE"}
+            {"SUPPLY", "CONTRACT_POST", "SANCTION", "TRADE", "ORG_OFFICE_ACT"}
             | ({"MESSAGE"} if "ORG_CREATE" in verbs else set())
-            | ({"ORG_OFFICE_ACT"} if "MESSAGE" in verbs and "ORG_CREATE" not in verbs else set())
         )
 
     def _role_fallback(self, context, options):
@@ -1161,8 +1160,21 @@ class OrinAdapter:
 
             source, proposal = "guard", ActionProposal(action="WAIT")
             key = ("WAIT", None)
-        refuel_wait = (source == "planner" and key[0] == "WAIT"
-                       and _wait_refuels((context.get("canonical") or {}).get("resources") or {}))
+        res_now = (context.get("canonical") or {}).get("resources") or {}
+        att_now = res_now.get("attention")
+        refuel_wait = (
+            source == "planner"
+            and key[0] == "WAIT"
+            and (
+                _wait_refuels(res_now)
+                or (
+                    isinstance(att_now, (int, float))
+                    and att_now < 8
+                    and getattr(self, "last_playbook_state", None)
+                    in ("WAIT_ATTENTION", "WAIT_BUDGET_STARVED", "SURVEYOR_RECOVER_ATTENTION")
+                )
+            )
+        )
         quiet_monitor = (source == "planner" and key[0] == "WAIT"
                          and getattr(self, "active_charter", None) is not None
                          and (getattr(self, "phase2_enabled", False) or
@@ -2007,7 +2019,7 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
             continue
         out.append({"i": len(out), "action": shown if shown in allowed else op, "label": str(aff.get("label") or "")[:60],
                     "target_id": aff.get("target_id") or aff.get("target"), "target_label": aff.get("target_label"),
-                    "arguments": {k: aff[k] for k in ("org_id",) if k in aff}, "raw": aff})
+                    "arguments": {k: aff[k] for k in ("org_id", "office_id") if k in aff}, "raw": aff})
         if len(out) >= OPTIONS_SAFETY_CAP:
             break
     return _deepest_harvests(out, canonical)

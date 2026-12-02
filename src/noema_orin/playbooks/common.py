@@ -111,7 +111,12 @@ def step_scar_attest(ctx: PlaybookContext) -> PlaybookResult | None:
     from ..orin_adapter import _proposal
 
     ad = ctx.adapter
-    if "ATTEST" in ad.verbs and "RECONSTRUCT" not in ad.verbs and (ctx.canonical.get("scars") or []):
+    if (
+        "ATTEST" in ad.verbs
+        and ctx.role_name != "archivist"
+        and "COMMEMORATE" not in ad.verbs
+        and (ctx.canonical.get("scars") or [])
+    ):
         attested = getattr(ad, "_attested_targets", set())
         att_opt = next(
             (o for o in ctx.options if o["action"] == "ATTEST" and str(o.get("target_id") or "") not in attested),

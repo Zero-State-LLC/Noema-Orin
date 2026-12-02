@@ -30,7 +30,7 @@ def run_speaker_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
 
     from ..orin_adapter import _can_afford_move, _proposal, grounded_market_and_contract_digest
     from ..planner import home_org
-    from ..shop_planner import plan_civic_contract, storefront_room
+    from ..shop_planner import is_governance_only_office_act, plan_civic_contract, storefront_room
 
     ad = ctx.adapter
     canonical = ctx.canonical
@@ -74,6 +74,7 @@ def run_speaker_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
         (
             o for o in options
             if o["action"] == "ORG_OFFICE_ACT"
+            and not is_governance_only_office_act(o)
             and str((o.get("raw") or {}).get("authority_profile") or "PUBLISH_NOTICE") == "PUBLISH_NOTICE"
         ),
         None,

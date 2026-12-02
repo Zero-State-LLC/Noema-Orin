@@ -30,12 +30,12 @@ def _infer_role(ctx: PlaybookContext) -> str:
         return "founder"
     if "SUPPLY" in verbs:
         return "quartermaster"
+    if getattr(ctx.adapter, "explorer", False):
+        return "surveyor"
     if "RECONSTRUCT" in verbs:
         return "archivist"
     if "MESSAGE" in verbs and "ORG_CREATE" not in verbs:
         return "speaker"
-    if getattr(ctx.adapter, "explorer", False):
-        return "surveyor"
     if getattr(ctx.adapter, "supply", None):
         return "custodian"
     return ""
