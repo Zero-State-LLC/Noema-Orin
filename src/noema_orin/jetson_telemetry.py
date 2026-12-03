@@ -8,6 +8,7 @@ closed to `psi_status: "UNKNOWN"`.
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from pathlib import Path
@@ -104,7 +105,13 @@ def classify_psi_level(evidence: StallEvidence) -> str:
         return "UNKNOWN"
     some = evidence.some_pct
     full = evidence.full_pct
-    if some is None or full is None:
+    if (
+        type(some) not in (int, float)
+        or type(full) not in (int, float)
+        or not math.isfinite(some)
+        or not math.isfinite(full)
+        or not (0.0 <= some <= 100.0 and 0.0 <= full <= 100.0)
+    ):
         return "UNKNOWN"
     if full >= 10.0 or some >= 50.0:
         return "CRITICAL"
@@ -158,10 +165,10 @@ class PsiMonitor:
 
 def _psi_fields(evidence: StallEvidence) -> dict[str, Any]:
     level = classify_psi_level(evidence)
-    observed = evidence.status == "OBSERVED" and evidence.some_pct is not None and evidence.full_pct is not None
+    observed = level != "UNKNOWN"
     return {
         "psi_status": "OBSERVED" if observed else "UNKNOWN",
-        "psi_reason": evidence.reason,
+        "psi_reason": evidence.reason if observed or evidence.status != "OBSERVED" else "invalid_psi_percentage",
         "psi_level": level,
         "psi_some_pct": round(float(evidence.some_pct), 2) if observed else _UNKNOWN,
         "psi_full_pct": round(float(evidence.full_pct), 2) if observed else _UNKNOWN,
@@ -207,15 +214,17 @@ def collect_jetson_telemetry(
             evidence = psi_monitor.sample()
         elif psi_first is not None:
             now = int(psi_now_us) if psi_now_us is not None else int(time.monotonic_ns() // 1000)
-            boot = psi_boot if psi_boot is not None else (psi_first.boot if isinstance(psi_first, Snapshot) else read_boot_id(src))
-            last = psi_last if psi_last is not None else read_proc_pressure_snapshot(src, boot=boot, at_us=now)
+            # Never default authoritative boot provenance from psi_first.boot; read the current
+            # kernel boot_id when psi_boot is omitted so reboots or missing boot_id fail closed.
+            last = psi_last if psi_last is not None else read_proc_pressure_snapshot(src, boot=psi_boot, at_us=now)
             if last is None:
                 evidence = StallEvidence("UNKNOWN", "psi_unavailable")
             else:
+                boot = psi_boot if psi_boot is not None else (read_boot_id(src) or "")
                 evidence = reduce_stalls(
                     psi_first,
                     last,
-                    boot=boot or "",
+                    boot=boot,
                     now_us=now,
                     max_age_us=psi_max_age_us,
                     max_interval_us=psi_max_interval_us,

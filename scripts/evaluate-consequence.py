@@ -21,8 +21,15 @@ def main(argv=None):
     parser.add_argument('--min-support', type=int, default=5)
     parser.add_argument('--max-keys', type=int, default=2048)
     args = parser.parse_args(argv)
-    if args.ablation or args.mind is None:
-        report = run_consequence_ablation(min_support=args.min_support)
+    if not args.ablation and args.mind is None:
+        parser.error('one of --mind or --ablation is required')
+    if args.ablation:
+        try:
+            report = run_consequence_ablation(min_support=args.min_support)
+        except ValueError:
+            report = {'label': 'INFERRED', 'status': 'NOT_COMPUTABLE', 'reason': 'invalid_min_support'}
+            print(json.dumps(report, sort_keys=True, allow_nan=False))
+            return 2
         print(json.dumps(report, sort_keys=True, allow_nan=False))
         return 0
     try:

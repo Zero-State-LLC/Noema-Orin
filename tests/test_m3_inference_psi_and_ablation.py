@@ -180,6 +180,58 @@ class InferenceBackendAndReceiptsTests(unittest.TestCase):
             self.assertEqual(fair["jains_fairness_index"], 1.0)
             self.assertEqual(jains_fairness_index([2, 2, 2, 2, 2, 2]), 1.0)
 
+    def test_unverified_timeout_keeps_single_hold_and_malformed_response_is_guarded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = TerminalReservationStore.initialize(Path(tmp) / "res.db", limit=64)
+
+            # 1. Malformed timings/JSON does not crash and releases hold cleanly via CANCELLED_EXECUTION_ENDED.
+            def _malformed_http(url: str, payload: dict, timeout: float):
+                return 200, {
+                    "choices": [{"message": {"content": '{"choice": 0}'}}],
+                    "usage": {"prompt_tokens": "not-an-int"},
+                }, 5.0
+
+            bad_json_backend = TensorRTEdgeLLMBackend(
+                model="Qwen3-4B-Instruct-AWQ", precision="INT4_AWQ", http_post=_malformed_http
+            )
+            ex_mal = ScheduledInferenceExecutor(bad_json_backend, store)
+            req_mal = InferenceRequest(
+                scope="scope.m3", agent_id="m01", request_id="req.mal.1", generation="g1",
+                system="s", user="u",
+            )
+            r_mal = ex_mal.execute_one(req_mal)
+            self.assertFalse(r_mal.ok)
+            self.assertEqual(r_mal.error, "malformed_response")
+            self.assertEqual(r_mal.receipt_state, "CANCELLED_EXECUTION_ENDED")
+            self.assertEqual(store.summary()["held"], 0)
+
+            # 2. Client-side TimeoutError leaves server execution drain UNVERIFIED -> single-hold MUST stay HELD!
+            def _timeout_http(url: str, payload: dict, timeout: float):
+                raise TimeoutError("read timed out")
+
+            timeout_backend = TensorRTEdgeLLMBackend(
+                model="Qwen3-4B-Instruct-AWQ", precision="INT4_AWQ", http_post=_timeout_http
+            )
+            ex_to = ScheduledInferenceExecutor(timeout_backend, store)
+            req_to = InferenceRequest(
+                scope="scope.m3", agent_id="m02", request_id="req.to.1", generation="g1",
+                system="s", user="u",
+            )
+            r_to = ex_to.execute_one(req_to)
+            self.assertFalse(r_to.ok)
+            self.assertEqual(r_to.receipt_state, "UNKNOWN_HELD")
+            self.assertEqual(store.status(WorkKey("scope.m3", "tensorrt_edge_llm", "g1", "req.to.1")), "RUNNING")
+            self.assertEqual(store.summary()["held"], 1)
+            # Subsequent request MUST be denied while the unverified request remains held!
+            req_next = InferenceRequest(
+                scope="scope.m3", agent_id="m03", request_id="req.next.1", generation="g1",
+                system="s", user="u",
+            )
+            r_next = ex_to.execute_one(req_next)
+            self.assertFalse(r_next.ok)
+            self.assertEqual(r_next.receipt_state, "DENIED_RESERVATION")
+            self.assertEqual(ex_to.fairness_report()["per_agent"]["m02"]["unverified_held"], 1)
+
 
 class PsiTelemetryAndRolloutRoutingTests(unittest.TestCase):
     def test_collect_jetson_telemetry_psi_observed_and_fail_closed_unknown(self):
@@ -220,6 +272,50 @@ class PsiTelemetryAndRolloutRoutingTests(unittest.TestCase):
         )
         self.assertEqual(bad_boot["psi_status"], "UNKNOWN")
         self.assertEqual(bad_boot["psi_level"], "UNKNOWN")
+
+        # 3b. When psi_boot is omitted (None), never default to psi_first.boot: read kernel boot_id & detect reboot/missing.
+        reboot_probe = _DictProbe({
+            "/proc/sys/kernel/random/boot_id": "boot-orin-rebooted\n",
+            "/proc/pressure/memory": _psi_text(350_000, 40_000),
+        })
+        reboot_sample = collect_jetson_telemetry(
+            probe=reboot_probe,
+            include_psi=True,
+            psi_first=first,
+            psi_now_us=11_000_000,
+        )
+        self.assertEqual(reboot_sample["psi_status"], "UNKNOWN")
+        self.assertEqual(reboot_sample["psi_reason"], "boot_unverified")
+
+        missing_boot_probe = _DictProbe({
+            "/proc/pressure/memory": _psi_text(350_000, 40_000),
+        })
+        missing_boot_sample = collect_jetson_telemetry(
+            probe=missing_boot_probe,
+            include_psi=True,
+            psi_first=first,
+            psi_now_us=11_000_000,
+        )
+        self.assertEqual(missing_boot_sample["psi_status"], "UNKNOWN")
+        self.assertEqual(missing_boot_sample["psi_reason"], "psi_unavailable")
+
+        # 3c. Non-finite / out-of-range / bool PSI values fail closed to UNKNOWN in both classifier & router.
+        for bad_some, bad_full in (
+            (float("nan"), 1.0),
+            (1.0, float("inf")),
+            (-1.0, 0.0),
+            (101.0, 5.0),
+            (True, 0.0),
+        ):
+            self.assertEqual(classify_psi_level(StallEvidence("OBSERVED", "x", bad_some, bad_full)), "UNKNOWN")
+            self.assertEqual(
+                psi_pressure_route(
+                    {"psi_status": "OBSERVED", "psi_level": "HIGH", "psi_some_pct": bad_some, "psi_full_pct": bad_full},
+                    requested_tier="strong",
+                    num_predict=120,
+                ),
+                ("strong", 120, False, "UNKNOWN"),
+            )
 
         # 4. PsiMonitor tracks consecutive same-boot intervals and fails closed on boot change.
         ticks = iter([1_000_000, 2_000_000, 3_000_000])
@@ -326,14 +422,33 @@ class ConsequenceAblationAndBenchmarkTests(unittest.TestCase):
 
     def test_evaluate_consequence_and_benchmark_scripts_offline_cli(self):
         env = {"PYTHONPATH": str(ROOT / "src")}
-        p_ab = subprocess.run(
+
+        # 1. evaluate-consequence.py requires either --mind or --ablation (exits 2 if neither provided).
+        p_missing = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "evaluate-consequence.py")],
+            capture_output=True, text=True, env=env, timeout=15,
+        )
+        self.assertEqual(p_missing.returncode, 2)
+
+        # 2. evaluate-consequence.py --ablation succeeds; invalid --min-support fails closed with exit 2.
+        p_ab = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "evaluate-consequence.py"), "--ablation"],
             capture_output=True, text=True, env=env, timeout=15,
         )
         self.assertEqual(p_ab.returncode, 0, p_ab.stderr)
         ab_data = json.loads(p_ab.stdout)
         self.assertEqual(ab_data["summary"]["scenarios_total"], 3)
 
+        p_bad_sup = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "evaluate-consequence.py"), "--ablation", "--min-support", "0"],
+            capture_output=True, text=True, env=env, timeout=15,
+        )
+        self.assertEqual(p_bad_sup.returncode, 2)
+        for bad_sup in (0, -1, True):
+            with self.assertRaises(ValueError):
+                run_consequence_ablation(min_support=bad_sup)
+
+        # 3. benchmark_inference_backends.py --mode offline-rehearsal: zero synthetic timing ranking & true 1.0 fairness.
         p_bench = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "benchmark_inference_backends.py"), "--mode", "offline-rehearsal"],
             capture_output=True, text=True, env=env, timeout=20,
@@ -344,13 +459,57 @@ class ConsequenceAblationAndBenchmarkTests(unittest.TestCase):
         self.assertFalse(bench_data["hardware_telemetry_claimed"])
         self.assertEqual(bench_data["hardware_dimensions_status"], "NOT_COMPUTABLE")
         self.assertTrue(bench_data["precision_guardrails"]["all_guardrails_passed"])
-        for bname in ("llama_cpp_cuda", "tensorrt_edge_llm"):
-            row = bench_data["backends"][bname]
+        llama_row = bench_data["backends"]["llama_cpp_cuda"]
+        trt_row = bench_data["backends"]["tensorrt_edge_llm"]
+        for row in (llama_row, trt_row):
             self.assertTrue(row["recovery_verified"])
             self.assertEqual(row["requests_completed_with_receipt"], row["requests_total"])
-            self.assertEqual(row["metrics"]["ina3221_watts"], "NOT_COMPUTABLE")
-            self.assertEqual(row["metrics"]["thermals_c"], "NOT_COMPUTABLE")
+            self.assertEqual(row["metrics"]["multi_agent_fairness"], 1.0)
+            for nc_key in (
+                "sustained_tok_s", "ttft_ms", "p95_latency_ms",
+                "memory_avail_mib", "ina3221_watts", "thermals_c", "energy_per_useful_outcome_j",
+            ):
+                self.assertEqual(row["metrics"][nc_key], "NOT_COMPUTABLE", f"{row['backend']} {nc_key}")
             self.assertEqual(row["rubric"]["weighted_score_full"], "NOT_COMPUTABLE")
+        # Offline rehearsal must never rank TRT above llama.cpp on fabricated mock timings.
+        self.assertEqual(
+            llama_row["rubric"]["weighted_score_observed_subset"],
+            trt_row["rubric"]["weighted_score_observed_subset"],
+        )
+
+    def test_live_qualification_samples_telemetry_per_backend_and_requires_all_backends(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "benchmark_inference_backends", ROOT / "scripts" / "benchmark_inference_backends.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        hw_calls = 0
+
+        def _fake_hw():
+            nonlocal hw_calls
+            hw_calls += 1
+            return {"mem_avail_mib": 3200, "vdd_in_mw": 9500, "cpu_temp_c": 48.0, "gpu_temp_c": 50.0}
+
+        # llama succeeds (completed > 0), TRT fails (completed == 0) -> claim_label MUST stay NOT_COMPUTABLE!
+        with patch.object(mod, "run_preflight", return_value={"device_family": "JETSON_ORIN_NANO_CANDIDATE", "l4t_release": "R39.2.2"}), \
+             patch.object(mod, "_run_backend_workload", side_effect=[
+                 {"backend": "llama_cpp_cuda", "requests_completed_with_receipt": 12, "requests_total": 12},
+                 {"backend": "tensorrt_edge_llm", "requests_completed_with_receipt": 0, "requests_total": 12},
+             ]):
+            report = mod.run_live_qualification(
+                llama_url="http://127.0.0.1:8081/v1",
+                llama_model="m1",
+                trt_url="http://127.0.0.1:8082/v1",
+                trt_model="Qwen3-4B-Instruct-AWQ",
+                trt_precision="INT4_AWQ",
+                telemetry_sampler=_fake_hw,
+            )
+        self.assertEqual(hw_calls, 2)
+        self.assertEqual(report["claim_label"], "NOT_COMPUTABLE")
+        self.assertFalse(report["hardware_telemetry_claimed"])
 
 
 if __name__ == "__main__":

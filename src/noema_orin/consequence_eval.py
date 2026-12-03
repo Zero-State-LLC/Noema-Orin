@@ -469,6 +469,8 @@ def run_consequence_ablation(*, min_support: int = 5) -> dict:
     positive, neutral/cold-start, and negative/regime-shift scenarios. Preserves both positive
     and negative results honestly. Strictly Controller-local; never a competing world engine.
     """
+    if type(min_support) is not int or not 1 <= min_support <= MAX_ROWS:
+        raise ValueError('invalid min_support')
     def _obs(room: str, energy: int, *, cond_bad: int = 40, cond_good: int = 45, contract_open: bool = True) -> dict:
         return {
             'self': 'player.Rivet-Custodian',

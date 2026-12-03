@@ -246,6 +246,63 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
                 ad.memory.close()
                 ad.world_map.close()
 
+    def test_archivist_does_not_stall_when_local_repair_is_claimed_by_another_resident(self):
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import prepare_context, to_observation
+
+        policy = build_policy("archivist")
+        with tempfile.TemporaryDirectory() as d:
+            ad = _make_adapter("archivist", d, self_id="player.Vellum-Archivist")
+            try:
+                ad.memory.remember("scar.done", kind="published", room="room.archive", sequence=10)
+                ad.world_map.observe("room.archive", "Archive", 50, ["room.frontier"], ["REPAIR"])
+                ad.world_map.observe_deep_time("room.archive", {"sequence": 50, "scars": [{"scar_id": "scar.done", "strength": 0.4}]})
+                # m03 Custodian already claimed the only local REPAIR target.
+                self.assertTrue(
+                    ad.world_map.claim_target(
+                        "entity.relay-claimed",
+                        "player.Rivet-Custodian",
+                        "REPAIR",
+                        70,
+                    )
+                )
+                raw = {
+                    "sequence": 70,
+                    "cycle": 17,
+                    "player_id": "player.Vellum-Archivist",
+                    "world": "world.perihelion-reach-3",
+                    "location": {
+                        "room_id": "room.archive",
+                        "name": "Archive",
+                        "entities": [{"entity_id": "entity.relay-claimed", "entity_type": "INFRASTRUCTURE", "condition": 45}],
+                        "exits": [{"direction": "north", "to_room_id": "room.frontier"}],
+                    },
+                    "budgets": {"energy": 10, "attention": 8, "compute": 6, "storage": 12},
+                    "affordances": [
+                        {
+                            "action": "REPAIR",
+                            "operation": "REPAIR",
+                            "verb": "COMMIT",
+                            "entity_id": "entity.relay-claimed",
+                            "target_id": "entity.relay-claimed",
+                            "available": True,
+                        },
+                        {"action": "MOVE", "target_id": "north", "direction": "north", "available": True},
+                        {"action": "WAIT", "available": True},
+                    ],
+                }
+                obs = to_observation(raw)
+                ctx = prepare_context(obs, [], policy)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prop = ad.decide(ctx)
+                # Must not stall on claimed REPAIR: routes to unvisited room.frontier.
+                self.assertEqual((prop.action, prop.target_id), ("MOVE", "north"))
+                self.assertEqual(ad.last_playbook_state, "SEEK_UNPUBLISHED_SUBJECT")
+                self.assertEqual(validate_proposal(prop, obs, policy).arguments["direction"], "north")
+            finally:
+                ad.memory.close()
+                ad.world_map.close()
+
 
 @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
 class M3FounderCivicProgressTests(unittest.TestCase):

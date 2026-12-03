@@ -33,10 +33,19 @@ def psi_pressure_route(
     psi_level = str(sample.get("psi_level") or "UNKNOWN").upper()
     if psi_status != "OBSERVED":
         return requested_tier, num_predict, False, "UNKNOWN"
+    some = sample.get("psi_some_pct")
+    full = sample.get("psi_full_pct")
+    if some is not None or full is not None:
+        if (
+            type(some) not in (int, float)
+            or type(full) not in (int, float)
+            or not math.isfinite(some)
+            or not math.isfinite(full)
+            or not (0.0 <= some <= 100.0 and 0.0 <= full <= 100.0)
+        ):
+            return requested_tier, num_predict, False, "UNKNOWN"
     if psi_level not in ("NORMAL", "ELEVATED", "HIGH", "CRITICAL"):
-        some = sample.get("psi_some_pct")
-        full = sample.get("psi_full_pct")
-        if isinstance(some, (int, float)) and isinstance(full, (int, float)) and not isinstance(some, bool) and not isinstance(full, bool):
+        if type(some) in (int, float) and type(full) in (int, float):
             if full >= 10.0 or some >= 50.0:
                 psi_level = "CRITICAL"
             elif full >= 2.0 or some >= 20.0:

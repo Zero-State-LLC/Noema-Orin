@@ -144,7 +144,9 @@ def run_archivist_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
                 ad.dwell = 0
                 return PlaybookResult("ARCHIVIST_REPAIR", proposal)
 
-    has_work_here = any(o["action"] in _ARCHIVIST_WORK_VERBS for o in options)
+    # Reaching here means any local CONTRACT_FULFILL / REPAIR options were already claimed,
+    # recently tried, or pending — do not let skipped civic offers stall EVIDENCE_INSPECT or routing.
+    has_work_here = has_primary_work_here
     if isinstance(att, (int, float)) and att >= 4 and not has_work_here:
         seen = {r.get("target") for r in ad.recent[-ad._inspect_novelty_window():] if r["action"] == "INSPECT"}
         seen |= published

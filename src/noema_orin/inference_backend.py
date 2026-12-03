@@ -236,8 +236,16 @@ class LlamaCppBackend:
                 backend=self.backend_name, model=self._model, precision=self._precision,
                 receipt_state="UNKNOWN", error=type(exc).__name__,
             )
-        content, raw_text = _extract_json_content(body)
-        ttft_ms, prompt_tok, comp_tok, tps = _extract_timings(body, elapsed_ms)
+        try:
+            content, raw_text = _extract_json_content(body if isinstance(body, Mapping) else {})
+            ttft_ms, prompt_tok, comp_tok, tps = _extract_timings(body if isinstance(body, Mapping) else {}, elapsed_ms)
+        except (ValueError, TypeError, KeyError):
+            return InferenceResponse(
+                ok=False, content=None, raw_text="", ttft_ms=None, total_ms=round(elapsed_ms, 2),
+                prompt_tokens=0, completion_tokens=0, tokens_per_second=None,
+                backend=self.backend_name, model=self._model, precision=self._precision,
+                receipt_state="UNCOMMITTED", error="malformed_response",
+            )
         ok = status == 200 and content is not None
         return InferenceResponse(
             ok=ok,
@@ -371,8 +379,16 @@ class TensorRTEdgeLLMBackend:
                 backend=self.backend_name, model=self._model, precision=self._precision,
                 receipt_state="UNKNOWN", error=type(exc).__name__,
             )
-        content, raw_text = _extract_json_content(body)
-        ttft_ms, prompt_tok, comp_tok, tps = _extract_timings(body, elapsed_ms)
+        try:
+            content, raw_text = _extract_json_content(body if isinstance(body, Mapping) else {})
+            ttft_ms, prompt_tok, comp_tok, tps = _extract_timings(body if isinstance(body, Mapping) else {}, elapsed_ms)
+        except (ValueError, TypeError, KeyError):
+            return InferenceResponse(
+                ok=False, content=None, raw_text="", ttft_ms=None, total_ms=round(elapsed_ms, 2),
+                prompt_tokens=0, completion_tokens=0, tokens_per_second=None,
+                backend=self.backend_name, model=self._model, precision=self._precision,
+                receipt_state="UNCOMMITTED", error="malformed_response",
+            )
         ok = status == 200 and content is not None
         return InferenceResponse(
             ok=ok,
@@ -416,6 +432,7 @@ class _AgentStats:
     cancelled: int = 0
     denied: int = 0
     receipt_failures: int = 0
+    unverified_held: int = 0
     total_wait_ms: float = 0.0
     latencies_ms: list[float] = field(default_factory=list)
 
@@ -522,7 +539,17 @@ class ScheduledInferenceExecutor:
                 error="cancelled_execution_ended",
             )
 
-        raw_resp = self._backend.complete(request)
+        try:
+            raw_resp = self._backend.complete(request)
+        except Exception as exc:
+            raw_resp = InferenceResponse(
+                ok=False, content=None, raw_text="", ttft_ms=None,
+                total_ms=round((time.monotonic() - t_submit) * 1000.0, 2),
+                prompt_tokens=0, completion_tokens=0, tokens_per_second=None,
+                backend=self._backend.backend_name, model=self._backend.model_name,
+                precision=self._backend.precision, receipt_state="UNKNOWN",
+                error=type(exc).__name__,
+            )
         if raw_resp.ok:
             # #337 invariant: NEVER count HTTP 200 without a durable COMPLETED terminal receipt!
             committed = self._store.record_terminal(key, "COMPLETED")
@@ -559,7 +586,24 @@ class ScheduledInferenceExecutor:
                 error=None,
             )
 
-        # Execution failed or timed out after claim: record CANCELLED_EXECUTION_ENDED so single-hold releases safely.
+        # #337 invariant: a client-side HTTP timeout, transport drop, or backend exception
+        # (receipt_state == "UNKNOWN") does NOT prove server-side GPU execution ended. Keep the
+        # single-hold reservation HELD in RUNNING rather than releasing it speculatively.
+        if raw_resp.receipt_state == "UNKNOWN":
+            with self._lock:
+                st = self._stats[request.agent_id]
+                st.unverified_held += 1
+                st.total_wait_ms += wait_ms
+            return InferenceResponse(
+                ok=False, content=None, raw_text=raw_resp.raw_text, ttft_ms=raw_resp.ttft_ms,
+                total_ms=raw_resp.total_ms, prompt_tokens=raw_resp.prompt_tokens,
+                completion_tokens=0, tokens_per_second=None,
+                backend=raw_resp.backend, model=raw_resp.model, precision=raw_resp.precision,
+                receipt_state="UNKNOWN_HELD", error=raw_resp.error or "unverified_execution_drain",
+            )
+
+        # Explicit HTTP response received from server (execution definitively ended with error/invalid JSON):
+        # record CANCELLED_EXECUTION_ENDED so single-hold releases safely.
         recorded = self._store.record_terminal(key, "CANCELLED_EXECUTION_ENDED")
         state = "CANCELLED_EXECUTION_ENDED" if recorded else "UNKNOWN"
         with self._lock:
@@ -614,7 +658,11 @@ class ScheduledInferenceExecutor:
                     "cancelled": st.cancelled,
                     "denied": st.denied,
                     "receipt_failures": st.receipt_failures,
-                    "mean_wait_ms": round(st.total_wait_ms / max(1, st.completed + st.cancelled), 2),
+                    "unverified_held": st.unverified_held,
+                    "mean_wait_ms": round(
+                        st.total_wait_ms / max(1, st.completed + st.cancelled + st.receipt_failures + st.unverified_held),
+                        2,
+                    ),
                     "p95_latency_ms": _p95(st.latencies_ms),
                 }
                 for aid, st in sorted(self._stats.items())

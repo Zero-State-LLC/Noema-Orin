@@ -143,10 +143,8 @@ def _mock_response_body(payload: dict[str, Any], *, profile: str) -> dict[str, A
         choice_idx = int(parsed_user.get("expected_choice", 0))
     except Exception:
         choice_idx = 0
-    if profile == "tensorrt_edge_llm":
-        timings = {"prompt_ms": 62.0, "predicted_per_second": 38.5, "prompt_n": 180, "predicted_n": 18}
-    else:
-        timings = {"prompt_ms": 115.0, "predicted_per_second": 24.0, "prompt_n": 180, "predicted_n": 18}
+    # Identical neutral synthetic timings across all profiles so offline rehearsal never biases ranking.
+    timings = {"prompt_ms": 100.0, "predicted_per_second": 25.0, "prompt_n": 180, "predicted_n": 18}
     return {
         "id": f"cmpl-synth-{profile}-{choice_idx}",
         "object": "chat.completion",
@@ -202,7 +200,7 @@ def _local_mock_server(profile: str):
         def inproc_post(url: str, payload: dict[str, Any], timeout: float):
             t0 = time.monotonic()
             body = _mock_response_body(payload, profile=profile)
-            elapsed_ms = max(0.5, (time.monotonic() - t0) * 1000.0 + (2.0 if profile == "tensorrt_edge_llm" else 3.5))
+            elapsed_ms = max(0.5, (time.monotonic() - t0) * 1000.0 + 2.5)
             return 200, body, elapsed_ms
 
         yield "http://127.0.0.1:0/v1", inproc_post, "inprocess_mock"
@@ -228,7 +226,7 @@ def _local_mock_server(profile: str):
         def inproc_post(url: str, payload: dict[str, Any], timeout: float):
             t0 = time.monotonic()
             body = _mock_response_body(payload, profile=profile)
-            elapsed_ms = max(0.5, (time.monotonic() - t0) * 1000.0 + (2.0 if profile == "tensorrt_edge_llm" else 3.5))
+            elapsed_ms = max(0.5, (time.monotonic() - t0) * 1000.0 + 2.5)
             return 200, body, elapsed_ms
 
         yield "http://127.0.0.1:0/v1", inproc_post, "inprocess_mock"
@@ -301,6 +299,9 @@ def _run_backend_workload(
                 ))
 
         batch_results = executor.execute_batch_fair(requests)
+        # Capture multi-agent fairness BEFORE the single-agent recovery probe so m03 recovery never skews Jain's index.
+        fairness = executor.fairness_report()
+
         # Exercise recovery behavior: inject one CANCELLED_EXECUTION_ENDED and verify clean recovery next turn.
         cancel_req = InferenceRequest(
             scope=scope,
@@ -328,12 +329,13 @@ def _run_backend_workload(
             response_format=schema,
         )
         recover_resp = executor.execute_one(recover_req)
+        recovery_summary = store.summary()
         recovery_ok = (
             (not cancel_resp.ok)
             and cancel_resp.receipt_state == "CANCELLED_EXECUTION_ENDED"
             and recover_resp.ok
             and recover_resp.receipt_state == "COMPLETED"
-            and store.summary()["held"] == 0
+            and recovery_summary["held"] == 0
         )
 
         completed = [resp for _req, resp in batch_results if resp.ok and resp.receipt_state == "COMPLETED"]
@@ -347,20 +349,26 @@ def _run_backend_workload(
         latencies = sorted(r.total_ms for r in completed)
         ttfts = [r.ttft_ms for r in completed if isinstance(r.ttft_ms, (int, float))]
         tps_vals = [r.tokens_per_second for r in completed if isinstance(r.tokens_per_second, (int, float))]
-        fairness = executor.fairness_report()
 
-        p95_ms = latencies[min(len(latencies) - 1, max(0, math.ceil(0.95 * len(latencies)) - 1))] if latencies else NOT_COMPUTABLE
-        mean_ttft_ms = round(sum(ttfts) / len(ttfts), 2) if ttfts else NOT_COMPUTABLE
-        mean_tps = round(sum(tps_vals) / len(tps_vals), 2) if tps_vals else NOT_COMPUTABLE
+        # Hardware & timing performance metrics stay strictly NOT_COMPUTABLE during offline rehearsal
+        # (when hw_telemetry is None) so mock timings can never rank one backend above another.
+        if hw_telemetry is None:
+            p95_ms: Any = NOT_COMPUTABLE
+            mean_ttft_ms: Any = NOT_COMPUTABLE
+            mean_tps: Any = NOT_COMPUTABLE
+        else:
+            p95_ms = latencies[min(len(latencies) - 1, max(0, math.ceil(0.95 * len(latencies)) - 1))] if latencies else NOT_COMPUTABLE
+            mean_ttft_ms = round(sum(ttfts) / len(ttfts), 2) if ttfts else NOT_COMPUTABLE
+            mean_tps = round(sum(tps_vals) / len(tps_vals), 2) if tps_vals else NOT_COMPUTABLE
         total_req = len(batch_results)
         useful_rate = round(len(completed) / total_req, 4) if total_req else 0.0
         decision_quality = round(correct_choices / total_req, 4) if total_req else 0.0
 
         # Hardware telemetry (strictly NOT_COMPUTABLE in offline-rehearsal).
-        mem_avail = NOT_COMPUTABLE
-        watts = NOT_COMPUTABLE
-        thermals = NOT_COMPUTABLE
-        energy_j = NOT_COMPUTABLE
+        mem_avail: Any = NOT_COMPUTABLE
+        watts: Any = NOT_COMPUTABLE
+        thermals: Any = NOT_COMPUTABLE
+        energy_j: Any = NOT_COMPUTABLE
         if hw_telemetry is not None:
             if isinstance(hw_telemetry.get("mem_avail_mib"), (int, float)):
                 mem_avail = float(hw_telemetry["mem_avail_mib"])
@@ -398,6 +406,7 @@ def _run_backend_workload(
             "requests_total": total_req,
             "requests_completed_with_receipt": len(completed),
             "recovery_verified": recovery_ok,
+            "recovery_reservation_summary": recovery_summary,
             "metrics": raw_metrics,
             "fairness": fairness,
             "rubric": rubric,
@@ -456,29 +465,39 @@ def run_live_qualification(
     trt_model: str,
     trt_precision: str,
     rounds_per_agent: int = 2,
+    telemetry_sampler=None,
 ) -> dict[str, Any]:
     """On-device qualification against live endpoints and real Jetson Orin Nano sysfs/INA3221/PSI telemetry."""
     pf = run_preflight()
     is_jetson = pf.get("device_family") == "JETSON_ORIN_NANO_CANDIDATE"
-    hw = collect_jetson_telemetry(include_psi=True)
+    sample_hw = telemetry_sampler or (lambda: collect_jetson_telemetry(include_psi=True))
     guardrails = _precision_guardrail_check()
     results: dict[str, Any] = {}
+    hw_by_backend: dict[str, dict[str, Any]] = {}
 
     llama = LlamaCppBackend(base_url=llama_url, model=llama_model, precision="INT4")
+    hw_llama = sample_hw()
+    hw_by_backend["llama_cpp_cuda"] = hw_llama
     results["llama_cpp_cuda"] = _run_backend_workload(
-        llama, rounds_per_agent=rounds_per_agent, scope="scope.m3.live", hw_telemetry=hw
+        llama, rounds_per_agent=rounds_per_agent, scope="scope.m3.live", hw_telemetry=hw_llama
     )
     if trt_url:
         trt = TensorRTEdgeLLMBackend(base_url=trt_url, model=trt_model, precision=trt_precision)
+        hw_trt = sample_hw()
+        hw_by_backend["tensorrt_edge_llm"] = hw_trt
         results["tensorrt_edge_llm"] = _run_backend_workload(
-            trt, rounds_per_agent=rounds_per_agent, scope="scope.m3.live", hw_telemetry=hw
+            trt, rounds_per_agent=rounds_per_agent, scope="scope.m3.live", hw_telemetry=hw_trt
         )
 
     has_real_hw = (
         is_jetson
         and pf.get("l4t_release") != NOT_COMPUTABLE
-        and isinstance(hw.get("vdd_in_mw"), (int, float))
-        and any(r["requests_completed_with_receipt"] > 0 for r in results.values())
+        and bool(results)
+        and all(
+            isinstance(hw_by_backend[name].get("vdd_in_mw"), (int, float))
+            and results[name]["requests_completed_with_receipt"] > 0
+            for name in results
+        )
     )
     return {
         "schema_version": 1,
@@ -487,7 +506,7 @@ def run_live_qualification(
         "claim_label": "OBSERVED" if has_real_hw else "NOT_COMPUTABLE",
         "hardware_telemetry_claimed": has_real_hw,
         "preflight": pf,
-        "hardware_telemetry": hw,
+        "hardware_telemetry_by_backend": hw_by_backend,
         "target_hardware_spec": ORIN_NANO_SPEC,
         "precision_guardrails": guardrails,
         "backends": results,
