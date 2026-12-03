@@ -125,3 +125,70 @@ class FixtureReservation:
             except sqlite3.Error:
                 pass
         return 'UNKNOWN'
+
+
+class TerminalReservationStore(FixtureReservation):
+    """Single-hold SQLite terminal reservation store for scheduled inference execution (#333/#337).
+
+    Enforces the same durable `RESERVED -> RUNNING -> COMPLETED / CANCELLED_EXECUTION_ENDED /
+    NEVER_STARTED` single-hold invariant as `FixtureReservation`:
+    - Only one request across all scopes may be in `RESERVED` or `RUNNING` at any instant.
+    - Commits use `PRAGMA synchronous=FULL` and `BEGIN IMMEDIATE`.
+    - Opening never creates or replaces a missing store; callers must call `initialize(path)`
+      on a dedicated reservation database (never a resident state database).
+    - HTTP 200 responses without a durable `COMPLETED` commit from `record_terminal` are never
+      counted as completed execution.
+    """
+
+    _MAX_BOUND = 100_000
+
+    def __init__(self, path: Path, *, limit: int = _LIMIT):
+        if type(limit) is not int or not 1 <= limit <= self._MAX_BOUND:
+            raise ValueError('invalid reservation limit')
+        super().__init__(path)
+        self._limit = limit
+
+    @classmethod
+    def initialize(cls, path: Path, *, limit: int = _LIMIT):
+        if type(limit) is not int or not 1 <= limit <= cls._MAX_BOUND:
+            raise ValueError('invalid reservation limit')
+        path = Path(path)
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        store = cls(path, limit=limit)
+        with closing(sqlite3.connect(store._uri, uri=True)) as db:
+            db.execute('PRAGMA synchronous=FULL')
+            db.executescript(_SCHEMA)
+        return store
+
+    def reserve(self, key):
+        parts = _parts(key)
+        if parts is None:
+            return False
+        try:
+            with self._db() as db:
+                return db.execute(
+                    "INSERT INTO work SELECT ?, ?, ?, ?, 'RESERVED' "
+                    'WHERE (SELECT COUNT(*) FROM work) < ?',
+                    (*parts, self._limit),
+                ).rowcount == 1
+        except sqlite3.Error:
+            return False
+
+    def summary(self) -> dict[str, int]:
+        counts = {
+            'RESERVED': 0,
+            'RUNNING': 0,
+            'COMPLETED': 0,
+            'CANCELLED_EXECUTION_ENDED': 0,
+            'NEVER_STARTED': 0,
+        }
+        try:
+            with self._db() as db:
+                for state, n in db.execute('SELECT state, COUNT(*) FROM work GROUP BY state').fetchall():
+                    if state in counts:
+                        counts[state] = int(n)
+        except sqlite3.Error:
+            return {'status': 'UNKNOWN', **counts, 'total': 0, 'held': 0}
+        total = sum(counts.values())
+        held = counts['RESERVED'] + counts['RUNNING']
+        return {**counts, 'total': total, 'held': held}

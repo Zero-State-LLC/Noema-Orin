@@ -1,15 +1,66 @@
 """Explicit source-only rollout safety composition. Not live admission authority."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 import math
 import os
 from pathlib import Path
 import time
+from typing import Any
 
 from .host_admission import HostAdmission, system_boot_domain
 from .inference_deadline import run_request
 from .scope import PersistenceScope
+
+_PSI_DEGRADE_LEVELS = frozenset({"HIGH", "CRITICAL"})
+
+
+def psi_pressure_route(
+    sample: Mapping[str, Any] | None,
+    *,
+    requested_tier: str | None,
+    num_predict: int,
+) -> tuple[str | None, int, bool, str]:
+    """Pressure-aware routing hook (#336): degrade to cheap/System-1 local tier on HIGH/CRITICAL PSI.
+
+    Returns `(effective_tier, effective_num_predict, degraded, psi_level)`.
+    Unknown or absent PSI fields never alter routing.
+    """
+    if not isinstance(sample, Mapping):
+        return requested_tier, num_predict, False, "UNKNOWN"
+    psi_status = sample.get("psi_status")
+    psi_level = str(sample.get("psi_level") or "UNKNOWN").upper()
+    if psi_status != "OBSERVED":
+        return requested_tier, num_predict, False, "UNKNOWN"
+    some = sample.get("psi_some_pct")
+    full = sample.get("psi_full_pct")
+    if some is not None or full is not None:
+        if (
+            type(some) not in (int, float)
+            or type(full) not in (int, float)
+            or not math.isfinite(some)
+            or not math.isfinite(full)
+            or not (0.0 <= some <= 100.0 and 0.0 <= full <= 100.0)
+        ):
+            return requested_tier, num_predict, False, "UNKNOWN"
+    if psi_level not in ("NORMAL", "ELEVATED", "HIGH", "CRITICAL"):
+        if type(some) in (int, float) and type(full) in (int, float):
+            if full >= 10.0 or some >= 50.0:
+                psi_level = "CRITICAL"
+            elif full >= 2.0 or some >= 20.0:
+                psi_level = "HIGH"
+            elif full >= 0.5 or some >= 5.0:
+                psi_level = "ELEVATED"
+            else:
+                psi_level = "NORMAL"
+        else:
+            return requested_tier, num_predict, False, "UNKNOWN"
+    if psi_level == "CRITICAL":
+        return "cheap", min(int(num_predict), 48), True, "CRITICAL"
+    if psi_level == "HIGH":
+        return "cheap", min(int(num_predict), 60), True, "HIGH"
+    return requested_tier, num_predict, False, psi_level
 
 
 @dataclass(frozen=True)
@@ -19,9 +70,11 @@ class RolloutRuntime:
     timeout: float
     pressure_probe: object
     minimum_available_mib: int
+    _ephemeral: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def pressure(self) -> float:
         """Read current hardware, never a cached/configured zero-load default."""
+        self._ephemeral.clear()
         started = time.monotonic()
         try:
             sample = self.pressure_probe()
@@ -31,8 +84,17 @@ class RolloutRuntime:
                 raise ValueError
             if not 0 <= gpu <= 100 or memory < 0 or time.monotonic() - started > 2:
                 raise ValueError
-            return 1.0 if memory <= self.minimum_available_mib else gpu / 100.0
+            base = 1.0 if memory <= self.minimum_available_mib else gpu / 100.0
+            self._ephemeral['last_sample'] = dict(sample)
+            if base < 1.0 and sample.get('psi_status') == 'OBSERVED':
+                _tier, _np, _deg, psi_level = psi_pressure_route(sample, requested_tier=None, num_predict=80)
+                if psi_level == 'CRITICAL':
+                    return max(base, 0.9)
+                if psi_level == 'HIGH':
+                    return max(base, 0.75)
+            return base
         except Exception:
+            self._ephemeral.clear()
             raise RuntimeError('inference_unknown_pressure') from None
 
     def run(self, adapter, system, user, *, num_predict, tier, response_format):
@@ -42,10 +104,17 @@ class RolloutRuntime:
         try:
             adapter._check_phase2_stop()
 
+            sample = self._ephemeral.get('last_sample')
+            effective_tier, effective_predict, degraded, psi_level = psi_pressure_route(
+                sample, requested_tier=tier, num_predict=num_predict
+            )
+            adapter._last_psi_level = psi_level
+            adapter._last_pressure_degraded = degraded
+
             request = {
                 'base_url': adapter.base_url, 'model': adapter.model,
                 'timeout': adapter.timeout, 'system': system, 'user': user,
-                'num_predict': num_predict, 'tier': tier,
+                'num_predict': effective_predict, 'tier': effective_tier,
                 'response_format': response_format,
                 'breaker': {'consecutive_failures': adapter.breaker.consecutive_failures,
                             'open_until_ts': adapter.breaker.open_until_ts},
@@ -75,6 +144,7 @@ class RolloutRuntime:
             adapter.breaker.open_until_ts = payload['open_until']
             return payload['answer']
         finally:
+            self._ephemeral.pop('last_sample', None)
             # The deadline helper has reaped its child before this is reached.
             self.host_gate.release(host.lease)
 

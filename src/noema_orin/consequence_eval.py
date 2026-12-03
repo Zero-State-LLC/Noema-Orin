@@ -287,3 +287,308 @@ def load_local(mind: Path):
     if before != [(p, p.stat().st_size, p.stat().st_mtime_ns) for p in after_paths]:
         raise ValueError('input_changed')
     return result
+
+
+# ---- Controlled Controller-local Consequence Ablation Harness (#194 / M3) ----
+
+def _rank_with_consequence(model: ConsequenceModel, canonical: dict, candidates: list[dict]) -> tuple[dict, bool, dict]:
+    """Rank advertised candidates using only Controller-local `ConsequenceModel` estimates.
+
+    Returns `(chosen_candidate, used_model, prediction)`. Never fabricates actions or overrides
+    world rules; abstains cleanly when all candidates have `NOT_COMPUTABLE` predictions.
+    """
+    scored: list[tuple[float, int, dict, dict]] = []
+    any_inferred = False
+    for idx, cand in enumerate(candidates):
+        pred = model.predict(canonical, cand)
+        p_rej = pred.get('rejected_p')
+        if pred.get('label') == 'INFERRED' and _number(p_rej):
+            any_inferred = True
+            # Lower rejection probability ranks higher; slight energy-preservation tie-break.
+            deltas = pred.get('budget_delta') if isinstance(pred.get('budget_delta'), dict) else {}
+            e_delta = deltas.get('energy', 0.0)
+            e_bonus = 0.02 * float(e_delta) if _number(e_delta) else 0.0
+            score = (1.0 - float(p_rej)) + e_bonus
+        else:
+            score = 0.5  # neutral when NOT_COMPUTABLE
+        scored.append((score, -idx, cand, pred))
+    scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    _, _, best, best_pred = scored[0]
+    return best, any_inferred, best_pred
+
+
+def _run_ablation_scenario(
+    *,
+    name: str,
+    expected_polarity: str,
+    train_history: list[tuple[dict, dict, dict, dict]],
+    eval_turns: list[dict],
+    min_support: int = 5,
+) -> dict:
+    """Run (a) stateless_baseline, (b) memory_and_goals, (c) memory_goals_consequence on one scenario."""
+    import tempfile
+    from types import SimpleNamespace as NS
+
+    from .agenda import AgendaManager, AgendaStep
+    from .memory import Memory
+    from .outcome_memory import OutcomeJournal, compute_useful_outcomes
+
+    model = ConsequenceModel.fit(train_history, min_support=min_support)
+    policies = ('stateless_baseline', 'memory_and_goals', 'memory_goals_consequence')
+    results: dict[str, dict] = {}
+
+    for policy in policies:
+        with tempfile.TemporaryDirectory(prefix=f'noema-ablation-{policy}-') as tmp:
+            mind = Path(tmp)
+            mem = Memory(mind)
+            journal = OutcomeJournal(mind)
+            agenda = AgendaManager(steps=[
+                AgendaStep('REPAIR_INFRA', 'room.ablation', 'entity.relay-good', created_seq=1, expires_seq=500),
+            ])
+            try:
+                completed_targets: set[str] = set()
+                accepted = 0
+                rejected = 0
+                model_used_turns = 0
+                model_abstained_turns = 0
+                brier_errors: list[float] = []
+
+                for step_i, spec in enumerate(eval_turns):
+                    seq = 100 + step_i * 2
+                    obs = dict(spec['obs'], sequence=seq)
+                    candidates = list(spec['candidates'])
+
+                    if policy == 'stateless_baseline':
+                        chosen = candidates[0]
+                    elif policy == 'memory_and_goals':
+                        # Use Controller-local memory (skip already-completed targets) + active agenda target.
+                        active = agenda.active_step(seq, observed_budgets=obs.get('resources'))
+                        preferred = None
+                        for c in candidates:
+                            tid = str(c.get('target_id') or '')
+                            if tid and tid in completed_targets:
+                                continue
+                            if active is not None and tid == active.target_id:
+                                preferred = c
+                                break
+                        if preferred is None:
+                            preferred = next(
+                                (c for c in candidates if str(c.get('target_id') or '') not in completed_targets),
+                                candidates[0],
+                            )
+                        chosen = preferred
+                    else:
+                        # Controller-local Memory + persistent Agenda + ConsequenceModel ranking.
+                        unseen = [c for c in candidates if str(c.get('target_id') or '') not in completed_targets] or candidates
+                        chosen, used_model, pred = _rank_with_consequence(model, obs, unseen)
+                        if used_model:
+                            model_used_turns += 1
+                        else:
+                            model_abstained_turns += 1
+                        if pred.get('label') == 'INFERRED' and _number(pred.get('rejected_p')):
+                            actual_ok = bool(spec['outcomes'][chosen['key']]['ok'])
+                            brier_errors.append((float(pred['rejected_p']) - float(not actual_ok)) ** 2)
+
+                    outcome_spec = spec['outcomes'][chosen['key']]
+                    ok = bool(outcome_spec['ok'])
+                    after = dict(outcome_spec['after'], sequence=seq + 1)
+                    proposal = NS(action=chosen['action'], target_id=chosen.get('target_id'), arguments=dict(chosen.get('arguments') or {}))
+
+                    journal.begin_session()
+                    journal.note(obs, proposal)
+                    turn_rec = NS(
+                        proposal=proposal,
+                        ok=ok,
+                        failure=None if ok else 'ACTION_REJECTED',
+                        reason=None if ok else 'REJECTED',
+                        result=NS(
+                            ok=ok,
+                            observation=after,
+                            settled=True,
+                            raw={'ok': ok, 'settled': True},
+                            error=None if ok else {'code': 'REJECTED'},
+                        ),
+                    )
+                    journal.reconcile([turn_rec], mem, agenda)
+                    if ok:
+                        accepted += 1
+                        if chosen.get('one_shot_done') and chosen.get('target_id'):
+                            completed_targets.add(str(chosen['target_id']))
+                    else:
+                        rejected += 1
+
+                uo = compute_useful_outcomes({'canonical_receipts': journal.canonical_receipts})
+                n_turns = len(eval_turns)
+                useful_count = int(uo['count'] or 0) if uo['status'] == 'OBSERVED' else 0
+                results[policy] = {
+                    'observed': {
+                        'label': 'OBSERVED',
+                        'turns': n_turns,
+                        'accepted': accepted,
+                        'rejected': rejected,
+                        'useful_outcomes': uo,
+                        'useful_rate': round(useful_count / n_turns, 4) if n_turns else 0.0,
+                        'rejection_rate': round(rejected / n_turns, 4) if n_turns else 0.0,
+                    },
+                    'inferred': {
+                        'label': 'INFERRED',
+                        'model_used_turns': model_used_turns,
+                        'model_abstained_turns': model_abstained_turns,
+                        'chosen_brier': round(sum(brier_errors) / len(brier_errors), 4) if brier_errors else NOT_COMPUTABLE,
+                    },
+                }
+            finally:
+                mem.close()
+
+    base_uo = results['stateless_baseline']['observed']['useful_rate']
+    mg_uo = results['memory_and_goals']['observed']['useful_rate']
+    mgc_uo = results['memory_goals_consequence']['observed']['useful_rate']
+    lift_vs_stateless = round(mgc_uo - base_uo, 4)
+    lift_vs_memory_goals = round(mgc_uo - mg_uo, 4)
+    observed_polarity = (
+        'POSITIVE' if lift_vs_memory_goals > 0 else ('NEGATIVE' if lift_vs_memory_goals < 0 else 'NEUTRAL')
+    )
+    return {
+        'scenario': name,
+        'expected_polarity': expected_polarity,
+        'observed_polarity': observed_polarity,
+        'model_keys': model.key_count,
+        'policies': results,
+        'comparison': {
+            'label': 'INFERRED',
+            'useful_rate_lift_vs_stateless': lift_vs_stateless,
+            'useful_rate_lift_vs_memory_and_goals': lift_vs_memory_goals,
+        },
+    }
+
+
+def run_consequence_ablation(*, min_support: int = 5) -> dict:
+    """Run controlled offline Controller-local consequence ablations (#194).
+
+    Compares (a) stateless_baseline, (b) memory_and_goals, (c) memory_goals_consequence across
+    positive, neutral/cold-start, and negative/regime-shift scenarios. Preserves both positive
+    and negative results honestly. Strictly Controller-local; never a competing world engine.
+    """
+    if type(min_support) is not int or not 1 <= min_support <= MAX_ROWS:
+        raise ValueError('invalid min_support')
+    def _obs(room: str, energy: int, *, cond_bad: int = 40, cond_good: int = 45, contract_open: bool = True) -> dict:
+        return {
+            'self': 'player.Rivet-Custodian',
+            'world_id': 'world.ablation',
+            'genesis_id': 'genesis.ablation',
+            'location': {
+                'room_id': room,
+                'entities': [
+                    {'entity_id': 'entity.relay-bad', 'entity_type': 'INFRASTRUCTURE', 'condition': cond_bad},
+                    {'entity_id': 'entity.relay-good', 'entity_type': 'INFRASTRUCTURE', 'condition': cond_good},
+                ],
+                'exits': [],
+            },
+            'resources': {'energy': energy, 'attention': 8, 'compute': 6, 'storage': 10},
+            'open_contracts': [{'contract_id': 'contract.ab.1', 'status': 'OPEN'}] if contract_open else [],
+            'affordances': [
+                {'action': 'REPAIR', 'target_id': 'entity.relay-bad', 'available': True},
+                {'action': 'REPAIR', 'target_id': 'entity.relay-good', 'available': True},
+                {'action': 'CONTRACT_FULFILL', 'target_id': 'contract.ab.1', 'available': True},
+            ],
+        }
+
+    # Scenario 1 (POSITIVE): ConsequenceModel learns `entity.relay-bad` fails in room.noisy while `CONTRACT_FULFILL` succeeds.
+    train_pos = []
+    for _ in range(8):
+        o = _obs('room.noisy', 4)
+        train_pos.append((o, {'action': 'REPAIR', 'target_id': 'entity.relay-bad'}, _obs('room.noisy', 3), {'ok': False}))
+        train_pos.append((o, {'action': 'CONTRACT_FULFILL', 'target_id': 'contract.ab.1'}, _obs('room.noisy', 3, contract_open=False), {'ok': True}))
+    eval_pos = []
+    for _ in range(6):
+        o = _obs('room.noisy', 4)
+        eval_pos.append({
+            'obs': o,
+            'candidates': [
+                {'key': 'bad_repair', 'action': 'REPAIR', 'target_id': 'entity.relay-bad'},
+                {'key': 'good_contract', 'action': 'CONTRACT_FULFILL', 'target_id': 'contract.ab.1'},
+            ],
+            'outcomes': {
+                'bad_repair': {'ok': False, 'after': _obs('room.noisy', 3)},
+                'good_contract': {'ok': True, 'after': _obs('room.noisy', 3, contract_open=False)},
+            },
+        })
+
+    # Scenario 2 (NEUTRAL / COLD START): Insufficient support (< min_support) -> model abstains honestly, zero lift.
+    train_cold = [
+        (_obs('room.cold', 4), {'action': 'REPAIR', 'target_id': 'entity.relay-bad'}, _obs('room.cold', 3), {'ok': False}),
+    ]
+    eval_cold = []
+    for _ in range(4):
+        o = _obs('room.cold', 4)
+        eval_cold.append({
+            'obs': o,
+            'candidates': [
+                {'key': 'bad_repair', 'action': 'REPAIR', 'target_id': 'entity.relay-bad'},
+                {'key': 'good_contract', 'action': 'CONTRACT_FULFILL', 'target_id': 'contract.ab.1'},
+            ],
+            'outcomes': {
+                'bad_repair': {'ok': False, 'after': _obs('room.cold', 3)},
+                'good_contract': {'ok': True, 'after': _obs('room.cold', 3, contract_open=False)},
+            },
+        })
+
+    # Scenario 3 (NEGATIVE / REGIME SHIFT): World conditions invert after training; frozen prior hurts until refit.
+    train_shift = []
+    for _ in range(8):
+        o = _obs('room.shift', 4)
+        train_shift.append((o, {'action': 'REPAIR', 'target_id': 'entity.relay-good'}, _obs('room.shift', 3), {'ok': False}))
+        train_shift.append((o, {'action': 'CONTRACT_FULFILL', 'target_id': 'contract.ab.1'}, _obs('room.shift', 3, contract_open=False), {'ok': True}))
+    eval_shift = []
+    for _ in range(6):
+        o = _obs('room.shift', 4)
+        eval_shift.append({
+            'obs': o,
+            'candidates': [
+                {'key': 'shifted_repair', 'action': 'REPAIR', 'target_id': 'entity.relay-good'},
+                {'key': 'shifted_contract', 'action': 'CONTRACT_FULFILL', 'target_id': 'contract.ab.1'},
+            ],
+            'outcomes': {
+                'shifted_repair': {'ok': True, 'after': _obs('room.shift', 3, cond_good=80)},
+                'shifted_contract': {'ok': False, 'after': _obs('room.shift', 3, contract_open=True)},
+            },
+        })
+
+    scenarios = [
+        _run_ablation_scenario(
+            name='positive_noisy_affordance_ranking',
+            expected_polarity='POSITIVE',
+            train_history=train_pos,
+            eval_turns=eval_pos,
+            min_support=min_support,
+        ),
+        _run_ablation_scenario(
+            name='neutral_cold_start_abstention',
+            expected_polarity='NEUTRAL',
+            train_history=train_cold,
+            eval_turns=eval_cold,
+            min_support=min_support,
+        ),
+        _run_ablation_scenario(
+            name='negative_regime_shift_stale_prior',
+            expected_polarity='NEGATIVE',
+            train_history=train_shift,
+            eval_turns=eval_shift,
+            min_support=min_support,
+        ),
+    ]
+    return {
+        'schema_version': 1,
+        'evidence_scope': 'SYNTHETIC_DETERMINISTIC_CONTROLLER_LOCAL',
+        'canonical_engine_authority': 'HOSTED_REDUCERS_ONLY',
+        'live_effectiveness': NOT_COMPUTABLE,
+        'min_support': int(min_support),
+        'scenarios': scenarios,
+        'summary': {
+            'label': 'OBSERVED',
+            'scenarios_total': len(scenarios),
+            'positive_scenarios': sum(s['observed_polarity'] == 'POSITIVE' for s in scenarios),
+            'neutral_scenarios': sum(s['observed_polarity'] == 'NEUTRAL' for s in scenarios),
+            'negative_scenarios': sum(s['observed_polarity'] == 'NEGATIVE' for s in scenarios),
+        },
+    }
