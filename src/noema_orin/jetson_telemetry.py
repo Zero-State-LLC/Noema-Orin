@@ -214,9 +214,9 @@ def collect_jetson_telemetry(
             evidence = psi_monitor.sample()
         elif psi_first is not None:
             now = int(psi_now_us) if psi_now_us is not None else int(time.monotonic_ns() // 1000)
-            # Never default authoritative boot provenance from psi_first.boot; read the current
-            # kernel boot_id when psi_boot is omitted so reboots or missing boot_id fail closed.
-            last = psi_last if psi_last is not None else read_proc_pressure_snapshot(src, boot=psi_boot, at_us=now)
+            # Never stamp a live-read snapshot with caller-supplied psi_boot; always bind to
+            # the kernel's actual boot_id so reboots or missing boot_id fail closed.
+            last = psi_last if psi_last is not None else read_proc_pressure_snapshot(src, at_us=now)
             if last is None:
                 evidence = StallEvidence("UNKNOWN", "psi_unavailable")
             else:
