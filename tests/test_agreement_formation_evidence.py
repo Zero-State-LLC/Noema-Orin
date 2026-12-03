@@ -127,8 +127,11 @@ class AgreementFormationEvidenceTests(unittest.TestCase):
                 journal = OutcomeJournal(Path(path))
                 journal.begin_session()
                 turn = recorded_turn(journal, agreement=agreement)
-                journal.reconcile([turn], None)
+                summary = journal.reconcile([turn], None)
+                self.assertEqual(summary["formation_fence_full"], int(agreement == "agreement.third"))
+                self.assertEqual(journal.reconcile([turn], None)["formation_fence_full"], 0)
                 if agreement == "agreement.second":
                     second = journal.canonical_receipts[:]
             self.assertEqual(len(second), 1)
             self.assertEqual(journal.canonical_receipts, second)
+            self.assertEqual(OutcomeJournal(Path(path)).telemetry["formation_fence_full"], 1)
