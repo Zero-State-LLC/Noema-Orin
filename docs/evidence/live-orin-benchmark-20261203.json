@@ -1,0 +1,202 @@
+{
+    "backends": {
+        "llama_cpp_cuda": {
+            "backend": "llama_cpp_cuda",
+            "fairness": {
+                "agents": 6,
+                "jains_fairness_index": 1.0,
+                "per_agent": {
+                    "m01": {
+                        "cancelled": 0,
+                        "completed": 1,
+                        "denied": 0,
+                        "mean_wait_ms": 10.28,
+                        "p95_latency_ms": 1951.15,
+                        "receipt_failures": 0,
+                        "submitted": 1,
+                        "unverified_held": 0
+                    },
+                    "m02": {
+                        "cancelled": 0,
+                        "completed": 1,
+                        "denied": 0,
+                        "mean_wait_ms": 10.64,
+                        "p95_latency_ms": 1602.24,
+                        "receipt_failures": 0,
+                        "submitted": 1,
+                        "unverified_held": 0
+                    },
+                    "m03": {
+                        "cancelled": 0,
+                        "completed": 1,
+                        "denied": 0,
+                        "mean_wait_ms": 11.3,
+                        "p95_latency_ms": 1478.72,
+                        "receipt_failures": 0,
+                        "submitted": 1,
+                        "unverified_held": 0
+                    },
+                    "m04": {
+                        "cancelled": 0,
+                        "completed": 1,
+                        "denied": 0,
+                        "mean_wait_ms": 11.74,
+                        "p95_latency_ms": 1655.01,
+                        "receipt_failures": 0,
+                        "submitted": 1,
+                        "unverified_held": 0
+                    },
+                    "m05": {
+                        "cancelled": 0,
+                        "completed": 1,
+                        "denied": 0,
+                        "mean_wait_ms": 11.11,
+                        "p95_latency_ms": 1875.13,
+                        "receipt_failures": 0,
+                        "submitted": 1,
+                        "unverified_held": 0
+                    },
+                    "m06": {
+                        "cancelled": 0,
+                        "completed": 1,
+                        "denied": 0,
+                        "mean_wait_ms": 10.9,
+                        "p95_latency_ms": 1528.17,
+                        "receipt_failures": 0,
+                        "submitted": 1,
+                        "unverified_held": 0
+                    }
+                },
+                "reservation_summary": {
+                    "CANCELLED_EXECUTION_ENDED": 0,
+                    "COMPLETED": 6,
+                    "NEVER_STARTED": 0,
+                    "RESERVED": 0,
+                    "RUNNING": 0,
+                    "held": 0,
+                    "total": 6
+                }
+            },
+            "metrics": {
+                "decision_quality": 1.0,
+                "energy_per_useful_outcome_j": 9.445,
+                "ina3221_watts": 5.616,
+                "memory_avail_mib": 1832.0,
+                "multi_agent_fairness": 1.0,
+                "p95_latency_ms": 1951.15,
+                "recovery_behavior": 1.0,
+                "sustained_tok_s": 20.79,
+                "thermals_c": 49.4,
+                "ttft_ms": 159.52,
+                "useful_outcomes_rate": 1.0
+            },
+            "model": "qwen2.5-3b-instruct-q4_k_m",
+            "precision": "INT4",
+            "recovery_reservation_summary": {
+                "CANCELLED_EXECUTION_ENDED": 1,
+                "COMPLETED": 7,
+                "NEVER_STARTED": 0,
+                "RESERVED": 0,
+                "RUNNING": 0,
+                "held": 0,
+                "total": 8
+            },
+            "recovery_verified": true,
+            "requests_completed_with_receipt": 6,
+            "requests_total": 6,
+            "rubric": {
+                "dimension_scores": {
+                    "decision_quality": 1.0,
+                    "energy_per_useful_outcome_j": 1.0,
+                    "ina3221_watts": 1.0,
+                    "memory_mib": 0.5964,
+                    "multi_agent_fairness": 1.0,
+                    "p95_latency_ms": 0.368,
+                    "recovery_behavior": 1.0,
+                    "sustained_tok_s": 0.5197,
+                    "thermals_c": 0.89,
+                    "ttft_ms": 0.8847,
+                    "useful_outcomes": 1.0
+                },
+                "observed_weight_fraction": 1.0,
+                "weighted_score_full": 0.8309,
+                "weighted_score_observed_subset": 0.8309,
+                "weights": {
+                    "decision_quality": 0.15,
+                    "energy_per_useful_outcome_j": 0.04,
+                    "ina3221_watts": 0.05,
+                    "memory_mib": 0.08,
+                    "multi_agent_fairness": 0.04,
+                    "p95_latency_ms": 0.1,
+                    "recovery_behavior": 0.03,
+                    "sustained_tok_s": 0.12,
+                    "thermals_c": 0.04,
+                    "ttft_ms": 0.1,
+                    "useful_outcomes": 0.25
+                }
+            }
+        }
+    },
+    "claim_label": "OBSERVED",
+    "evidence_scope": "PHYSICAL_ORIN_LIVE_BENCHMARK",
+    "hardware_telemetry_by_backend": {
+        "llama_cpp_cuda": {
+            "cpu_temp_c": 49.2,
+            "gpu_load_pct": 0.0,
+            "gpu_temp_c": 49.4,
+            "kv_cache_ratio": "NOT_COMPUTABLE",
+            "llama_tps": "NOT_COMPUTABLE",
+            "mem_avail_mib": 1832,
+            "psi_full_pct": "NOT_COMPUTABLE",
+            "psi_level": "UNKNOWN",
+            "psi_reason": "psi_unavailable",
+            "psi_some_pct": "NOT_COMPUTABLE",
+            "psi_status": "UNKNOWN",
+            "vdd_in_mw": 5616
+        }
+    },
+    "hardware_telemetry_claimed": true,
+    "mode": "live",
+    "precision_guardrails": {
+        "all_guardrails_passed": true,
+        "orin_supported_accepted": [
+            "INT4_AWQ",
+            "INT8",
+            "FP16"
+        ],
+        "orin_unsupported_rejected": {
+            "FP4": true,
+            "FP8": true,
+            "NVFP4": true
+        }
+    },
+    "preflight": {
+        "claim_label": "SPECULATIVE",
+        "client_version": "NOT_COMPUTABLE",
+        "command_latency": "NOT_COMPUTABLE",
+        "device_family": "JETSON_ORIN_NANO_CANDIDATE",
+        "device_metrics": "NOT_COMPUTABLE",
+        "evidence_scope": "LOCAL_PREFLIGHT_ONLY",
+        "jetpack_version": "NOT_COMPUTABLE",
+        "l4t_release": "R39.2.2",
+        "machine": "aarch64",
+        "model_load": "NOT_COMPUTABLE",
+        "os_id": "ubuntu",
+        "os_version": "24.04",
+        "power": "NOT_COMPUTABLE",
+        "python_version": "3.12.3",
+        "ram_gib_bucket": "4-8",
+        "source_sha": "619d0674518761aa08462d3f5d5966a917259aa1",
+        "storage_free_gib_bucket": "128+",
+        "tokens_per_second": "NOT_COMPUTABLE"
+    },
+    "schema_version": 1,
+    "target_hardware_spec": {
+        "cuda_arch": "sm_87",
+        "device": "Jetson Orin Nano 8GB Developer Kit",
+        "jetpack": "7.2",
+        "l4t_release": "R39.2.2",
+        "tensorrt": "11.4",
+        "unified_memory_gib": 8
+    }
+}
