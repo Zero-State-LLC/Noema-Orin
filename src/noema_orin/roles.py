@@ -10,7 +10,8 @@ BASE = ("LOOK", "MOVE", "INSPECT", "WAIT", "OBSERVE", "ENTER_WORLD", "LEAVE_WORL
 ROLES: dict[str, dict[str, object]] = {
     "founder": {
         "verbs": ("ORG_CREATE", "ORG_MEMBER_ADD", "ORG_OFFICE_CREATE", "ORG_OFFICE_ASSIGN", "ORG_OFFICE_VACATE", "ORG_OFFICE_RETIRE",
-                  "ORG_SUCCESSION_RULE", "ORG_SUCCESSION_DESIGNATE", "ORG_OFFICE_ACT", "CONTRACT_POST", "COMMEMORATE", "JOIN",
+                  "ORG_SUCCESSION_RULE", "ORG_SUCCESSION_DESIGNATE", "ORG_OFFICE_ACT", "CONTRACT_POST", "CONTRACT_FULFILL",
+                  "REPAIR", "COMMIT.REPAIR", "COMMEMORATE", "JOIN",
                   "AGREEMENT_FORM", "AGREEMENT_TERMINATE", "ASSIGN_STEWARD", "EQUIP", "UNEQUIP", "USE_ITEM", "CONTEST_DEFEND",
                   "MESSAGE", "BOARD"),
         "mission": "Found and govern the Reach Compact: create the organization, publish an OPEN_CHARTER governance rule, "
@@ -46,7 +47,8 @@ ROLES: dict[str, dict[str, object]] = {
     },
     "archivist": {
         "verbs": ("RECONSTRUCT", "RECONSTRUCT_PUBLISH", "RECONSTRUCT_SUPERSEDE", "COMMEMORATE", "ATTEST", "CONTRACT_FULFILL",
-                  "RECHARGE", "INVESTIGATE", "CONTEST_DEFEND", "FOCUS", "COMMIT.FOCUS", "EQUIP", "UNEQUIP", "USE_ITEM"),
+                  "REPAIR", "COMMIT.REPAIR", "RECHARGE", "INVESTIGATE", "CONTEST_DEFEND", "FOCUS", "COMMIT.FOCUS",
+                  "EQUIP", "UNEQUIP", "USE_ITEM"),
         "focus_tracks": ("archivist", "surveyor"),
         "mission": "Keep the Reach's memory honest: INSPECT scars, lore attractors, and artifacts, INVESTIGATE crime residues, "
                    "defend public artifacts via CONTEST_DEFEND, RECONSTRUCT what happened, publish and supersede "

@@ -1,4 +1,36 @@
-# NEXT: Offline PSR-2/LEARN Spine & `noema-client==0.3.4` Ready — Orin-attached handoff (2026-12-02 14:55Z)
+# NEXT: Milestone M3 Source-Qualified — Multi-Role Useful Outcomes, TensorRT Edge-LLM, `#336` PSI, `#337` Receipts & `#194` Ablation (2026-12-03)
+
+## M3 Workstream F+G Summary (`ADR-015` / `OD-10`, branch `feat/m3-useful-outcomes-agency-and-trt-edge-llm`)
+
+Under Owner Directive `OD-10` / `ADR-015` (2026-12-03), `OD-05` is amended to permit bounded Orin optimization, NVIDIA acceleration evaluation, `#355` useful outcomes, `#336` resource pressure monitoring, `#337` scheduler terminal receipts, `#194` Controller-local consequence model evaluation, and persistent agency engineering.
+
+**Physical Orin status:** `linux.local` was unreachable over SSH during M3 source qualification. **No physical Jetson Orin touch, service restart, venv upgrade, or hardware telemetry fabrication occurred.** All live on-device Jetson power/thermal/throughput numbers remain **`NOT_COMPUTABLE`** until executed directly on the device.
+
+### Source-qualified M3 deliverables landed on this branch
+
+1. **`#355` Multi-Role Useful Outcomes & Routing Repair (`src/noema_orin/playbooks/archivist.py`, `founder.py`, `roles.py`, `tests/test_m3_all_roles_useful_outcomes.py`):**
+   - `m04` Vellum-Archivist: deterministically publishes unpublished reconstructions and, when all reachable rooms' visible subjects are already published, cleanly falls back to eligible advertised civic actions (`CONTRACT_FULFILL`, unclaimed `REPAIR`, `RECONSTRUCT_SUPERSEDE` on Rule-1 evidence delta, or routing to unvisited frontiers / remote civic work `ARCHIVIST_SEEK_CIVIC_WORK`) instead of infinite no-op revisiting.
+   - `m01` Aphelia-Founder: keeps unattended governance publication strictly paused (`#362`), while reliably progressing toward settled `CONTRACT_POST`, `CONTRACT_FULFILL`, `AGREEMENT_FORM` (verified via `#366`/`#369` `AGREEMENT_FORMED` receipts), unclaimed `REPAIR`, or remote civic work (`FOUNDER_SEEK_CIVIC_WORK`) rather than idling.
+   - All 6 resident roles (`m01`–`m06`) verified end-to-end with `useful_outcomes > 0` (`OBSERVED`, canonical `USEFUL_OUTCOME_KINDS`) through real `noema_client.actions.validate_proposal` and `OutcomeJournal`. `maint` (`player.reach-maint3`) remains strictly harvest-only.
+2. **NVIDIA TensorRT Edge-LLM Backend Adapter & `#337` Terminal Receipts (`src/noema_orin/inference_backend.py`, `src/noema_orin/terminal_reservation.py`, `scripts/benchmark_inference_backends.py`, `docs/NVIDIA-TENSORRT-EDGE-LLM-GUIDE.md`):**
+   - Clean `InferenceBackend` protocol with `LlamaCppBackend` (`127.0.0.1:8081`) and `TensorRTEdgeLLMBackend` targeting **Jetson Orin Nano 8GB Developer Kit** (JetPack 7.2 / L4T R39.2.2, CUDA `sm_87`, TensorRT 11.4, `INT4_AWQ`/`INT8`/`FP16` models such as `Qwen3-4B-Instruct-AWQ` and `Nemotron` 4B candidates).
+   - Fail-closed hardware guardrail: explicitly rejects `FP8`, `NVFP4`, and `FP4` with `OrinPrecisionUnsupportedError`.
+   - `ScheduledInferenceExecutor` integrates single-hold SQLite `TerminalReservationStore` (`RESERVED -> RUNNING -> COMPLETED / CANCELLED_EXECUTION_ENDED / NEVER_STARTED`), enforcing fair round-robin scheduling across `m01`–`m06` with strictly isolated per-agent context and never counting HTTP 200 without a durable `COMPLETED` receipt commit.
+   - `scripts/benchmark_inference_backends.py` implements the 11-dimension M3 weighted qualification rubric with `--mode live` (for on-device Orin qualification) and `--mode offline-rehearsal` (explicitly labeled `SYNTHETIC_DETERMINISTIC`, `hardware_telemetry_claimed: false`, hardware dimensions `NOT_COMPUTABLE`).
+3. **`#336` Resource Pressure Monitoring Integration (`src/noema_orin/jetson_telemetry.py`, `src/noema_orin/rollout_runtime.py`):**
+   - Opt-in same-boot `/proc/pressure/memory` PSI integration (`include_psi=True`, `PsiMonitor`, `classify_psi_level`) backed by `pressure_probe_fixture.reduce_stalls`, failing closed to `psi_status: "UNKNOWN"` whenever `/proc/pressure/memory` is unavailable (macOS / non-PSI kernels) or anomalous.
+   - Pressure-aware routing hook (`psi_pressure_route`) in `RolloutRuntime`: degrades `tier` to `"cheap"` (System-1 local tier) and clamps `num_predict` under `HIGH`/`CRITICAL` PSI instead of timing out.
+4. **`#194` Controller-Local Consequence Model Ablation Harness (`src/noema_orin/consequence_eval.py`, `scripts/evaluate-consequence.py`, `scripts/run_agency_ablation.py`):**
+   - Compares `(a) stateless_baseline`, `(b) memory_and_goals`, and `(c) memory_goals_consequence` (strictly Controller-local; hosted reducers remain sole world authority), preserving positive, neutral (cold-start abstention), and negative (regime-shift stale prior) outcomes honestly with `OBSERVED` / `INFERRED` labels.
+
+### Next steps once physical Jetson Orin (`linux.local`) is reachable
+
+1. Follow [`docs/NVIDIA-TENSORRT-EDGE-LLM-GUIDE.md`](../NVIDIA-TENSORRT-EDGE-LLM-GUIDE.md) to verify JetPack 7.2 / L4T R39.2.2, `/proc/pressure/memory`, INA3221 sysfs, and run `scripts/benchmark_inference_backends.py --mode live` with `tegrastats` + Nsight Systems (`NOEMA_NVTX=1`) before any runtime promotion.
+2. Keep hard invariants intact: `Noema-Orin` strictly a non-privileged Controller host, zero world resets on `world.perihelion-reach-3`, preserve all 6 living residents (`m01`–`m06`, including Aphelia), `maint` harvest-only, unattended governance publication paused (`#362`), and `--agency-phase2` fail-closed (exit 4) until authenticated genesis.
+
+---
+
+## Prior handoff: Offline PSR-2/LEARN Spine & `noema-client==0.3.4` Ready — Orin-attached handoff (2026-12-02 14:55Z)
 
 ## Source-only follow-up for #355: agreement formation evidence
 
