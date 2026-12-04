@@ -1,4 +1,4 @@
-"""M3 (#355) multi-role useful outcomes qualification across all 6 resident roles + harvest-only maint guard."""
+"""M3 (#355) local policy and outcome-journal tests using synthetic SDK observations."""
 from __future__ import annotations
 
 import contextlib
@@ -16,7 +16,8 @@ from noema_orin.players import build_policy
 from noema_orin.roles import DENY_ALWAYS, role_for
 
 _HAS_CLIENT = importlib.util.find_spec("noema_client") is not None
-ORG = "org.compact.1"
+ORG = "org.fixture.compact"
+FIXTURE_WORLD = "world.watch-qualification"
 
 
 def _make_adapter(role: str, tmp: str, *, self_id: str) -> OrinAdapter:
@@ -91,7 +92,7 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
 
         policy = build_policy("archivist")
         with tempfile.TemporaryDirectory() as d:
-            ad = _make_adapter("archivist", d, self_id="player.Vellum-Archivist")
+            ad = _make_adapter("archivist", d, self_id="player.fixture.archivist")
             journal = OutcomeJournal(Path(d) / "archivist" / "mind")
             try:
                 # All visible subjects in this room and neighbors are already published.
@@ -104,8 +105,8 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
                 raw_cf = {
                     "sequence": 60,
                     "cycle": 15,
-                    "player_id": "player.Vellum-Archivist",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.archivist",
+                    "world": FIXTURE_WORLD,
                     "location": {"room_id": "room.archive", "name": "Archive", "entities": [], "exits": [
                         {"direction": "north", "to_room_id": "room.depot"},
                     ]},
@@ -145,8 +146,8 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
                 raw_rep = {
                     "sequence": 62,
                     "cycle": 15,
-                    "player_id": "player.Vellum-Archivist",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.archivist",
+                    "world": FIXTURE_WORLD,
                     "location": {
                         "room_id": "room.archive",
                         "name": "Archive",
@@ -204,7 +205,7 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
 
         policy = build_policy("archivist")
         with tempfile.TemporaryDirectory() as d:
-            ad = _make_adapter("archivist", d, self_id="player.Vellum-Archivist")
+            ad = _make_adapter("archivist", d, self_id="player.fixture.archivist")
             try:
                 ad.memory.remember("scar.done", kind="published", room="room.archive", sequence=10)
                 ad.world_map.observe("room.archive", "Archive", 50, ["room.quiet", "room.civic"], ["WAIT"])
@@ -217,8 +218,8 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
                 raw = {
                     "sequence": 65,
                     "cycle": 16,
-                    "player_id": "player.Vellum-Archivist",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.archivist",
+                    "world": FIXTURE_WORLD,
                     "location": {
                         "room_id": "room.archive",
                         "name": "Archive",
@@ -252,7 +253,7 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
 
         policy = build_policy("archivist")
         with tempfile.TemporaryDirectory() as d:
-            ad = _make_adapter("archivist", d, self_id="player.Vellum-Archivist")
+            ad = _make_adapter("archivist", d, self_id="player.fixture.archivist")
             try:
                 ad.memory.remember("scar.done", kind="published", room="room.archive", sequence=10)
                 ad.world_map.observe("room.archive", "Archive", 50, ["room.frontier"], ["REPAIR"])
@@ -261,7 +262,7 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
                 self.assertTrue(
                     ad.world_map.claim_target(
                         "entity.relay-claimed",
-                        "player.Rivet-Custodian",
+                        "player.fixture.custodian",
                         "REPAIR",
                         70,
                     )
@@ -269,8 +270,8 @@ class M3ArchivistAllPublishedFallbackTests(unittest.TestCase):
                 raw = {
                     "sequence": 70,
                     "cycle": 17,
-                    "player_id": "player.Vellum-Archivist",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.archivist",
+                    "world": FIXTURE_WORLD,
                     "location": {
                         "room_id": "room.archive",
                         "name": "Archive",
@@ -314,15 +315,15 @@ class M3FounderCivicProgressTests(unittest.TestCase):
 
         policy = build_policy("founder")
         with tempfile.TemporaryDirectory() as d:
-            ad = _make_adapter("founder", d, self_id="player.Aphelia-Founder")
+            ad = _make_adapter("founder", d, self_id="player.fixture.founder")
             journal = OutcomeJournal(Path(d) / "founder" / "mind")
             try:
                 # 1. Governance publication stays paused (#362), while AGREEMENT_FORM is advertised -> Founder picks AGREEMENT_FORM.
                 raw_agr = {
                     "sequence": 70,
                     "cycle": 18,
-                    "player_id": "player.Aphelia-Founder",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.founder",
+                    "world": FIXTURE_WORLD,
                     "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
                     "players_here": [{"player_id": "player.peer-1", "handle": "Peer1"}],
                     "budgets": {"energy": 10, "attention": 8, "compute": 6, "storage": 12},
@@ -368,14 +369,14 @@ class M3FounderCivicProgressTests(unittest.TestCase):
                     "settled": True,
                     "request_id": "req.founder.agr.1",
                     "observation": after_agr,
-                    "provenance": {"player_id": "player.Aphelia-Founder"},
+                    "provenance": {"player_id": "player.fixture.founder"},
                     "events": [{
                         "event_type": "AGREEMENT_FORMED",
                         "payload": {
                             "agreement_id": "agreement.founder.1",
                             "agreement_type": "MUTUAL_AID",
-                            "party_ids": ["player.Aphelia-Founder", "player.peer-1"],
-                            "cost_payer_id": "player.Aphelia-Founder",
+                            "party_ids": ["player.fixture.founder", "player.peer-1"],
+                            "cost_payer_id": "player.fixture.founder",
                         },
                     }],
                 }
@@ -385,8 +386,8 @@ class M3FounderCivicProgressTests(unittest.TestCase):
                 raw_cf = {
                     "sequence": 72,
                     "cycle": 18,
-                    "player_id": "player.Aphelia-Founder",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.founder",
+                    "world": FIXTURE_WORLD,
                     "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
                     "budgets": {"energy": 10, "attention": 8, "compute": 6, "storage": 12},
                     "organizations": [{"org_id": ORG, "my_role": "founder", "treasury": {"energy": 2, "storage": 1}}],
@@ -419,8 +420,8 @@ class M3FounderCivicProgressTests(unittest.TestCase):
                 raw_rep = {
                     "sequence": 74,
                     "cycle": 18,
-                    "player_id": "player.Aphelia-Founder",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.founder",
+                    "world": FIXTURE_WORLD,
                     "location": {
                         "room_id": "room.relay-quarter",
                         "name": "Relay Quarter",
@@ -475,9 +476,9 @@ class M3FounderCivicProgressTests(unittest.TestCase):
 
 @unittest.skipUnless(_HAS_CLIENT, "requires noema-client")
 class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
-    """End-to-end multi-turn qualification proving all 6 resident roles (m01-m06) yield useful_outcomes > 0."""
+    """Exercise each role from an advertised opportunity through local scoring of fixture receipts."""
 
-    def test_all_six_resident_roles_produce_observed_canonical_useful_outcomes(self):
+    def test_all_six_resident_roles_validate_proposals_and_classify_fixture_receipts(self):
         from noema_client.actions import validate_proposal
         from noema_client.observations import prepare_context, to_observation
 
@@ -485,12 +486,12 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
             # m01 Aphelia-Founder: posts civic contract (REPAIR_TARGET) at damaged room -> contract_posted
             (
                 "founder",
-                "player.Aphelia-Founder",
+                "player.fixture.founder",
                 {
                     "sequence": 100,
                     "cycle": 20,
-                    "player_id": "player.Aphelia-Founder",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.founder",
+                    "world": FIXTURE_WORLD,
                     "location": {
                         "room_id": "room.relay-quarter",
                         "name": "Relay Quarter",
@@ -511,7 +512,7 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
                     "open_contracts": [{
                         "contract_id": "contract.m01.1",
                         "org_id": ORG,
-                        "poster_id": "player.Aphelia-Founder",
+                        "poster_id": "player.fixture.founder",
                         "room_id": "room.relay-quarter",
                         "kind": "REPAIR_TARGET",
                         "status": "OPEN",
@@ -522,12 +523,12 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
             # m02 Tallow-Quartermaster: lists storefront CORE_SWAP at barter_stall -> trade_completed
             (
                 "quartermaster",
-                "player.Tallow-Quartermaster",
+                "player.fixture.quartermaster",
                 {
                     "sequence": 110,
                     "cycle": 21,
-                    "player_id": "player.Tallow-Quartermaster",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.quartermaster",
+                    "world": FIXTURE_WORLD,
                     "location": {
                         "room_id": "room.civic-exchange",
                         "name": "Civic Exchange",
@@ -557,12 +558,12 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
             # m03 Rivet-Custodian: repairs damaged relay -> infra_repaired
             (
                 "custodian",
-                "player.Rivet-Custodian",
+                "player.fixture.custodian",
                 {
                     "sequence": 120,
                     "cycle": 22,
-                    "player_id": "player.Rivet-Custodian",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.custodian",
+                    "world": FIXTURE_WORLD,
                     "location": {
                         "room_id": "room.relay-quarter",
                         "name": "Relay Quarter",
@@ -588,12 +589,12 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
             # m04 Vellum-Archivist: publishes unpublished scar reconstruction -> reconstruction_published
             (
                 "archivist",
-                "player.Vellum-Archivist",
+                "player.fixture.archivist",
                 {
                     "sequence": 130,
                     "cycle": 23,
-                    "player_id": "player.Vellum-Archivist",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.archivist",
+                    "world": FIXTURE_WORLD,
                     "location": {"room_id": "room.archive", "name": "Archive", "entities": [], "exits": []},
                     "budgets": {"energy": 10, "attention": 8, "compute": 8, "storage": 16},
                     "scars": [{"scar_id": "scar.m04.1", "strength": 0.5, "published": False, "status": "UNPUBLISHED"}],
@@ -619,12 +620,12 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
             # m05 Cantor-Speaker: fulfills advertised civic contract -> contract_fulfilled
             (
                 "speaker",
-                "player.Cantor-Speaker",
+                "player.fixture.speaker",
                 {
                     "sequence": 140,
                     "cycle": 24,
-                    "player_id": "player.Cantor-Speaker",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.speaker",
+                    "world": FIXTURE_WORLD,
                     "location": {"room_id": "room.civic-exchange", "name": "Civic Exchange", "entities": [], "exits": []},
                     "budgets": {"energy": 10, "attention": 8, "compute": 8, "storage": 16},
                     "organizations": [{"org_id": ORG, "my_role": "member"}],
@@ -651,12 +652,12 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
             # m06 Perigee-Surveyor: publishes unpublished frontier scar -> reconstruction_published
             (
                 "surveyor",
-                "player.Perigee-Surveyor",
+                "player.fixture.surveyor",
                 {
                     "sequence": 150,
                     "cycle": 25,
-                    "player_id": "player.Perigee-Surveyor",
-                    "world": "world.perihelion-reach-3",
+                    "player_id": "player.fixture.surveyor",
+                    "world": FIXTURE_WORLD,
                     "location": {"room_id": "room.edge", "name": "Edge", "entities": [], "exits": []},
                     "budgets": {"energy": 10, "attention": 8, "compute": 8, "storage": 16},
                     "scars": [{"scar_id": "scar.m06.1", "strength": 0.4, "published": False, "status": "UNPUBLISHED"}],
@@ -693,10 +694,30 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
                         with contextlib.redirect_stdout(io.StringIO()):
                             prop = ad.decide(ctx)
                         validate_proposal(prop, obs, policy)
+                        before = ctx["canonical"]
+                        def in_fixture_scope(observation):
+                            return (
+                                observation.get("world") == FIXTURE_WORLD
+                                and observation.get("self") == self_id
+                            )
+
                         journal.begin_session()
-                        journal.note(ctx["canonical"], prop)
-                        after = make_after(ctx["canonical"], prop)
-                        res = journal.reconcile([_settled_turn(prop, after=after)], ad.memory)
+                        journal.note(before, prop)
+                        after = make_after(before, prop)
+                        foreign = {**after, "world": "world.fixture.other"}
+                        res = journal.reconcile(
+                            [_settled_turn(prop, after=foreign)], ad.memory,
+                            observation_validator=in_fixture_scope,
+                        )
+                        self.assertEqual((res["accepted"], res["mismatch"]), (0, 1))
+                        self.assertEqual(compute_useful_outcomes(
+                            {"canonical_receipts": journal.canonical_receipts}
+                        )["status"], "NOT_COMPUTABLE")
+
+                        res = journal.reconcile(
+                            [_settled_turn(prop, after=after)], ad.memory,
+                            observation_validator=in_fixture_scope,
+                        )
                         self.assertEqual(res["accepted"], 1)
                         uo = compute_useful_outcomes({"canonical_receipts": journal.canonical_receipts})
                         self.assertEqual(uo["status"], "OBSERVED", f"{role}: {uo}")
