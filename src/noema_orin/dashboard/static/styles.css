@@ -52,9 +52,10 @@ html, body {
   gap: 12px;
   flex-wrap: wrap;
   row-gap: 6px;
-  padding: 8px 14px;
-  background: var(--panel);
+  padding: 9px 16px;
+  background: linear-gradient(180deg, #1A2128 0%, var(--panel) 100%);
   border-bottom: 1px solid var(--line);
+  box-shadow: inset 0 -1px 0 rgba(61, 220, 255, 0.12);
   flex-shrink: 0;
 }
 
@@ -62,16 +63,17 @@ html, body {
 .brand-meta { min-width: 0; }
 .brand-title, .brand-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 .n-glyph {
-  width: 30px; height: 30px;
+  width: 34px; height: 34px;
   display: grid; place-items: center;
-  background: var(--inset);
+  background: linear-gradient(145deg, #0D141B 0%, var(--inset) 100%);
   border: 1px solid var(--cyan);
-  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px rgba(61, 220, 255, 0.12);
+  border-radius: 7px;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--cyan);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 .brand-title { font-family: var(--font-display); font-weight: 700; font-size: 14px; letter-spacing: 0.06em; }
 .brand-sub { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); }
@@ -97,27 +99,28 @@ html, body {
 .metric-chip .v { white-space: nowrap; }
 .metric-chip {
   display: flex; flex-direction: column;
-  padding: 3px 8px;
-  background: var(--inset);
+  padding: 4px 9px;
+  background: linear-gradient(180deg, #0D1116 0%, var(--inset) 100%);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  min-width: 68px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  border-radius: 7px;
+  min-width: 74px;
 }
 .metric-chip .k { font-family: var(--font-mono); font-size: 9px; color: var(--ink-2); letter-spacing: 0.08em; }
 .metric-chip .v { font-family: var(--font-mono); font-size: 12px; color: var(--ink); font-variant-numeric: tabular-nums; }
 
 .topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .topbar .btn { white-space: nowrap; }
-.split-bar-wrap { width: 140px; }
+.split-bar-wrap { width: 205px; }
 .split-bar {
-  display: flex; height: 6px; border-radius: 4px; overflow: hidden;
+  display: flex; height: 7px; border-radius: 4px; overflow: hidden;
   background: var(--inset); border: 1px solid var(--line);
 }
 .seg-planner { background: var(--machine); }
 .seg-s1 { background: var(--cyan); }
 .seg-s2 { background: var(--violet); }
 .seg-idle { background: var(--line); }
-.split-legend { font-family: var(--font-mono); font-size: 9px; color: var(--ink-2); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.split-legend { font-family: var(--font-mono); font-size: 10px; color: var(--ink-2); margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Buttons: ONE cyan primary action per surface */
 .btn {
@@ -190,9 +193,10 @@ html, body {
 }
 
 .agent-card {
-  background: var(--panel);
+  background: linear-gradient(180deg, #192027 0%, var(--panel) 45%, #13181D 100%);
   border: 1px solid var(--line);
-  border-top: 2px solid var(--line);
+  border-top: 3px solid var(--role-accent, var(--line));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   border-radius: var(--r-lg);
   padding: 10px 12px;
   display: flex;
@@ -283,8 +287,9 @@ html, body {
   min-height: 0;
 }
 .map-panel, .ledger-panel {
-  background: var(--panel);
+  background: linear-gradient(180deg, #192027 0%, var(--panel) 40%, #13181D 100%);
   border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   border-radius: var(--r-lg);
   padding: 10px 12px;
   display: flex;
@@ -417,8 +422,10 @@ html, body {
 }
 
 /* ---- Pass 2: legibility + kiosk (D-077 follow-up) ---- */
-.metric-chip .ram-track { display: block; height: 3px; margin-top: 2px; background: var(--band); border-radius: 2px; overflow: hidden; }
+.metric-chip .ram-track { display: block; height: 3px; margin-top: 3px; background: var(--band); border-radius: 2px; overflow: hidden; }
 .metric-chip .ram-fill { display: block; height: 100%; width: 0; background: var(--eco); transition: width 400ms ease; }
+.metric-chip .ram-fill.fill-cyan { background: var(--cyan); }
+.metric-chip .ram-fill.fill-machine { background: var(--machine); }
 .metric-chip.warn { border-color: var(--warn); }
 .metric-chip.warn .ram-fill { background: var(--warn); }
 .metric-chip.warn .v { color: var(--warn); }
@@ -456,21 +463,149 @@ html, body {
 html.kiosk #reach-svg .halo { animation: none; opacity: 0.75; }
 html.kiosk .metric-chip .ram-fill { transition: none; }
 
-/* Kiosk (?kiosk=1): wall display. Bigger type, no operator controls, role-only feed. */
-html.kiosk { font-size: 112%; }
+/* Kiosk (?kiosk=1): 2-4ft wall display on 4K (1920x1080 effective at 2x zoom).
+   Zero scroll, zero pointer/keyboard controls, auto-rotating secondary panel. */
+.rot-head, .rot-track { display: none; }
+html.kiosk .rot-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 6px;
+}
+.rot-steps { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+.rot-step {
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em;
+  color: var(--ink-2); padding: 3px 9px; border-radius: 6px;
+  border: 1px solid transparent; background: transparent;
+  white-space: nowrap;
+}
+.rot-step b { color: var(--ink-2); margin-right: 4px; font-weight: 700; }
+.rot-step.active {
+  color: var(--ink); background: rgba(61, 220, 255, 0.12);
+  border-color: rgba(61, 220, 255, 0.5);
+}
+.rot-step.active b { color: var(--cyan); }
+.rot-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.rot-timer-pill { font-size: 11px; padding: 2px 8px; color: var(--cyan); border-color: rgba(61, 220, 255, 0.35); }
+html.kiosk .rot-track {
+  display: block; height: 3px; border-radius: 999px;
+  background: var(--inset); overflow: hidden; margin-bottom: 8px; flex-shrink: 0;
+}
+.rot-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan) 0%, var(--eco) 100%); }
+
+/* Action strip with room + plain-English action + source badge */
+.card-act-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 8px; background: var(--inset); border: 1px solid var(--line); border-radius: 6px;
+}
+.card-act-left { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--ink); }
+.card-act-room { font-family: var(--font-mono); font-size: 11px; color: var(--machine); margin-right: 6px; }
+.src-chip {
+  font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: 4px;
+  border: 1px solid var(--line); color: var(--machine); flex-shrink: 0; white-space: nowrap;
+}
+.src-chip.src-local { border-color: rgba(61, 220, 255, 0.55); color: var(--cyan); }
+.src-chip.src-cloud { border-color: rgba(155, 109, 255, 0.55); color: var(--violet); }
+.src-chip.src-fallback { border-color: rgba(255, 176, 32, 0.65); color: var(--warn); }
+
+.exc-chip {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+  padding: 2px 6px; border-radius: 4px; border: 1px solid var(--warn);
+  background: rgba(255, 176, 32, 0.14); color: var(--warn);
+}
+.exc-chip.exc-crit {
+  border-color: var(--crit); background: rgba(255, 77, 46, 0.16); color: var(--crit);
+}
+
+/* Role dot next to agent handle */
+.handle-row { display: flex; align-items: center; gap: 7px; }
+.role-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+
+/* Planning Digest (Slide 3) */
+.digest-list { display: flex; flex-direction: column; gap: 5px; }
+.digest-row {
+  display: grid;
+  grid-template-columns: 52px 1.2fr 0.85fr 0.85fr 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.digest-hdr {
+  background: transparent; border-color: transparent;
+  color: var(--ink-2); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 2px 8px;
+}
+.digest-warn { color: var(--warn); font-weight: 600; }
+.digest-violet { color: var(--violet); }
+
+/* Damaged infra bar inside Economy & Work slide */
+.work-item { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.work-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.work-track { height: 4px; background: var(--band); border-radius: 2px; overflow: hidden; }
+.work-fill { height: 100%; background: var(--cyan); }
+.work-fill.warn { background: var(--warn); }
+.work-fill.crit { background: var(--crit); }
+
+/* Single Fleet-Level Epistemic Footer */
+.epistemic-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 5px 14px; background: var(--panel); border-top: 1px solid var(--line);
+  font-family: var(--font-mono); font-size: 10px; color: var(--ink-2); flex-shrink: 0;
+}
+.legend-inline { display: flex; gap: 14px; flex-wrap: wrap; }
+.leg-cyan { color: var(--cyan); }
+.leg-warn { color: var(--warn); }
+.leg-crit { color: var(--crit); }
+
+/* Kiosk overrides: fit all 6 agents + map + rotating panel in 100vh with ZERO scroll */
+html.kiosk { font-size: 106%; }
 html.kiosk .topbar-actions .btn, html.kiosk .ctl, html.kiosk #infra-units button { pointer-events: none; }
 html.kiosk .topbar-actions .btn, html.kiosk .card-foot .ctl,
-html.kiosk .tab-bar .tab:not(:first-child), html.kiosk #feed-filter, html.kiosk .mini-toggle { display: none; }
+html.kiosk .tab-bar { display: none; }
+html.kiosk .card-agency, html.kiosk .card-agency-depth, html.kiosk .card-shadow,
+html.kiosk .card-room { display: none; }
+html.kiosk .cockpit { grid-template-columns: 1.32fr 1fr; gap: 12px; padding: 10px 12px; }
+html.kiosk .agent-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  align-content: stretch;
+  overflow: hidden;
+  gap: 10px;
+}
+html.kiosk .agent-card {
+  padding: 10px 12px;
+  gap: 6px;
+  cursor: default;
+  border-top-width: 3px;
+}
+html.kiosk .agent-card.state-warn { background: linear-gradient(180deg, rgba(255, 176, 32, 0.07) 0%, var(--panel) 36%); }
+html.kiosk .agent-card.state-crit { background: linear-gradient(180deg, rgba(255, 77, 46, 0.10) 0%, var(--panel) 38%); }
+html.kiosk .tab-body { overflow: hidden; }
 html.kiosk .card-handle { font-size: 17px; }
-html.kiosk .card-role, html.kiosk .card-room, html.kiosk .card-action { font-size: 13px; }
+html.kiosk .card-role { font-size: 12px; }
+html.kiosk .card-act-left { font-size: 13px; }
+html.kiosk .card-act-room { font-size: 12px; }
+html.kiosk .src-chip, html.kiosk .exc-chip { font-size: 11px; }
 html.kiosk .b-head { font-size: 11px; }
-html.kiosk .role-pct { font-size: 34px; }
-html.kiosk .role-since { font-size: 13px; }
-html.kiosk .metric-chip .k { font-size: 11px; }
-html.kiosk .metric-chip .v { font-size: 16px; }
-html.kiosk .feed-row { font-size: 13px; }
-html.kiosk .kicker { font-size: 12px; }
-html.kiosk .alert-banner { font-size: 14px; }
+html.kiosk .b-track { height: 5px; }
+html.kiosk .role-pct { font-size: 30px; }
+html.kiosk .role-pct-lbl { font-size: 10px; }
+html.kiosk .spark { height: 34px; }
+html.kiosk .role-since { font-size: 12px; }
+html.kiosk .metric-chip .k { font-size: 10px; }
+html.kiosk .metric-chip .v { font-size: 14px; }
+.feed-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-row > span:last-child { text-align: right; }
+html.kiosk .feed-row { font-size: 12.5px; padding: 6px 8px; grid-template-columns: 44px 1fr 118px 80px 44px; }
+html.kiosk .digest-row { font-size: 12px; padding: 6px 8px; }
+html.kiosk .list-item { font-size: 12px; padding: 6px 8px; }
+html.kiosk .kicker { font-size: 11.5px; }
+html.kiosk .alert-banner { font-size: 13px; }
+html.kiosk .epistemic-footer { font-size: 11px; }
 
 /* Agency is read-only controller telemetry, kept within the native ledger card. */
 .card-agency { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; color: var(--ink-2); }

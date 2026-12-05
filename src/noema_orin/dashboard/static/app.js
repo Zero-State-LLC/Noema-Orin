@@ -13,7 +13,13 @@ const ROLE_COLORS = {
 
 const KIOSK = new URLSearchParams(window.location.search).get("kiosk") === "1";
 const FEED_CAP = 200;
-const FEED_SHOW = 40;
+const FEED_SHOW = KIOSK ? 9 : 40;
+const ROTATE_SECONDS = 25;
+const KIOSK_SLIDES = [
+  { tab: "feed", title: "LIVE ACTIVITY · RECENT ROLE ACTIONS" },
+  { tab: "economy", title: "ECONOMY, CLAIMS & DAMAGED INFRA" },
+  { tab: "digest", title: "PLANNING & AGENCY DIGEST (FLEET ROLLUP)" },
+];
 
 const state = {
   snapshot: null,
@@ -30,8 +36,62 @@ const state = {
   mapDrawnKey: null,
   cards: new Map(),
   feedDirty: false,
+  rotIdx: 0,
+  rotRemaining: ROTATE_SECONDS,
 };
 if (KIOSK) document.documentElement.classList.add("kiosk");
+
+function fmtSource(src) {
+  const s = String(src || "").toLowerCase();
+  if (s === "planner") return "Rules";
+  if (s === "local_s1" || s === "model") return "Local AI";
+  if (s === "workers_ai") return "Cloud AI";
+  if (s === "fallback") return "Fallback";
+  if (s === "idle_skip") return "Idle";
+  if (s === "pending_wait") return "Waiting";
+  if (s === "loop_break") return "Unstick";
+  if (s === "recovery") return "Recovery";
+  return src ? String(src).replaceAll("_", " ") : "—";
+}
+
+function srcChipClass(src) {
+  const s = String(src || "").toLowerCase();
+  if (s === "local_s1" || s === "model") return "src-chip src-local";
+  if (s === "workers_ai") return "src-chip src-cloud";
+  if (s === "fallback") return "src-chip src-fallback";
+  return "src-chip";
+}
+
+function fmtAge(sec) {
+  if (typeof sec !== "number" || !Number.isFinite(sec) || sec < 0) return "";
+  const s = Math.round(sec);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.round(s / 60)}m`;
+  return `${Math.round(s / 3600)}h`;
+}
+
+function fmtVerb(action) {
+  if (!action) return "—";
+  const words = String(action).toLowerCase().replaceAll("_", " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "—";
+}
+
+function fmtTarget(target) {
+  if (!target) return "";
+  return String(target)
+    .replace(/^(room|obj|infra|item|entity)\./, "")
+    .replace(/\.[0-9a-f]{5,}$/i, "")
+    .replaceAll(".", " ")
+    .replaceAll("-", " ")
+    .trim();
+}
+
+function fmtUnitLabel(uname) {
+  if (uname === "noema-maint-patrol") return "Maint Patrol";
+  if (uname === "noema-llama-server") return "Local AI (Qwen)";
+  if (uname === "noema-embed-server") return "Mem Search (BGE)";
+  return uname.replace(/^noema-/, "");
+}
 
 function el(tag, attrs = {}, text = null) {
   const node = document.createElement(tag);
@@ -125,21 +185,56 @@ function renderTopbar(snap) {
   const orgEl = document.getElementById("org-label");
   orgEl.textContent = orgName + " · Perihelion Reach";
   orgEl.title = orgRaw;
-  document.getElementById("seq-pill").textContent = "SEQ " + (snap.world_seq || "—");
+  const seqVal = snap.world_seq;
+  document.getElementById("seq-pill").textContent = typeof seqVal === "number" ? "TICK #" + seqVal.toLocaleString() : "TICK —";
 
-  const activeAgents = (snap.agents || []).filter((a) => a.unit_state === "active").length;
+  const agents = snap.agents || [];
+  const totalAgents = agents.length;
+  const downAgents = agents.filter((a) => a.unit_state !== "active" && a.unit_state !== "unknown").length;
+  const staleAgents = agents.filter((a) => a.unit_state === "active" && (a.freshness || {}).status === "stale").length;
+  const playingAgents = Math.max(0, totalAgents - downAgents - staleAgents);
   const fleetPill = document.getElementById("fleet-pill");
-  fleetPill.textContent = `UNITS ${activeAgents}/${(snap.agents || []).length}`;
-  fleetPill.className = activeAgents === (snap.agents || []).length ? "pill pill-active" : "pill pill-warn";
+  if (downAgents > 0) {
+    fleetPill.textContent = `FLEET ${playingAgents}/${totalAgents} · ${downAgents} DOWN`;
+    fleetPill.className = "pill pill-crit";
+  } else if (staleAgents > 0) {
+    fleetPill.textContent = `FLEET ${playingAgents}/${totalAgents} · ${staleAgents} STALE`;
+    fleetPill.className = "pill pill-warn";
+  } else {
+    fleetPill.textContent = `FLEET ${playingAgents}/${totalAgents} PLAYING`;
+    fleetPill.className = "pill pill-eco";
+  }
 
   const hw = snap.hw || {};
   document.getElementById("hw-gpu").textContent = fmtVal(hw.gpu_load_pct, "%");
+  const gpuBar = document.getElementById("hw-gpu-bar");
+  if (gpuBar && typeof hw.gpu_load_pct === "number") {
+    gpuBar.style.width = Math.max(3, Math.min(100, hw.gpu_load_pct)) + "%";
+  }
+  const maxTemp = Math.max(
+    typeof hw.cpu_temp_c === "number" ? hw.cpu_temp_c : 0,
+    typeof hw.gpu_temp_c === "number" ? hw.gpu_temp_c : 0,
+  );
   document.getElementById("hw-temp").textContent = hw.gpu_temp_c && hw.gpu_temp_c !== "NOT_COMPUTABLE"
     ? `${hw.cpu_temp_c}/${hw.gpu_temp_c}°C`
     : fmtVal(hw.cpu_temp_c, "°C");
-  document.getElementById("hw-pwr").textContent = typeof hw.vdd_in_mw === "number" ? (hw.vdd_in_mw / 1000).toFixed(1) + "W" : "N/C";
+  const tempBar = document.getElementById("hw-temp-bar");
+  const tempChip = document.getElementById("chip-temp");
+  if (tempBar && maxTemp > 0) {
+    tempBar.style.width = Math.max(5, Math.min(100, (maxTemp / 85) * 100)) + "%";
+    if (tempChip) {
+      tempChip.classList.toggle("warn", maxTemp >= 62 && maxTemp < 75);
+      tempChip.classList.toggle("crit", maxTemp >= 75);
+    }
+  }
+  const pwrW = typeof hw.vdd_in_mw === "number" ? hw.vdd_in_mw / 1000 : null;
+  document.getElementById("hw-pwr").textContent = pwrW !== null ? pwrW.toFixed(1) + " W" : "N/C";
+  const pwrBar = document.getElementById("hw-pwr-bar");
+  if (pwrBar && pwrW !== null) {
+    pwrBar.style.width = Math.max(4, Math.min(100, (pwrW / 25) * 100)) + "%";
+  }
   const memMib = typeof hw.mem_avail_mib === "number" ? hw.mem_avail_mib : null;
-  document.getElementById("hw-ram").textContent = memMib !== null ? (memMib / 1024).toFixed(1) + "G" : "N/C";
+  document.getElementById("hw-ram").textContent = memMib !== null ? (memMib / 1024).toFixed(1) + " GB" : "N/C";
   const ramBar = document.getElementById("hw-ram-bar");
   const ramChip = document.getElementById("chip-ram");
   if (memMib !== null) {
@@ -149,14 +244,14 @@ function renderTopbar(snap) {
     ramChip.classList.toggle("crit", memMib < 512);
   }
   const tpsIdle = hw.llama_tps === 0 || hw.llama_tps === "0";
-  document.getElementById("hw-tps").textContent = tpsIdle ? "idle" : fmtVal(hw.llama_tps, " t/s");
-  document.getElementById("hw-s1rate").textContent = typeof hw.llama_req_per_min === "number" ? String(hw.llama_req_per_min) : "…";
-  document.getElementById("hw-embrate").textContent = typeof hw.embed_per_min === "number" ? String(hw.embed_per_min) : "…";
+  document.getElementById("hw-tps").textContent = tpsIdle ? "Idle" : fmtVal(hw.llama_tps, " t/s");
+  document.getElementById("hw-s1rate").textContent = typeof hw.llama_req_per_min === "number" ? `${hw.llama_req_per_min} /m` : "…";
+  document.getElementById("hw-embrate").textContent = typeof hw.embed_per_min === "number" ? `${hw.embed_per_min} /m` : "…";
 
   const toks = snap.tokens || [];
   const minDays = toks.reduce((acc, r) => (typeof r.days_left === "number" ? Math.min(acc, r.days_left) : acc), Infinity);
   const tokEl = document.getElementById("tok-min");
-  tokEl.textContent = minDays === Infinity ? "N/C" : `${minDays}d`;
+  tokEl.textContent = minDays === Infinity ? "N/C" : `${minDays} days`;
   tokEl.style.color = minDays <= 3 ? "var(--crit)" : minDays <= 7 ? "var(--warn)" : "var(--eco)";
 
   const inf = snap.inference_totals || {};
@@ -170,7 +265,7 @@ function renderTopbar(snap) {
   bar.children[1].style.width = s1Pct + "%";
   bar.children[2].style.width = s2Pct + "%";
   bar.children[3].style.width = iPct + "%";
-  document.getElementById("inference-legend").textContent = `P ${pPct}% · S1 ${s1Pct}% · S2 ${s2Pct}%`;
+  document.getElementById("inference-legend").textContent = `Rules ${pPct}% · Local ${s1Pct}% · Cloud ${s2Pct}%`;
 
   const ov = snap.runtime_overrides || {};
   const nLocal = (snap.agents || []).filter((a) => a.inference_mode === "local_first").length;
@@ -225,56 +320,220 @@ function setText(node, txt) {
   if (node.textContent !== s) node.textContent = s;
 }
 
-function sparkPath(spark, w, h) {
-  // Rolling share of role turns over a 10-turn window, plotted across the last 50 turns.
-  if (!spark || spark.length < 2) return "";
-  const win = 10;
-  const pts = [];
-  for (let i = 0; i < spark.length; i++) {
-    const lo = Math.max(0, i - win + 1);
-    let s = 0;
-    for (let j = lo; j <= i; j++) s += spark[j];
-    const v = s / (i - lo + 1);
-    pts.push([(i / (spark.length - 1)) * w, h - v * (h - 2) - 1]);
+function heartbeatPath(spark, w, h, flatline = false) {
+  // ECG-style heartbeat waveform across recent turns:
+  // - Role turn (1): sharp QRS pulse spike above baseline
+  // - Non-role turn (0): gentle resting pulse tick (alive & breathing)
+  // - Stale / down / empty: flatline along baseline
+  // Returns both the SVG path `d` and `(x, y)` polyline vertices so the EKG cursor dot rides the spikes.
+  const base = Math.round(h * 0.68);
+  const s = h / 34;
+  if (flatline || !spark || !spark.length) {
+    return {
+      d: `M3 ${base} L${w - 4} ${base}`,
+      pts: [[3, base], [w - 4, base]],
+      base,
+    };
   }
-  return "M" + pts.map((p) => p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" L");
+  const maxSlots = 20;
+  let beats = [];
+  if (spark.length <= maxSlots) {
+    beats = spark.slice();
+  } else {
+    for (let i = 0; i < maxSlots; i++) {
+      const a = Math.floor((i * spark.length) / maxSlots);
+      const b = Math.max(a + 1, Math.floor(((i + 1) * spark.length) / maxSlots));
+      let hasRole = 0;
+      for (let j = a; j < b; j++) {
+        if (spark[j]) { hasRole = 1; break; }
+      }
+      beats.push(hasRole);
+    }
+  }
+  const n = beats.length;
+  const padL = 4;
+  const padR = 8;
+  const span = Math.max(10, w - padL - padR);
+  const step = span / n;
+  const pts = [[padL, base]];
+  for (let i = 0; i < n; i++) {
+    const x0 = padL + i * step;
+    const x1 = x0 + step;
+    if (beats[i]) {
+      pts.push(
+        [x0 + step * 0.16, base],
+        [x0 + step * 0.26, base + 3.2 * s],
+        [x0 + step * 0.40, base - 18.0 * s],
+        [x0 + step * 0.54, base + 5.8 * s],
+        [x0 + step * 0.68, base],
+        [x0 + step * 0.80, base - 3.2 * s],
+        [x1, base],
+      );
+    } else {
+      pts.push(
+        [x0 + step * 0.35, base],
+        [x0 + step * 0.48, base - 3.4 * s],
+        [x0 + step * 0.60, base + 1.5 * s],
+        [x0 + step * 0.72, base],
+        [x1, base],
+      );
+    }
+  }
+  const d = "M" + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" L");
+  return { d, pts, base };
+}
+
+function sampleHeartbeatY(pts, x, fallbackY) {
+  if (!pts || pts.length < 2) return fallbackY;
+  if (x <= pts[0][0]) return pts[0][1];
+  const last = pts[pts.length - 1];
+  if (x >= last[0]) return last[1];
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1];
+    const [x1, y1] = pts[i];
+    if (x <= x1) {
+      const t = x1 === x0 ? 0 : (x - x0) / (x1 - x0);
+      return y0 + (y1 - y0) * t;
+    }
+  }
+  return fallbackY;
+}
+
+const HB_W = 240;
+const HB_H = 52;
+
+function renderHeartbeatOffscreen(c) {
+  const ctx = c.hbOffCtx;
+  if (!ctx) return;
+  ctx.clearRect(0, 0, HB_W, HB_H);
+  ctx.fillStyle = "#0A0C0E";
+  ctx.fillRect(0, 0, HB_W, HB_H);
+
+  // Subtle oscilloscope gridlines
+  ctx.strokeStyle = "#182028";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const gy of [17, 34]) {
+    ctx.moveTo(0, gy);
+    ctx.lineTo(HB_W, gy);
+  }
+  for (const gx of [60, 120, 180]) {
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, HB_H);
+  }
+  ctx.stroke();
+
+  // Dashed baseline
+  ctx.save();
+  ctx.strokeStyle = "#2A333C";
+  ctx.setLineDash([3, 6]);
+  ctx.beginPath();
+  ctx.moveTo(3, c.hbBase);
+  ctx.lineTo(HB_W - 3, c.hbBase);
+  ctx.stroke();
+  ctx.restore();
+
+  const pts = c.hbPts;
+  if (!pts || pts.length < 2) return;
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+  };
+
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = c.hbCol;
+  // Two-pass phosphor glow (zero blur filter overhead)
+  ctx.save();
+  ctx.globalAlpha = 0.2;
+  ctx.lineWidth = 6.5;
+  trace();
+  ctx.restore();
+
+  ctx.lineWidth = 2.4;
+  trace();
+}
+
+function drawHeartbeatFrame(c) {
+  const ctx = c.hbCtx;
+  if (!ctx || !c.hbOff) return;
+  ctx.drawImage(c.hbOff, 0, 0);
+  const sx = 4 + (c.hbPhase % (HB_W - 12));
+  const sy = sampleHeartbeatY(c.hbPts, sx, c.hbBase);
+
+  // Hospital-EKG eraser bar sweeping ahead of live cursor
+  ctx.fillStyle = "#0A0C0E";
+  ctx.fillRect(sx + 2, 1, 18, HB_H - 2);
+
+  // Double-ring live beacon riding the QRS spikes
+  ctx.save();
+  ctx.fillStyle = c.hbCol;
+  ctx.globalAlpha = 0.26;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 function buildCard(a) {
+  const roleCol = ROLE_COLORS[a.role] || "#3DDCFF";
   const card = el("article", { class: "agent-card", "data-member": a.member });
-  card.onclick = () => openDrawer(a.member);
+  card.style.setProperty("--role-accent", roleCol);
+  if (!KIOSK) card.onclick = () => openDrawer(a.member);
   const top = el("div", { class: "card-top" });
   const idCol = el("div");
+  const handleRow = el("div", { class: "handle-row" });
+  const roleDot = el("span", { class: "role-dot", style: `background:${roleCol}` });
   const handle = el("div", { class: "card-handle" });
+  handleRow.append(roleDot, handle);
   const roleLine = el("div", { class: "card-role" });
-  idCol.append(handle, roleLine);
+  idCol.append(handleRow, roleLine);
   const badges = el("div", { class: "card-badges" });
   top.append(idCol, badges);
 
   const health = el("div", { class: "card-health" });
   const pct = el("div", { class: "role-pct" });
-  const pctLbl = el("div", { class: "role-pct-lbl" }, "ROLE · LAST 50");
+  const pctLbl = el("div", { class: "role-pct-lbl" }, "ROLE SHARE");
   const pctCol = el("div", { class: "role-pct-col" });
   pctCol.append(pct, pctLbl);
-  const svg = svgEl("svg", { class: "spark", viewBox: "0 0 120 28", preserveAspectRatio: "none" });
-  const sparkLine = svgEl("path", { d: "", fill: "none", "stroke-width": 1.6 });
-  svg.append(sparkLine);
+
+  const canvas = el("canvas", { class: "spark", width: HB_W, height: HB_H });
+  const hbCtx = canvas.getContext("2d", { alpha: false });
+  const hbOff = document.createElement("canvas");
+  hbOff.width = HB_W;
+  hbOff.height = HB_H;
+  const hbOffCtx = hbOff.getContext("2d", { alpha: false });
+
   const since = el("div", { class: "role-since" });
-  health.append(pctCol, svg, since);
+  health.append(pctCol, canvas, since);
 
   const room = el("div", { class: "card-room" });
   const roomName = el("span");
   const rates = el("span");
   room.append(roomName, rates);
-  const actLine = el("div", { class: "card-action" });
-  // C4 (#199): shadow-mode accuracy of the consequence model. Read-only, hidden when the member has none.
+
+  const actBox = el("div", { class: "card-act-box" });
+  const actLeft = el("div", { class: "card-act-left" });
+  const actRoom = el("span", { class: "card-act-room" });
+  const actLine = el("span");
+  actLeft.append(actRoom, actLine);
+  const srcChip = el("span", { class: "src-chip" }, "—");
+  actBox.append(actLeft, srcChip);
+
+  // C4 (#199): shadow-mode accuracy of the consequence model. Read-only, hidden in kiosk (rolled into Planning Digest).
   const agency = el("div", { class: "card-action card-agency", title: "Controller-local telemetry, not canonical world evidence. Useful outcomes require verified settled canonical receipts." });
   const depth = el("div", { class: "card-action card-agency-depth", title: "Bounded retained Controller telemetry. No private identities, world authority or activation controls." });
   const shadow = el("div", { class: "card-action card-shadow", title: "Consequence model, shadow mode, last 24h. INFERRED estimates; they do not change what the agent does." });
   shadow.hidden = true;
 
   const budgets = el("div", { class: "budgets-row" });
-  const meters = { eng: makeMeter("ENG"), att: makeMeter("ATT"), cmp: makeMeter("CMP"), crg: makeMeter("CRG") };
+  const meters = { eng: makeMeter("Energy"), att: makeMeter("Attn"), cmp: makeMeter("Compute"), crg: makeMeter("Cargo") };
   budgets.append(meters.eng.wrap, meters.att.wrap, meters.cmp.wrap, meters.crg.wrap);
 
   const foot = el("div", { class: "card-foot" });
@@ -285,48 +544,93 @@ function buildCard(a) {
     controlUnit(a.unit, "restart");
   };
   foot.append(tracks, rstBtn);
-  card.append(top, health, room, actLine, agency, depth, shadow, budgets, foot);
-  return { card, handle, roleLine, badges, pct, sparkLine, since, roomName, rates, actLine, agency, depth, shadow, meters, tracks, badgeKey: "", trackKey: "" };
+  card.append(top, health, room, actBox, agency, depth, shadow, budgets, foot);
+  return { card, handle, roleLine, badges, pct, hbCtx, hbOff, hbOffCtx, hbPts: null, hbBase: Math.round(HB_H * 0.66), hbCol: roleCol, hbKey: "", hbPhase: Math.random() * (HB_W - 12), hbFlatline: false, since, roomName, rates, actRoom, actLine, srcChip, agency, depth, shadow, meters, tracks, badgeKey: "", trackKey: "" };
 }
 
 function updateCard(c, a, pulsed) {
   const b = a.budgets || {};
   const lowE = typeof b.energy === "number" && b.energy <= 1;
   const isDown = a.unit_state !== "active" && a.unit_state !== "unknown";
-  const cls = "agent-card" + (pulsed ? " pulse" : "") + (isDown || lowE ? " state-crit" : a.rsi_status.startsWith("CANARY") ? " state-warn" : "");
+  const freshness = a.freshness || { status: "unknown" };
+  const isStale = freshness.status === "stale";
+  const isWarn = isStale || a.rsi_status.startsWith("CANARY");
+  const cls = "agent-card" + (pulsed ? " pulse" : "") + (isDown || lowE ? " state-crit" : isWarn ? " state-warn" : "");
   if (c.card.className !== cls) c.card.className = cls;
   setText(c.handle, a.handle);
   setText(c.roleLine, `${a.member} · ${a.role} · v${a.persona_version}`);
 
-  const badgeKey = [a.unit_state, a.rsi_status, a.inference_mode, a.semantic_memory].join("|");
+  const ageTxt = fmtAge(freshness.age_seconds);
+  const badgeKey = KIOSK
+    ? [a.unit_state, freshness.status, ageTxt].join("|")
+    : [a.unit_state, a.rsi_status, a.inference_mode, a.semantic_memory].join("|");
   if (badgeKey !== c.badgeKey) {
     c.badgeKey = badgeKey;
     clear(c.badges);
-    c.badges.append(
-      el("span", { class: a.unit_state === "active" ? "pill pill-active" : "pill pill-warn" }, "PROCESS " + a.unit_state.toUpperCase()),
-      el("span", { class: a.rsi_status.startsWith("CANARY") ? "pill pill-warn" : "pill pill-violet" }, a.rsi_status),
-    );
-    if (a.inference_mode === "local_first") c.badges.append(el("span", { class: "pill pill-eco", title: "System-1 on local llama-server" }, "LOCAL"));
-    if (a.semantic_memory) c.badges.append(el("span", { class: "pill pill-eco", title: "bge-small semantic recall" }, "EMB"));
+    if (KIOSK) {
+      let lbl = "IDLE";
+      let pCls = "pill pill-mono";
+      if (isDown) { lbl = "DOWN"; pCls = "pill pill-crit"; }
+      else if (freshness.status === "current") { lbl = ageTxt ? `PLAYING · ${ageTxt}` : "PLAYING"; pCls = "pill pill-active"; }
+      else if (isStale) { lbl = ageTxt ? `STALE · ${ageTxt}` : "STALE"; pCls = "pill pill-warn"; }
+      else if (a.unit_state === "active" && a.last_action) { lbl = "ACTIVE"; pCls = "pill pill-active"; }
+      c.badges.append(el("span", { class: pCls }, lbl));
+    } else {
+      c.badges.append(
+        el("span", { class: a.unit_state === "active" ? "pill pill-active" : "pill pill-warn" }, "PROCESS " + a.unit_state.toUpperCase()),
+        el("span", { class: a.rsi_status.startsWith("CANARY") ? "pill pill-warn" : "pill pill-violet" }, a.rsi_status),
+      );
+      if (a.inference_mode === "local_first") c.badges.append(el("span", { class: "pill pill-eco", title: "System-1 on local llama-server" }, "LOCAL"));
+      if (a.semantic_memory) c.badges.append(el("span", { class: "pill pill-eco", title: "bge-small semantic recall" }, "EMB"));
+    }
   }
 
   const rr = typeof a.role_rate_recent === "number" && Number.isFinite(a.role_rate_recent) ? a.role_rate_recent : null;
-  const freshness = a.freshness || { status: "unknown" };
   setText(c.pct, rr === null ? "N/C" : Math.round(rr * 100) + "%");
   c.pct.title = "Observed role-verb share, not accepted work. Turn freshness: " + freshness.status;
   const tone = rr === null ? "" : rr >= 0.3 ? "good" : rr >= 0.1 ? "mid" : "low";
   const pctCls = "role-pct " + tone;
   if (c.pct.className !== pctCls) c.pct.className = pctCls;
-  c.sparkLine.setAttribute("d", sparkPath(a.role_spark, 120, 28));
-  c.sparkLine.setAttribute("stroke", ROLE_COLORS[a.role] || "#3DDCFF");
-  const n = a.turns_since_role;
-  setText(c.since, n === null || n === undefined ? "no role action in window" : n === 0 ? `${a.last_role_action} · last logged turn` : `${a.last_role_action} · ${n} turns ago`);
 
-  setText(c.roomName, (a.room_id || "unknown").replace(/^room\./, ""));
+  const flatline = isDown || isStale;
+  const hbCol = isDown ? "#FF4D2E" : isStale ? "#FFB020" : (ROLE_COLORS[a.role] || "#3DDCFF");
+  const hbKey = `${flatline ? 1 : 0}|${hbCol}|${(a.role_spark || []).join("")}`;
+  if (hbKey !== c.hbKey) {
+    c.hbKey = hbKey;
+    const hb = heartbeatPath(a.role_spark, HB_W, HB_H, flatline);
+    c.hbPts = hb.pts;
+    c.hbBase = hb.base;
+    c.hbCol = hbCol;
+    c.hbFlatline = flatline;
+    renderHeartbeatOffscreen(c);
+    drawHeartbeatFrame(c);
+  }
+
+  const n = a.turns_since_role;
+  const lastRoleParts = String(a.last_role_action || "").trim().split(/\s+/);
+  const lastRoleClean = lastRoleParts.length > 1
+    ? `${fmtVerb(lastRoleParts[0])} ${fmtTarget(lastRoleParts.slice(1).join(" "))}`
+    : fmtVerb(a.last_role_action);
+  setText(c.since, n === null || n === undefined ? "No role action in recent window" : n === 0 ? `${lastRoleClean} · last turn` : `${lastRoleClean} · ${n} turns ago`);
+
+  const cleanRoom = (a.room_id || "unknown").replace(/^room\./, "").replaceAll("-", " ");
+  setText(c.roomName, cleanRoom);
   const pct = (v) => typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) + "%" : "N/C";
   setText(c.rates, `24h ROLE ${pct(a.role_action_rate)} · STALE ${pct(a.stale_head_rate)} · historical telemetry`);
-  const stepTxt = a.active_step ? ` · goal:${a.active_step.goal_kind}` : "";
-  setText(c.actLine, `TURNS ${freshness.status.toUpperCase()}${typeof freshness.age_seconds === "number" ? ` · age ${Math.round(freshness.age_seconds)}s` : ""} · bound ${freshness.max_age_seconds || 300}s · last observed ${a.last_action || "—"} ${a.last_target || ""} [${a.last_source || "—"}]${stepTxt}`);
+
+  setText(c.actRoom, `@ ${cleanRoom}`);
+  if (KIOSK) {
+    const verb = fmtVerb(a.last_action);
+    const tgt = fmtTarget(a.last_target);
+    setText(c.actLine, tgt ? `${verb} ${tgt}` : verb);
+  } else {
+    const stepTxt = a.active_step ? ` · goal:${a.active_step.goal_kind}` : "";
+    setText(c.actLine, `TURNS ${freshness.status.toUpperCase()}${ageTxt ? ` · age ${ageTxt}` : ""} · ${fmtVerb(a.last_action)} ${fmtTarget(a.last_target)}${stepTxt}`);
+  }
+  setText(c.srcChip, fmtSource(a.last_source));
+  const scCls = srcChipClass(a.last_source);
+  if (c.srcChip.className !== scCls) c.srcChip.className = scCls;
+
   const ag = a.agency || {};
   const goals = (ag.goals || []).map((g) => `${g.goal_kind}:${g.status} evidence ${g.evidence_count || 0}`).join(", ");
   const uo = ag.useful_outcomes || {};
@@ -351,18 +655,39 @@ function updateCard(c, a, pulsed) {
   }
 
   const cargoUsed = typeof b.storage === "number" ? 16 - b.storage : null;
-  setMeter(c.meters.eng, b.energy, 16, lowE ? "low" : "");
+  setMeter(c.meters.eng, b.energy, 16, lowE ? "low" : typeof b.energy === "number" && b.energy <= 4 ? "warn" : "");
   setMeter(c.meters.att, b.attention, 8, typeof b.attention === "number" && b.attention < 2 ? "warn" : "");
   setMeter(c.meters.cmp, b.compute, 64, "");
   setMeter(c.meters.crg, cargoUsed, 16, "eco");
 
-  const trackKey = (a.held_tracks || []).join(",") + "|" + a.min_tool_condition;
+  const excList = [];
+  if (lowE) excList.push({ text: `LOW ENERGY (${b.energy}/16)`, crit: true });
+  if (isStale) excList.push({ text: `NO FRESH TURNS${ageTxt ? ` (${ageTxt})` : ""}`, crit: false });
+  if (ag.blocked_count > 0) excList.push({ text: `${ag.blocked_count} BLOCKED`, crit: false });
+  if (a.rsi_status.startsWith("CANARY")) excList.push({ text: a.rsi_status, crit: false });
+  if (typeof a.min_tool_condition === "number" && a.min_tool_condition <= 35) {
+    excList.push({ text: `TOOL ${a.min_tool_condition}%`, crit: a.min_tool_condition <= 15 });
+  }
+
+  const trackKey = KIOSK
+    ? excList.map((e) => e.text).join(",") + "|" + (a.held_tracks || []).length + "|" + a.min_tool_condition
+    : (a.held_tracks || []).join(",") + "|" + a.min_tool_condition;
   if (trackKey !== c.trackKey) {
     c.trackKey = trackKey;
     clear(c.tracks);
-    for (const tr of a.held_tracks || []) c.tracks.append(el("span", { class: "track-tag" }, tr));
-    if (a.min_tool_condition !== null && a.min_tool_condition !== undefined) {
-      c.tracks.append(el("span", { class: "track-tag" }, `tool ${a.min_tool_condition}%`));
+    if (KIOSK && excList.length) {
+      for (const exc of excList) {
+        c.tracks.append(el("span", { class: exc.crit ? "exc-chip exc-crit" : "exc-chip" }, exc.text));
+      }
+    } else if (KIOSK) {
+      const nTracks = (a.held_tracks || []).length;
+      const toolStr = a.min_tool_condition !== null && a.min_tool_condition !== undefined ? ` · tool ${a.min_tool_condition}%` : "";
+      c.tracks.append(el("span", {}, `Nominal · ${nTracks} active ${nTracks === 1 ? "track" : "tracks"}${toolStr}`));
+    } else {
+      for (const tr of a.held_tracks || []) c.tracks.append(el("span", { class: "track-tag" }, tr));
+      if (a.min_tool_condition !== null && a.min_tool_condition !== undefined) {
+        c.tracks.append(el("span", { class: "track-tag" }, `tool ${a.min_tool_condition}%`));
+      }
     }
   }
 }
@@ -398,7 +723,7 @@ function renderAgents(snap, pulsedMember = null) {
       type: "button",
       class: st.active_state === "active" ? "pill pill-active" : "pill pill-warn",
       title: `Click to restart ${uname}`,
-    }, `${uname.replace("noema-", "")}: ${st.active_state}`);
+    }, `${fmtUnitLabel(uname)}: ${st.active_state}`);
     pill.onclick = () => controlUnit(uname, "restart");
     infra.append(pill);
   }
@@ -417,8 +742,11 @@ function renderReachMap(snap) {
   const W = 640, H = 270, CX = W / 2, CY = H / 2;
   const LABEL = KIOSK ? 12 : 10.5;
 
+  // Subtle radar crosshairs + concentric range rings (static SVG, zero blur)
+  svg.append(svgEl("line", { x1: 16, y1: CY, x2: W - 16, y2: CY, stroke: "#161E26", "stroke-width": 1 }));
+  svg.append(svgEl("line", { x1: CX, y1: 12, x2: CX, y2: H - 12, stroke: "#161E26", "stroke-width": 1 }));
   for (const r of [56, 106, 156]) {
-    svg.append(svgEl("circle", { cx: CX, cy: CY, r, fill: "none", stroke: "#1C232B", "stroke-width": 1, "stroke-dasharray": "3 5" }));
+    svg.append(svgEl("circle", { cx: CX, cy: CY, r, fill: "none", stroke: "#1C252E", "stroke-width": 1, "stroke-dasharray": "3 6" }));
   }
   if (!rooms.length) {
     svg.append(svgEl("text", { x: CX, y: CY, fill: "#A8A39A", "text-anchor": "middle", "font-family": "IBM Plex Mono", "font-size": 12 }, "No rooms observed in shared/map.db yet."));
@@ -460,8 +788,11 @@ function renderReachMap(snap) {
       svg.append(svgEl("circle", { class: "halo", cx: c.x, cy: c.y, r: 22, fill: "none", stroke: col, "stroke-width": 1.4 }));
     }
     const stroke = stallRooms.has(r.room_id) ? "#C6FF3D" : hasWork ? "#FFB020" : "#3DDCFF";
-    svg.append(svgEl("circle", { cx: c.x, cy: c.y, r: r.room_id === hub.room_id ? 14 : 10, fill: "#161B20", stroke, "stroke-width": 1.8 }));
-    const label = (r.name || r.room_id.replace(/^room\./, "")).slice(0, 18);
+    const rad = r.room_id === hub.room_id ? 14 : 10;
+    svg.append(svgEl("circle", { cx: c.x, cy: c.y, r: rad + 4, fill: stroke, "fill-opacity": 0.08, stroke, "stroke-opacity": 0.25, "stroke-width": 1 }));
+    svg.append(svgEl("circle", { cx: c.x, cy: c.y, r: rad, fill: "#12171D", stroke, "stroke-width": 2 }));
+    svg.append(svgEl("circle", { cx: c.x, cy: c.y, r: 3, fill: stroke, "fill-opacity": 0.85 }));
+    const label = (r.name || r.room_id.replace(/^room\./, "")).slice(0, 22);
     // Hub label goes above the node so the agent fan below it stays readable.
     const ly = r.room_id === hub.room_id ? c.y - 20 : c.y + 26;
     svg.append(svgEl("text", { x: c.x, y: ly, fill: "#E8E4DC", "text-anchor": "middle", "font-family": "IBM Plex Mono", "font-size": LABEL, "paint-order": "stroke", stroke: "#0E1114", "stroke-width": 3 }, label));
@@ -484,8 +815,9 @@ function renderReachMap(snap) {
       const px = c.x + Math.cos(ang) * radius * (many ? 1.6 : 1);
       const py = c.y + Math.sin(ang) * radius;
       const col = ROLE_COLORS[a.role] || "#3DDCFF";
-      if (many) svg.append(svgEl("line", { x1: c.x, y1: c.y, x2: px, y2: py, stroke: col, "stroke-opacity": 0.35, "stroke-width": 1 }));
-      svg.append(svgEl("circle", { cx: px, cy: py, r: KIOSK ? 6.5 : 5.5, fill: col, stroke: "#0E1114", "stroke-width": 1.2 }));
+      if (many) svg.append(svgEl("line", { x1: c.x, y1: c.y, x2: px, y2: py, stroke: col, "stroke-opacity": 0.4, "stroke-width": 1.2 }));
+      svg.append(svgEl("circle", { cx: px, cy: py, r: KIOSK ? 10 : 8.5, fill: col, "fill-opacity": 0.18 }));
+      svg.append(svgEl("circle", { cx: px, cy: py, r: KIOSK ? 6.5 : 5.5, fill: col, stroke: "#0E1114", "stroke-width": 1.4 }));
       svg.append(svgEl("text", { x: px, y: py + (many ? 15 : -8), fill: col, "text-anchor": "middle", "font-family": "IBM Plex Mono", "font-size": KIOSK ? 11 : 9.5, "font-weight": 700, "paint-order": "stroke", stroke: "#0E1114", "stroke-width": 3 }, a.member));
     });
   }
@@ -521,13 +853,25 @@ function renderFeed() {
     const src = t.source || "planner";
     const row = el("div", { class: `feed-row src-${src}` + (t.is_role ? " is-role" : "") });
     const eng = (t.budgets || {}).energy;
-    row.append(
-      el("span", { style: `color:${ROLE_COLORS[t.role] || "#3DDCFF"}` }, t.member || "?"),
-      el("span", {}, String(t.room || "").replace(/^room\./, "").slice(0, 15)),
-      el("span", { style: "color:var(--ink-2)" }, src),
-      el("span", {}, `${t.action || "?"} ${t.target || ""}`.trim() + (count > 1 ? `  ×${count}` : "")),
-      el("span", { style: eng <= 1 ? "color:var(--crit)" : "color:var(--machine)" }, eng !== undefined ? `E:${eng}` : ""),
-    );
+    const actText = `${fmtVerb(t.action)} ${fmtTarget(t.target)}`.trim() + (count > 1 ? ` ×${count}` : "");
+    const roomText = String(t.room || "").replace(/^room\./, "").replaceAll("-", " ").slice(0, 16);
+    if (KIOSK) {
+      row.append(
+        el("span", { style: `color:${ROLE_COLORS[t.role] || "#3DDCFF"};font-weight:700` }, t.member || "?"),
+        el("span", {}, actText),
+        el("span", { style: "color:var(--machine)" }, roomText),
+        el("span", { style: "color:var(--ink-2)" }, fmtSource(src)),
+        el("span", { style: eng <= 1 ? "color:var(--crit);font-weight:700" : "color:var(--machine)" }, eng !== undefined ? `E:${eng}` : ""),
+      );
+    } else {
+      row.append(
+        el("span", { style: `color:${ROLE_COLORS[t.role] || "#3DDCFF"}` }, t.member || "?"),
+        el("span", {}, roomText),
+        el("span", { style: "color:var(--ink-2)" }, fmtSource(src)),
+        el("span", {}, actText),
+        el("span", { style: eng <= 1 ? "color:var(--crit)" : "color:var(--machine)" }, eng !== undefined ? `E:${eng}` : ""),
+      );
+    }
     box.append(row);
   }
 }
@@ -557,20 +901,22 @@ function renderEconomyAndAudit(snap) {
   const claimBox = document.getElementById("claims-list");
   clear(claimBox);
   if (!(m.claims || []).length) {
-    claimBox.append(el("div", { class: "list-item" }, "No active cohort_claims."));
+    claimBox.append(el("div", { class: "list-item" }, "No active cohort claims."));
   } else {
-    for (const c of m.claims) {
+    for (const c of m.claims.slice(0, 6)) {
       const row = el("div", { class: "list-item" });
-      row.append(el("span", {}, `${c.target_id} (${c.member} · ${c.action} exp:${c.expires_seq})`));
-      const btn = el("button", { type: "button", class: "btn btn-xs" }, "RELEASE");
-      btn.onclick = async () => {
-        try {
-          await apiPost("/api/control/claims/release", { target_id: c.target_id });
-          toast(`Released claim ${c.target_id}`);
-          await refreshSnapshot();
-        } catch (err) { toast(err.message); }
-      };
-      row.append(btn);
+      row.append(el("span", {}, `${fmtTarget(c.target_id)} (${c.member} · ${fmtVerb(c.action)} exp #${c.expires_seq})`));
+      if (!KIOSK) {
+        const btn = el("button", { type: "button", class: "btn btn-xs" }, "RELEASE");
+        btn.onclick = async () => {
+          try {
+            await apiPost("/api/control/claims/release", { target_id: c.target_id });
+            toast(`Released claim ${c.target_id}`);
+            await refreshSnapshot();
+          } catch (err) { toast(err.message); }
+        };
+        row.append(btn);
+      }
       claimBox.append(row);
     }
   }
@@ -578,18 +924,116 @@ function renderEconomyAndAudit(snap) {
   const workBox = document.getElementById("work-list");
   clear(workBox);
   if (!(m.shared_work || []).length) {
-    workBox.append(el("div", { class: "list-item" }, "No damaged infra in shared_work."));
+    workBox.append(el("div", { class: "list-item" }, "No damaged infrastructure reported."));
   } else {
-    for (const w of m.shared_work.slice(0, 8)) {
-      workBox.append(el("div", { class: "list-item" }, `${w.action} ${w.target_id} @ ${w.room_id.replace(/^room\./, "")} (${w.condition}%)`));
+    for (const w of m.shared_work.slice(0, 6)) {
+      const pct = typeof w.condition === "number" ? Math.max(0, Math.min(100, w.condition)) : null;
+      const item = el("div", { class: "list-item work-item" });
+      const top = el("div", { class: "work-top" });
+      top.append(
+        el("span", {}, `${fmtTarget(w.target_id)} @ ${fmtTarget(w.room_id)}`),
+        el("span", { style: pct !== null && pct < 50 ? "color:var(--warn);font-weight:700" : "color:var(--machine)" }, pct !== null ? `${pct}%` : "N/C"),
+      );
+      item.append(top);
+      if (pct !== null) {
+        const track = el("div", { class: "work-track" });
+        const fill = el("div", { class: "work-fill" + (pct < 25 ? " crit" : pct < 60 ? " warn" : ""), style: `width:${pct}%` });
+        track.append(fill);
+        item.append(track);
+      }
+      workBox.append(item);
     }
   }
 
-  const auditBox = document.getElementById("audit-list");
-  clear(auditBox);
-  for (const a of (snap.audit || []).slice(0, 12)) {
-    auditBox.append(el("div", { class: "list-item" }, `${a.ok ? "OK" : "ERR"} ${a.action} · ${JSON.stringify(a.detail || {}).slice(0, 72)}`));
+  if (!KIOSK) {
+    const auditBox = document.getElementById("audit-list");
+    clear(auditBox);
+    for (const a of (snap.audit || []).slice(0, 12)) {
+      auditBox.append(el("div", { class: "list-item" }, `${a.ok ? "OK" : "ERR"} ${a.action} · ${JSON.stringify(a.detail || {}).slice(0, 72)}`));
+    }
   }
+}
+
+function renderDigest(snap) {
+  const box = document.getElementById("digest-list");
+  if (!box) return;
+  clear(box);
+  const hdr = el("div", { class: "digest-row digest-hdr" });
+  hdr.append(
+    el("span", {}, "Unit"),
+    el("span", {}, "Agenda / Plans"),
+    el("span", {}, "Milestones"),
+    el("span", {}, "Settlement"),
+    el("span", {}, "Shadow (Inf.)"),
+  );
+  box.append(hdr);
+
+  const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? Math.min(v, 1024) : 0);
+  for (const a of snap.agents || []) {
+    const ag = a.agency || {};
+    const plan = ((ag.phase2 || {}).planning) || {};
+    const cq = a.consequence;
+    const row = el("div", { class: "digest-row" });
+
+    const pend = count(ag.pending_count);
+    const blk = count(ag.blocked_count);
+    const agendaTxt = blk > 0 ? `${pend} pend · ${blk} blocked` : `${pend} pend · ${count(plan.project_count)} proj`;
+
+    const msTot = count(plan.milestone_count);
+    const msVer = count(plan.milestone_verified_count);
+    const msTxt = plan.status === "available" ? `${msVer}/${msTot} verified` : "N/C";
+
+    const unres = count(ag.pending_unknown_count);
+    const settleTxt = unres > 0 ? `${unres} unresolved` : (ag.settlement || "unknown");
+
+    let shadowTxt = "N/C";
+    if (cq && typeof cq === "object") {
+      const p = typeof cq.rejection_precision === "number" ? Math.round(cq.rejection_precision * 100) + "%" : "N/C";
+      shadowTxt = `${p} prec (${cq.predictions || 0})`;
+    }
+
+    row.append(
+      el("span", { style: `color:${ROLE_COLORS[a.role] || "#3DDCFF"};font-weight:700` }, a.member),
+      el("span", { class: blk > 0 ? "digest-warn" : "" }, agendaTxt),
+      el("span", { style: "color:var(--machine)" }, msTxt),
+      el("span", { class: unres > 0 ? "digest-warn" : "" }, settleTxt),
+      el("span", { class: "digest-violet" }, shadowTxt),
+    );
+    box.append(row);
+  }
+}
+
+function setKioskSlide(idx) {
+  state.rotIdx = idx % KIOSK_SLIDES.length;
+  const slide = KIOSK_SLIDES[state.rotIdx];
+  document.querySelectorAll(".tab-body").forEach((x) => x.classList.remove("active"));
+  const body = document.getElementById("tab-" + slide.tab);
+  if (body) body.classList.add("active");
+  const steps = document.getElementById("rot-steps");
+  if (steps) {
+    Array.from(steps.children).forEach((s, i) => s.classList.toggle("active", i === state.rotIdx));
+  }
+}
+
+function startKioskRotation() {
+  if (!KIOSK) return;
+  setKioskSlide(0);
+  const prog = document.getElementById("rot-progress");
+  const timer = document.getElementById("rot-timer");
+  const updateBar = () => {
+    const pct = Math.round(((ROTATE_SECONDS - state.rotRemaining) / ROTATE_SECONDS) * 100);
+    if (prog) prog.style.width = `${pct}%`;
+    if (timer) timer.textContent = `${state.rotRemaining}s`;
+  };
+  updateBar();
+  setInterval(() => {
+    state.rotRemaining -= 1;
+    if (state.rotRemaining <= 0) {
+      state.rotRemaining = ROTATE_SECONDS;
+      setKioskSlide(state.rotIdx + 1);
+    }
+    updateBar();
+  }, 1000);
 }
 
 async function openDrawer(member, query = "") {
@@ -671,7 +1115,8 @@ function applySnapshot(snap) {
   renderTopbar(state.snapshot);
   renderAgents(state.snapshot);
   renderReachMap(state.snapshot);
-  if (!KIOSK) renderEconomyAndAudit(state.snapshot);
+  renderEconomyAndAudit(state.snapshot);
+  renderDigest(state.snapshot);
 }
 
 async function refreshSnapshot() {
@@ -696,7 +1141,7 @@ function connectSSE() {
   es.onopen = () => {
     state.retryMs = 1500;
     state.lastEventTs = Date.now();
-    pill.textContent = "SSE CONNECTED";
+    pill.textContent = "STREAM LIVE";
     pill.title = "Transport connected only. Not proof of fresh turns or agency activation.";
     pill.className = "pill pill-active";
   };
@@ -903,6 +1348,29 @@ function wireEvents() {
   }
 }
 
+function startHeartbeatSweep() {
+  // Smooth ~30 fps hospital-EKG sweep via offscreen-cached <canvas> blits (zero SVG tessellation).
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let lastTs = performance.now();
+  const span = HB_W - 12;
+  setInterval(() => {
+    const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0.01, (now - lastTs) / 1000));
+    lastTs = now;
+    let cardOffset = 0;
+    for (const c of state.cards.values()) {
+      cardOffset += 34;
+      if (!c.hbPts) continue;
+      // ~44 px/s active sweep (~5.2s across), ~16 px/s flatline creep
+      const speed = c.hbFlatline ? 16 : 44;
+      c.hbPhase = ((c.hbPhase || cardOffset) + speed * dt) % span;
+      drawHeartbeatFrame(c);
+    }
+  }, 33);
+}
+
 wireEvents();
+startKioskRotation();
+startHeartbeatSweep();
 refreshSnapshot();
 connectSSE();

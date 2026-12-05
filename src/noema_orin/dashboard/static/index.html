@@ -16,31 +16,31 @@
           <div class="brand-title">NOEMA · ORIN CONTROL</div>
           <div class="brand-sub" id="org-label">Reach Compact · Perihelion Reach</div>
         </div>
-        <span id="conn-pill" class="pill pill-active">SSE LIVE</span>
-        <span id="seq-pill" class="pill pill-mono">SEQ —</span>
-        <span id="fleet-pill" class="pill pill-mono">UNITS —</span>
+        <span id="fleet-pill" class="pill pill-mono">FLEET —</span>
+        <span id="seq-pill" class="pill pill-mono">TICK —</span>
+        <span id="conn-pill" class="pill pill-active">STREAM LIVE</span>
       </div>
 
       <div class="telemetry-strip" id="hw-strip" aria-label="Jetson Orin Nano hardware telemetry">
-        <div class="metric-chip"><span class="k">GPU</span><span class="v" id="hw-gpu">—</span></div>
-        <div class="metric-chip"><span class="k">TEMP</span><span class="v" id="hw-temp">—</span></div>
-        <div class="metric-chip"><span class="k">PWR</span><span class="v" id="hw-pwr">—</span></div>
-        <div class="metric-chip" id="chip-ram"><span class="k">RAM FREE</span><span class="v" id="hw-ram">—</span><span class="ram-track"><span class="ram-fill" id="hw-ram-bar"></span></span></div>
-        <div class="metric-chip"><span class="k">LOCAL S1</span><span class="v" id="hw-tps">—</span></div>
-        <div class="metric-chip"><span class="k">S1 /MIN</span><span class="v" id="hw-s1rate">—</span></div>
-        <div class="metric-chip"><span class="k">EMB /MIN</span><span class="v" id="hw-embrate">—</span></div>
-        <div class="metric-chip"><span class="k">JWT</span><span class="v" id="tok-min">—</span></div>
+        <div class="metric-chip" id="chip-gpu"><span class="k">GPU LOAD</span><span class="v" id="hw-gpu">—</span><span class="ram-track"><span class="ram-fill fill-cyan" id="hw-gpu-bar"></span></span></div>
+        <div class="metric-chip" id="chip-temp"><span class="k">TEMP</span><span class="v" id="hw-temp">—</span><span class="ram-track"><span class="ram-fill fill-cyan" id="hw-temp-bar"></span></span></div>
+        <div class="metric-chip"><span class="k">POWER</span><span class="v" id="hw-pwr">—</span><span class="ram-track"><span class="ram-fill fill-machine" id="hw-pwr-bar"></span></span></div>
+        <div class="metric-chip" id="chip-ram"><span class="k">FREE RAM</span><span class="v" id="hw-ram">—</span><span class="ram-track"><span class="ram-fill" id="hw-ram-bar"></span></span></div>
+        <div class="metric-chip"><span class="k">LOCAL AI</span><span class="v" id="hw-tps">—</span></div>
+        <div class="metric-chip"><span class="k">AI CALLS</span><span class="v" id="hw-s1rate">—</span></div>
+        <div class="metric-chip"><span class="k">MEM SEARCH</span><span class="v" id="hw-embrate">—</span></div>
+        <div class="metric-chip"><span class="k">AUTH KEY</span><span class="v" id="tok-min">—</span></div>
       </div>
 
       <div class="topbar-actions">
-        <div class="split-bar-wrap" title="Inference source split (Planner / Orin S1 / Workers AI S2 / Idle)">
+        <div class="split-bar-wrap" title="Decision mix: Rules (Planner) / Local AI (Orin GPU) / Cloud AI (Workers AI)">
           <div class="split-bar" id="inference-bar">
             <span class="seg-planner" style="width:70%"></span>
             <span class="seg-s1" style="width:15%"></span>
             <span class="seg-s2" style="width:10%"></span>
             <span class="seg-idle" style="width:5%"></span>
           </div>
-          <div class="split-legend" id="inference-legend">P — · S1 — · S2 —</div>
+          <div class="split-legend" id="inference-legend">Rules — · Local — · Cloud —</div>
         </div>
         <button type="button" class="btn btn-outline" id="btn-auth" title="Configure operator token">AUTH</button>
         <button type="button" class="btn btn-outline" id="btn-canary" title="Canary rolling restart (m02 + m06)">CANARY</button>
@@ -57,26 +57,26 @@
       <!-- Left Column: 6-Agent Fleet Grid + Maintenance Strip -->
       <section class="fleet-pane">
         <div class="pane-head">
-          <span class="kicker">RESIDENT FLEET · 6 UNITS</span>
+          <span class="kicker">RESIDENT FLEET · 6 AGENTS</span>
           <span class="meta-right" id="mode-pill">MODE: —</span>
         </div>
         <div id="agent-grid" class="agent-grid"></div>
         <div class="maint-strip" id="maint-strip">
-          <span class="kicker">INFRASTRUCTURE UNITS</span>
+          <span class="kicker">SUPPORTING SERVICES</span>
           <div id="infra-units" class="infra-units"></div>
         </div>
       </section>
 
-      <!-- Right Column: Top SVG Reach Map, Bottom Tabbed Ledger (Live Feed / Economy / Controls) -->
+      <!-- Right Column: Top SVG Reach Map, Bottom Auto-Rotating / Tabbed Ledger -->
       <section class="ops-pane">
         <div class="map-panel">
           <div class="pane-head">
-            <span class="kicker">PERIHELION REACH · LIVE TOPOLOGY &amp; CLAIMS</span>
+            <span class="kicker">PERIHELION REACH · LIVE MAP</span>
             <div class="map-legend">
               <span class="leg"><i class="dot dot-cyan"></i>AGENTS</span>
-              <span class="leg"><i class="dot dot-eco"></i>STALL</span>
-              <span class="leg"><i class="dot dot-warn"></i>WORK</span>
-              <span class="leg"><i class="dot dot-violet"></i>SCAR</span>
+              <span class="leg"><i class="dot dot-eco"></i>TRADE STALL</span>
+              <span class="leg"><i class="dot dot-warn"></i>NEEDS REPAIR</span>
+              <span class="leg"><i class="dot dot-violet"></i>SCAR / PRESSURE</span>
             </div>
           </div>
           <div class="map-stage">
@@ -85,9 +85,22 @@
         </div>
 
         <div class="ledger-panel">
+          <div class="rot-head" id="rot-head" aria-live="polite">
+            <div class="rot-steps" id="rot-steps">
+              <span class="rot-step active" data-step="0"><b>01</b> LIVE ACTIVITY</span>
+              <span class="rot-step" data-step="1"><b>02</b> ECONOMY &amp; WORK</span>
+              <span class="rot-step" data-step="2"><b>03</b> PLANNING DIGEST</span>
+            </div>
+            <div class="rot-right">
+              <span class="pill pill-mono rot-timer-pill" id="rot-timer">25s</span>
+            </div>
+          </div>
+          <div class="rot-track" id="rot-track" aria-hidden="true"><div class="rot-fill" id="rot-progress"></div></div>
+
           <div class="tab-bar" role="tablist">
-            <button type="button" class="tab active" data-tab="feed" role="tab">LIVE TURN LEDGER</button>
-            <button type="button" class="tab" data-tab="economy" role="tab">STOREFRONT &amp; CLAIMS</button>
+            <button type="button" class="tab active" data-tab="feed" role="tab">LIVE ACTIVITY</button>
+            <button type="button" class="tab" data-tab="economy" role="tab">ECONOMY &amp; WORK</button>
+            <button type="button" class="tab" data-tab="digest" role="tab">PLANNING DIGEST</button>
             <button type="button" class="tab" data-tab="controls" role="tab">CONTROL DECK &amp; AUDIT</button>
             <span class="tab-spacer"></span>
             <label class="mini-toggle" title="Hide idle WAIT/MOVE/INSPECT turns"><input type="checkbox" id="feed-roles-only" /> ROLE ONLY</label>
@@ -115,10 +128,14 @@
               <div>
                 <div class="sub-kicker">ACTIVE COHORT CLAIMS</div>
                 <div id="claims-list" class="dense-list"></div>
-                <div class="sub-kicker" style="margin-top:10px">SHARED DAMAGED INFRA</div>
+                <div class="sub-kicker" style="margin-top:10px">DAMAGED INFRASTRUCTURE</div>
                 <div id="work-list" class="dense-list"></div>
               </div>
             </div>
+          </div>
+
+          <div id="tab-digest" class="tab-body">
+            <div id="digest-list" class="digest-list"></div>
           </div>
 
           <div id="tab-controls" class="tab-body">
@@ -157,6 +174,16 @@
         </div>
       </section>
     </main>
+
+    <!-- Single Fleet-Level Epistemic & Status Legend Footer -->
+    <footer class="epistemic-footer">
+      <span>Controller telemetry only (not canonical world proof) · Shadow / Stage-1 scores are inferred and do not alter actions</span>
+      <span class="legend-inline">
+        <span class="leg-cyan">Cyan = Fresh turns (&lt;5m)</span>
+        <span class="leg-warn">Amber = Stale / Watch</span>
+        <span class="leg-crit">Red = Down or Low Energy</span>
+      </span>
+    </footer>
 
     <!-- Slide-Over Agent Mind, RSI & Knob Inspector Drawer -->
     <aside id="drawer" class="drawer hidden" aria-label="Agent mind inspector">
