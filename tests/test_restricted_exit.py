@@ -128,6 +128,27 @@ class RestrictedExitDecide(unittest.TestCase):
         self.assertEqual([x["restricted_exit"] for x in lines if "restricted_exit" in x],
                          [{"room": RQ, "direction": "east", "until_cycle": 23412}])
 
+    def test_explicit_unavailable_offer_prevents_first_route_attempt(self):
+        obs = _obs("You take in Relay Quarter.")
+        obs["affordances"][2]["available"] = False
+        proposal, turn, _ = self._decide(obs)
+        self.assertEqual((proposal.action, proposal.target_id), ("MOVE", "south"))
+        self.assertEqual(turn["avoided_exits"], ["east"])
+        self.assertEqual(len(obs["location"]["exits"]), 3)
+        self.assertEqual(self.a.restricted_exits, {})
+        proposal, _, _ = self._decide(_obs("You take in Relay Quarter."))
+        self.assertEqual((proposal.action, proposal.target_id), ("MOVE", "east"))
+
+    def test_all_explicitly_unavailable_routes_do_not_move(self):
+        obs = _obs("You take in Relay Quarter.")
+        for offer in obs["affordances"]:
+            if offer["action"] == "MOVE":
+                offer["available"] = False
+        self.a._ask = lambda *_a, **_k: None
+        proposal, turn, _ = self._decide(obs)
+        self.assertNotEqual(proposal.action, "MOVE")
+        self.assertEqual(turn["avoided_exits"], ["down", "east", "south"])
+
     def test_loop_break_skips_the_restricted_exit(self):
         """m02, m03 and m05 had loop_break MOVEs refused at the same exit. Loop break reads the same exits."""
         self.a.restricted_exits = {(RQ, "east"): 23412}
