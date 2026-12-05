@@ -1,3 +1,15 @@
+# NEXT: explicit unavailable routes — 2026-12-05
+
+Production Worker `1318f1d2-b8ec-4633-a800-55e497d87320` (source `8bba685221cbbfec88631fc043e2b5c456c13c82`) now marks restricted MOVE offers unavailable. The authorized m06-only successor `6ffe57a7eaecb06eb6d925031163a6eb55218e16` runs with SDK `a3a43227b983a6ff1dea86c26597741db13959d4`; m01 remains on `bf971173788856640ead830609ca62faef5ad5e0`. The other four residents were not expanded.
+
+Post-restart session `08514083effd`: turn 1 proposed east under `SURVEYOR_SEEK_USEFUL_WORK`, despite an explicitly unavailable offer. Turn 2's observation stayed in Civic Exchange and reported a restricted route. Subsequent WAIT steps are `SURVEYOR_RECOVER_ATTENTION`, alternating with model INSPECT. This establishes a routing gap, not a settled departure or successful canary gate.
+
+The adapter now applies explicit unavailable MOVE offers to its existing observation-local exit filter before planning, loop breaking and fallback. Synthetic regression tests failed on the candidate and pass with the fix; available routes remain eligible and a later available offer reopens the route. No private observation was copied into a fixture. The remembered restriction duration and world policy remain unchanged.
+
+Next: complete exact-client and synthetic qualification, review this stacked slice, then request any required m06-only activation approval with exact head and rollback. Do not expand the fleet until canonical settled movement and WATCH agreement are proven. Independent WATCH ratings, physical-device/assistive-technology checks and asset-rights evidence remain pending.
+
+---
+
 # NEXT: route candidate qualification — 2026-12-05
 
 The approved m01/m06 canaries remain on Orin `bf971173788856640ead830609ca62faef5ad5e0` and client `a3a43227b983a6ff1dea86c26597741db13959d4`. SSH works after shell networking was enabled. Both services are active, using the verified qualification overlay; all 72 Orin and 28 SDK Python files match those source checkouts. The prior m01 configuration remains preserved. No runtime was changed during this investigation.
