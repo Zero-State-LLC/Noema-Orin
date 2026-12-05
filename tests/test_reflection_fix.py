@@ -86,12 +86,11 @@ class ProblemNames(unittest.TestCase):
 
 @unittest.skipUnless(_HAS_CLIENT, "needs noema-client")
 class SessionLineCarriesTheFix(unittest.TestCase):
-    """players.main() end to end with an ACTIVE world: one full session, a stubbed reflect(), then SIGTERM."""
+    """ACTIVE world: six real turns, a stubbed reflection, then SIGTERM."""
 
     def _run(self, reflect_result):
         import contextlib
         import signal
-        import threading
 
         from noema_client import client as client_mod
         from noema_client.config import StoredCredential
@@ -106,7 +105,6 @@ class SessionLineCarriesTheFix(unittest.TestCase):
             "budgets": {"attention": 8, "compute": 64, "energy": 80, "influence": 40, "storage": 16},
             "available_actions": ["LOOK", "WAIT"], "affordances": [{"action": "WAIT", "available": True}],
         }
-        killers: list[threading.Timer] = []
 
         class Gateway:
             def send_command(self, command, arguments=None, **_kw):
@@ -116,16 +114,23 @@ class SessionLineCarriesTheFix(unittest.TestCase):
             def close(self):
                 return None
 
+        sessions_started = []
+
         class Client(client_mod.NoemaClient):
             def __init__(self, **kw):
                 super().__init__("https://example.invalid", **kw)
                 self._credential = StoredCredential(access_token="test-token")
                 self._gateway = Gateway()
 
+            def play(self, **kw):
+                if sessions_started:
+                    signal.raise_signal(signal.SIGTERM)
+                sessions_started.append(True)
+                # Six real Runner turns satisfy the reflection gate independently
+                # of machine speed; duration is covered by client/stop tests.
+                return super().play(**{**kw, "duration": None, "max_actions": 6, "cooldown": 0})
+
         def fake_reflect(*_a, **_kw):
-            if not killers:
-                killers.append(threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGTERM)))
-                killers[-1].start()
             return json.loads(json.dumps(reflect_result))
 
         with tempfile.TemporaryDirectory() as d:
@@ -146,16 +151,18 @@ class SessionLineCarriesTheFix(unittest.TestCase):
                         rc = players.main(["--member", "m03", "--root", str(root), "--session-seconds", "1.5",
                                            "--cooldown", "0.2", "--turn-gap", "0.01"])
             finally:
-                for killer in killers:
-                    killer.join()
                 signal.signal(signal.SIGTERM, previous_handler)
                 planner.PINNED_HOME = pinned
             lines = [json.loads(x) for x in out.getvalue().splitlines() if x.startswith("{")]
             persona = json.loads((root / "m03" / "mind" / "persona.json").read_text())
             state = json.loads((root / "m03" / "mind" / "rsi_state.json").read_text())
         self.assertEqual(rc, 0)
-        full = [x for x in lines if x.get("stop_reason") == "duration_elapsed"]
+        full = [x for x in lines if x.get("stop_reason") == "action_bound"]
         self.assertEqual(len(full), 1, lines)
+        self.assertEqual(full[0]["actions"], 6)
+        stopped = [x for x in lines if x.get("stop_reason") == "user_interrupt"]
+        self.assertEqual(len(stopped), 1, lines)
+        self.assertEqual(stopped[0]["stop_detail"], "SIGTERM")
         return full[0], persona, state
 
     def test_misnamed_delta_key_is_accepted_and_labelled(self):

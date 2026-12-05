@@ -1,3 +1,17 @@
+# NEXT: route candidate qualification — 2026-12-05
+
+The approved m01/m06 canaries remain on Orin `bf971173788856640ead830609ca62faef5ad5e0` and client `a3a43227b983a6ff1dea86c26597741db13959d4`. SSH works after shell networking was enabled. Both services are active, using the verified qualification overlay; all 72 Orin and 28 SDK Python files match those source checkouts. The prior m01 configuration remains preserved. No runtime was changed during this investigation.
+
+Perigee's completed post-restart session has 28 turns and three MOVE_REJECTED outcomes, one each east, north, west. Subsequent observations classify those routes restricted and stay in Civic Exchange. Eleven INSPECT and eleven WAIT actions follow in the session. No settled departure is proven: do not expand the fleet.
+
+Read-only replay identifies menu starvation: planner-only TRADE hides MOVE, then is hidden from fallback. With surveyor/explorer focus already held, the fallback returns INSPECT despite the remaining advertised down exit. Held tracks were read from the current agenda, so historic per-turn focus state is inferred. The synthetic regression fails before the local menu repair and passes after; affordable REPAIR still takes priority. No raw private observations were copied into fixtures.
+
+Local changes preserve planner access to its restricted verbs, but suppress movement only for selectable local work after held focus is removed. Related routing/office/persona/reflection suite: 86 tests pass. Full host-safety qualification requires the pending elevated suite request (sandbox blocked boot-time/process inspection). The reflection fixture repair separately replaces a timing assumption with six actual Runner turns, preserving reflection and SIGTERM assertions (issue #375).
+
+Next: finish full exact-client and no-client suites, add CI for the immutable SDK candidate on x86/ARM, review and publish the branch. Qualify the updated source before requesting any required scoped canary update. Then prove a canonical room change and WATCH agreement; only afterward seek four-resident expansion approval. Keep package/source pins and rollback configurations exact. WATCH visual, physical-device, independent-rating, accessibility and rights gates remain open.
+
+---
+
 # NEXT: Milestone M3 Source-Qualified — Multi-Role Useful Outcomes, TensorRT Edge-LLM, `#336` PSI, `#337` Receipts & `#194` Ablation (2026-12-03)
 
 ## M3 Workstream F+G Summary (`ADR-015` / `OD-10`, branch `feat/m3-useful-outcomes-agency-and-trt-edge-llm`)
