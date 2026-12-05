@@ -1,5 +1,6 @@
 """Actual adapter exec qualification against subprocess-owned loopback peers."""
 import contextlib
+import gc
 import json
 import select
 import subprocess
@@ -173,6 +174,9 @@ class ExecTests(unittest.TestCase):
     def test_repeated_exec_does_not_leak_descriptors(self):
         directory = '/proc/self/fd' if os.path.isdir('/proc/self/fd') else '/dev/fd'
         with server('success') as port:
+            # Earlier tests can leave unreachable I/O objects for cyclic collection.
+            # Measure only descriptors live when this test starts its requests.
+            gc.collect()
             count = len(os.listdir(directory))
             for _ in range(5):
                 self.assertEqual(run_request(request(port), timeout=3)['answer'], {'action': 'WAIT'})

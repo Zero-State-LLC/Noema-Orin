@@ -714,15 +714,20 @@ class OrinAdapter:
         cycle = canonical.get("cycle")
         if not isinstance(cycle, int):
             cycle = getattr(self, "last_cycle", None)
-        if (last and here and last[0] == here and isinstance(cycle, int)
-                and RESTRICTED_ROUTE in str(canonical.get("last_consequence") or "").lower()):
-            closed[last] = cycle + ACCESS_DURATION_CYCLES
-            print(json.dumps({"restricted_exit": {"room": here, "direction": last[1], "until_cycle": closed[last]}}),
-                  flush=True)
+        unavailable = set()
+        if last and here and last[0] == here:
+            consequence = str(canonical.get("last_consequence") or "").lower()
+            if RESTRICTED_ROUTE in consequence and isinstance(cycle, int):
+                closed[last] = cycle + ACCESS_DURATION_CYCLES
+                print(json.dumps({"restricted_exit": {"room": here, "direction": last[1], "until_cycle": closed[last]}}),
+                      flush=True)
+            elif consequence == "that route is unavailable.":
+                # A refreshed observation can still advertise the refused exit. Skip it for this decision.
+                unavailable.add(last[1])
         if isinstance(cycle, int):
             for key in [k for k, until in closed.items() if cycle > until]:
                 del closed[key]
-        return {direction for room, direction in closed if room == here}
+        return unavailable | {direction for room, direction in closed if room == here}
 
     def _hidden_verbs(self) -> set[str]:
         """Planner-only verbs: neither the model nor the fallback may pick them (D-051, S11, D-059, D-067, RFC-0141 §2, P01)."""
