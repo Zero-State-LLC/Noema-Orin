@@ -91,6 +91,43 @@ class AdapterOutcomeIntegrationTests(unittest.TestCase):
     def facts(self, kind):
         return [r[0] for r in self.adapter.memory.db.execute("SELECT text FROM facts WHERE kind=?", (kind,))]
 
+    def test_closed_routes_bound_varied_inspections_with_a_wait(self):
+        self.canonical["affordances"] = [
+            {"action": "MOVE", "target_id": "east", "available": False},
+            {"action": "WAIT", "available": True}]
+        for i in range(5):
+            self.assertEqual(self.decide(ActionProposal(action="INSPECT", target_id=f"entity.{i}")).action,
+                             "INSPECT")
+        self.assertEqual(self.decide(ActionProposal(action="INSPECT", target_id="entity.5")).action, "WAIT")
+        self.assertEqual(self.decide(ActionProposal(action="INSPECT", target_id="entity.6")).action, "INSPECT")
+
+    def test_closed_route_wait_does_not_cross_a_cycle_or_replace_productive_work(self):
+        self.canonical["affordances"] = [
+            {"action": "MOVE", "target_id": "east", "available": False},
+            {"action": "WAIT", "available": True}]
+        for i in range(5):
+            self.decide(ActionProposal(action="INSPECT", target_id=f"entity.{i}"))
+        self.canonical["cycle"] += 1
+        self.assertEqual(self.decide(ActionProposal(action="INSPECT", target_id="entity.new")).action, "INSPECT")
+        self.canonical["cycle"] -= 1
+        self.assertEqual(self.decide(ActionProposal(action="REPAIR", target_id="entity.work")).action, "REPAIR")
+
+    def test_closed_route_wait_requires_explicit_permission_and_all_routes_closed(self):
+        for variant in ("open", "unknown", "no_wait", "denied_wait"):
+            with self.subTest(variant=variant):
+                self.adapter.turn_log = []
+                self.adapter.recent = []
+                self.adapter.allowed = frozenset({"MOVE", "INSPECT"}) if variant == "denied_wait" else frozenset()
+                self.canonical["affordances"] = [
+                    {"action": "MOVE", "target_id": "east", "available": False},
+                    {"action": "WAIT", "available": variant != "no_wait"}]
+                if variant in ("open", "unknown"):
+                    self.canonical["affordances"].append({"action": "MOVE", "target_id": "west",
+                                                         "available": True if variant == "open" else None})
+                for i in range(6):
+                    self.assertEqual(self.decide(ActionProposal(action="INSPECT", target_id=f"entity.{i}")).action,
+                                     "INSPECT")
+
     def test_unsent_publish_agreement_and_focus_change_no_completed_state(self):
         proposals = [ActionProposal(action="RECONSTRUCT_PUBLISH", arguments={"subject_ref": "entity.1"}),
                      ActionProposal(action="AGREEMENT_FORM", target_id="player.peer", arguments={"player_id": "player.peer"}),
