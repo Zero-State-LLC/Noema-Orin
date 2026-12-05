@@ -652,6 +652,24 @@ class OrinAdapter:
         room = loc.get("room_id")
         resources = canonical.get("resources") or {}
         energy = resources.get("energy")
+        offers = [o for o in canonical.get("affordances") or [] if isinstance(o, dict)]
+        moves = [o for o in offers if (o.get("action") or o.get("verb")) == "MOVE"]
+        read_only = {"LOOK", "INSPECT", "OBSERVE"}
+        cycle = canonical.get("cycle")
+        # Free observations of different subjects can otherwise hold a cycle forever
+        # while every exit is unavailable. Yield one ordinary WAIT, then resume.
+        # This neither opens a route nor assumes the WAIT will commit a cycle.
+        if (action in read_only and len(history) == 5 and room and type(cycle) is int
+                and (not self.allowed or "WAIT" in self.allowed)
+                and all(type(resources.get(k)) in (int, float) and math.isfinite(resources[k])
+                        and resources[k] >= 0 for k in ("energy", "attention", "compute"))
+                and moves and all(o.get("available") is False for o in moves)
+                and any((o.get("action") or o.get("verb")) == "WAIT"
+                        and o.get("available") is True for o in offers)
+                and all(t["room"] == room and t.get("cycle") == cycle and t["action"] in read_only
+                        and all(t["budgets"].get(k) == resources.get(k)
+                                for k in ("energy", "attention", "compute")) for t in history)):
+            return ActionProposal(action="WAIT")
         if (action not in idle or len(history) < 5 or not room or not canonical.get("self")
                 or self.allowed and "MOVE" not in self.allowed
                 or type(energy) not in (int, float) or not math.isfinite(energy)
@@ -1319,6 +1337,7 @@ class OrinAdapter:
 
             self.turn_log.append({
                 "seq": canonical.get("sequence"),
+                "cycle": canonical.get("cycle"),
                 "room": (canonical.get("location") or {}).get("room_id"),
                 "action": getattr(proposal, "action", None),
                 "target": getattr(proposal, "target_id", None),

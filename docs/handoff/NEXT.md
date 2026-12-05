@@ -1,3 +1,9 @@
+## Closed-route WAIT candidate — 2026-12-05
+
+Read-only monitoring verified natural cycles24647,24648,24649 after approved m04 recovery; no settled MOVE. Rivet independent mode allows model-selected contests; new rules expire through24655. Perigee spent about20minutes at24648 in free varied inspections before committing WAIT126268 at21:45:02.704087Z.
+
+This branch adds a bounded ordinary WAIT after five free read-only turns at the same room/cycle while all advertised exits are explicitly unavailable. Regression failed first; required REVIEW gate passes1,087tests with SDK and1,087with287skips without SDK. See ../CLOSED-ROUTE-WAIT-QUALIFICATION.md for behavior, evidence, and m06-only proposed rollout/rollback. Live activation remains unapproved; existing m06PID993267 and source04f29a1 are unchanged. Continue monitoring new contests/cycle commits/MOVE and request a scoped operator decision only for this new candidate activation.
+
 # NEXT: explicit unavailable routes — 2026-12-05
 
 Production Worker `1318f1d2-b8ec-4633-a800-55e497d87320` (source `8bba685221cbbfec88631fc043e2b5c456c13c82`) now marks restricted MOVE offers unavailable. The authorized m06-only successor `6ffe57a7eaecb06eb6d925031163a6eb55218e16` runs with SDK `a3a43227b983a6ff1dea86c26597741db13959d4`; m01 remains on `bf971173788856640ead830609ca62faef5ad5e0`. The other four residents were not expanded.
