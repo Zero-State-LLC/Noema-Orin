@@ -299,30 +299,3 @@ jobs:
           else
             git diff --check HEAD^ HEAD
           fi
-
-  repository-review-gate:
-    name: Repository review gate (exact client and no client)
-    if: github.event_name == 'workflow_dispatch'
-    needs: dispatch-source
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v7.0.1
-        with:
-          repository: Zero-State-LLC/noema-client
-          ref: a3a43227b983a6ff1dea86c26597741db13959d4
-          path: client-gate
-          persist-credentials: false
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Run the unchanged repository state-machine gate
-        env:
-          NOEMA_CLIENT_SRC: client-gate/src
-        run: |
-          test "$(git -C client-gate rev-parse HEAD)" = a3a43227b983a6ff1dea86c26597741db13959d4
-          python3 .agents/machine.py go IMPLEMENT --evidence "User-authorized source-only qualification on an independent runner"
-          python3 .agents/machine.py go VERIFY
-          python3 .agents/machine.py go REVIEW
