@@ -46,8 +46,12 @@ jobs:
           MEMORY_SYNC_URL: ''
           MEMORY_SYNC_TOKEN: ''
         run: |
-          cd "$RUNNER_TEMP"
+          # Some CLI tests use repository-relative scripts and profile files.
+          # A src-layout checkout still imports the installed distributions.
+          cd "$GITHUB_WORKSPACE"
+          python -c "import noema_orin, noema_client; assert 'site-packages' in noema_orin.__file__; assert 'site-packages' in noema_client.__file__"
           python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v 2>&1 | tee candidate-tests.log
           skipped=$(grep -ciE "skipped '[^']*noema[-_]client" candidate-tests.log || true)
           test "$skipped" = 0
+          cd "$RUNNER_TEMP"
           python -m unittest discover -s "$GITHUB_WORKSPACE/tests_optional" -p test_move_refusal_handoff.py -v
