@@ -707,10 +707,12 @@ class OrinAdapter:
         return ActionProposal(action="MOVE", target_id=exits.get(goal) or sorted(exits.values())[0])
 
     def _restricted_exits(self, canonical: dict) -> set[str]:
-        """D-104: exits out of this room to leave alone. The engine refuses a MOVE "That route is restricted." while
-        an access DENY covers the exit, yet keeps its MOVE affordance `available`, so route() picked the same exit
-        again: m06 sent 14 such MOVEs in a row. Close the exit from the refusal for ACCESS_DURATION_CYCLES, the
-        longest an ACCESS_POLICY restriction already in force can still last."""
+        """Honor current unavailable MOVE offers and D-104 refusal memory.
+
+        Older Workers kept restricted exits available, so m06 repeated a refused route.
+        Retain that refusal guard for ACCESS_DURATION_CYCLES; explicit unavailability
+        is decision-local and needs no failed attempt before routing respects it.
+        """
         closed = getattr(self, "restricted_exits", None)
         if closed is None:
             closed = self.restricted_exits = {}
@@ -719,7 +721,15 @@ class OrinAdapter:
         cycle = canonical.get("cycle")
         if not isinstance(cycle, int):
             cycle = getattr(self, "last_cycle", None)
-        unavailable = set()
+        # Current canonical availability takes precedence over remembered topology.
+        # Keep this observation-local: a later available offer reopens the route.
+        unavailable = {
+            offer["target_id"] for offer in canonical.get("affordances") or []
+            if isinstance(offer, dict)
+            and (offer.get("action") or offer.get("verb")) == "MOVE"
+            and offer.get("available") is False
+            and isinstance(offer.get("target_id"), str)
+        }
         if last and here and last[0] == here:
             consequence = str(canonical.get("last_consequence") or "").lower()
             if RESTRICTED_ROUTE in consequence and isinstance(cycle, int):
@@ -1122,8 +1132,8 @@ class OrinAdapter:
             return None
         avoided = self._restricted_exits(raw_canonical)
         if avoided:
-            # D-104: the engine refused a MOVE out of this room as restricted and still advertises the exit. Every
-            # route, loop break, menu and fallback below reads exits from this observation, so close them in it.
+            # Every route, loop break, menu and fallback below reads this decision-local
+            # observation. Close explicitly unavailable and remembered refused exits in it.
             context = {**context, "canonical": _without_exits(raw_canonical, avoided)}
         options = self._menu(context)
         source = "model"
