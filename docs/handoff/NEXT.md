@@ -36,3 +36,14 @@ A second environment attempt used local Docker's existing python:3.12-slim-bookw
 ## Independent GitHub qualification authorized
 
 The user explicitly requested GitHub Actions verification. Existing CI and route-candidate workflows now accept manual dispatch with a required exact SHA, rejected before checkout if malformed or stale. Existing push/PR triggers and assertions remain intact. A manual-only job runs the unchanged repository state-machine VERIFY → REVIEW gate with exact client a3a4322 and without the client. No production workflow, secret, deployment, or runtime is used. Branch qualification is pending; do not treat local timing failures as passes or infer merge approval.
+
+## Hosted verification passed — 2026-12-05 23:39 UTC
+
+Commit `ab59b1522acea6e49a2ca3e38c9c9abb34425218` passed both independent hosted workflows:
+- Foundation matrix: https://github.com/Zero-State-LLC/Noema-Orin/actions/runs/47583426434
+- Exact candidate x86/ARM plus unchanged repository review gate: https://github.com/Zero-State-LLC/Noema-Orin/actions/runs/47583429038
+- Wrong-SHA negative dispatch rejected before checkout, all downstream jobs skipped: https://github.com/Zero-State-LLC/Noema-Orin/actions/runs/47583237456
+
+The repository gate ran 1091 tests with the exact SDK source, then 1091 without it (287 expected SDK skips), validated the state machine, and transitioned VERIFY → REVIEW. Four cleanup regression tests include deterministic reproduction of the original masked assertion. AST comparison confirmed the entire owner-death exercise outside finally is unchanged; `git diff origin/main -- src` is empty.
+
+The first hosted attempt caught a workflow placement mistake: adding a fourth, candidate-SDK checkout to the production workflow violated its existing pin-parity assertion. The review-gate job was moved to route-candidate.yml; that assertion was not changed. Local startup timeouts remain an environment qualification limitation, not a claimed production defect fix. Independent hosted qualification resolved the verification blocker without changing timing limits or retrying assertions. Next: review the test/CI-only PR; merge needs separate approval under current AGENTS.md. No runtime deployment is authorized.
