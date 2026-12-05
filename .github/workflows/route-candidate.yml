@@ -1,0 +1,57 @@
+name: Route refusal candidate qualification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  candidate:
+    name: Exact route candidate (${{ matrix.os }}, Python 3.12)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: Zero-State-LLC/noema-client
+          ref: a3a43227b983a6ff1dea86c26597741db13959d4
+          path: client-candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install exact candidate packages
+        run: |
+          test "$(git -C client-candidate rev-parse HEAD)" = a3a43227b983a6ff1dea86c26597741db13959d4
+          python -m pip install ./client-candidate .
+          python -c "import noema_client; assert noema_client.__version__ == '0.3.5'"
+      - name: Full Orin suite and rejected MOVE handoff
+        env:
+          NOEMA_TOKEN: ''
+          NOEMA_SERVER: ''
+          NOEMA_CONFIG_DIR: ''
+          NOEMA_WORLD_ID: ''
+          NOEMA_ADMIN_TOKEN: ''
+          MEMORY_SYNC_URL: ''
+          MEMORY_SYNC_TOKEN: ''
+        run: |
+          # Some CLI tests use repository-relative scripts and profile files.
+          # A src-layout checkout still imports the installed distributions.
+          cd "$GITHUB_WORKSPACE"
+          python -c "import noema_orin, noema_client; assert 'site-packages' in noema_orin.__file__; assert 'site-packages' in noema_client.__file__"
+          python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v 2>&1 | tee candidate-tests.log
+          skipped=$(grep -ciE "skipped '[^']*noema[-_]client" candidate-tests.log || true)
+          test "$skipped" = 0
+          cd "$RUNNER_TEMP"
+          python -m unittest discover -s "$GITHUB_WORKSPACE/tests_optional" -p test_move_refusal_handoff.py -v
