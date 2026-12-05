@@ -1,6 +1,12 @@
 name: Route refusal candidate qualification
 
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact commit to qualify (40-character SHA)
+        required: true
+        type: string
   pull_request:
   push:
     branches: [main]
@@ -13,7 +19,20 @@ defaults:
     shell: bash --noprofile --norc -eo pipefail {0}
 
 jobs:
+  dispatch-source:
+    name: Verify requested source before checkout
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject stale or malformed manual source
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: ${{ github.workspace }}
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
   candidate:
+    needs: dispatch-source
     name: Exact route candidate (${{ matrix.os }}, Python 3.12)
     runs-on: ${{ matrix.os }}
     strategy:
@@ -55,3 +74,30 @@ jobs:
           test "$skipped" = 0
           cd "$RUNNER_TEMP"
           python -m unittest discover -s "$GITHUB_WORKSPACE/tests_optional" -p test_move_refusal_handoff.py -v
+
+  repository-review-gate:
+    name: Repository review gate (exact client and no client)
+    if: github.event_name == 'workflow_dispatch'
+    needs: dispatch-source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: Zero-State-LLC/noema-client
+          ref: a3a43227b983a6ff1dea86c26597741db13959d4
+          path: client-gate
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Run the unchanged repository state-machine gate
+        env:
+          NOEMA_CLIENT_SRC: client-gate/src
+        run: |
+          test "$(git -C client-gate rev-parse HEAD)" = a3a43227b983a6ff1dea86c26597741db13959d4
+          python3 .agents/machine.py go IMPLEMENT --evidence "User-authorized source-only qualification on an independent runner"
+          python3 .agents/machine.py go VERIFY
+          python3 .agents/machine.py go REVIEW

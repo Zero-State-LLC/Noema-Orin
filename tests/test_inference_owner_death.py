@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from noema_orin.host_admission import HostAdmission
 
@@ -77,6 +78,52 @@ def identity(pid):
     if len(fields) < 7 or fields[0].startswith('Z'):
         return None
     return tuple(fields[1:])
+
+
+def cleanup_worker(worker, worker_identity):
+    """Signal only the fixture worker whose identity still matches."""
+    if worker is not None and worker_identity is not None and identity(worker) == worker_identity:
+        try:
+            os.kill(worker, signal.SIGKILL)
+        except ProcessLookupError:
+            # Exit can race with the identity check. Do not replace the test
+            # failure or interrupt the remaining fixture cleanup in that case.
+            pass
+
+
+class WorkerCleanupTests(unittest.TestCase):
+    def test_exit_between_identity_check_and_kill_preserves_original_failure(self):
+        original = AssertionError('host exclusion failed')
+        with patch(__name__ + '.identity', return_value=('fixture-start',)), \
+             patch(__name__ + '.os.kill', side_effect=ProcessLookupError), \
+             self.assertRaises(AssertionError) as raised:
+            try:
+                raise original
+            finally:
+                cleanup_worker(123, ('fixture-start',))
+        self.assertIs(raised.exception, original)
+
+    def test_matching_worker_is_killed(self):
+        with patch(__name__ + '.identity', return_value=('fixture-start',)), \
+             patch(__name__ + '.os.kill') as kill:
+            cleanup_worker(123, ('fixture-start',))
+        kill.assert_called_once_with(123, signal.SIGKILL)
+
+    def test_missing_or_changed_identity_is_not_signalled(self):
+        for worker, expected, actual in ((None, None, None), (123, None, None),
+                                          (123, ('old',), None),
+                                          (123, ('old',), ('new',))):
+            with self.subTest(worker=worker, expected=expected, actual=actual), \
+                 patch(__name__ + '.identity', return_value=actual), \
+                 patch(__name__ + '.os.kill') as kill:
+                cleanup_worker(worker, expected)
+                kill.assert_not_called()
+
+    def test_other_signal_errors_are_not_suppressed(self):
+        with patch(__name__ + '.identity', return_value=('fixture-start',)), \
+             patch(__name__ + '.os.kill', side_effect=PermissionError), \
+             self.assertRaises(PermissionError):
+            cleanup_worker(123, ('fixture-start',))
 
 
 @unittest.skipUnless(sys.platform in ('linux', 'darwin'), 'POSIX host gate qualification')
@@ -174,8 +221,7 @@ class OwnerDeathTests(unittest.TestCase):
             finally:
                 if acquired is not None and acquired.granted:
                     gate.release(acquired.lease)
-                if worker is not None and worker_identity is not None and identity(worker) == worker_identity:
-                    os.kill(worker, signal.SIGKILL)
+                cleanup_worker(worker, worker_identity)
                 if controller.poll() is None:
                     controller.kill()
                 controller.wait(timeout=3)
