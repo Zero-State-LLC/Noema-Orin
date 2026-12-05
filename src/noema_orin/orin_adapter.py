@@ -471,21 +471,26 @@ class OrinAdapter:
         # D-051: SUPPLY is planner-only (need-gated, D-048); _ask hides it from the model.
         changed_subjects = _changed_published_subjects(canonical, getattr(self, "memory", None), menu)
         menu = _one_record_per_subject(menu, self._published_subjects(), changed_subjects=changed_subjects)
-        if any(o["action"] in self.verbs and o["action"] not in ("CONSTRUCT", "BUILD") for o in menu):
-            # S4: role work is affordable here; the model still walked off (m04 MOVE 27/60 beside PUBLISH).
-            menu = [{**o, "i": i} for i, o in enumerate(o for o in menu if o["action"] != "MOVE")]
         menu = [{**o, "i": i} for i, o in enumerate(
             o for o in menu if o["action"] not in ("FOCUS", "COMMIT.FOCUS")
             or not self._pending(canonical, _proposal(o, self.default_args, self.memory)))]
         held_tracks = getattr(self, "held_tracks", None)
         desired_tracks = getattr(self, "focus_tracks", None) or None
-        return focus(
+        # Planner-only offers remain visible to the planner, but cannot justify
+        # hiding navigation from a model/fallback that is forbidden to use them.
+        # Drop already-held focus tracks before deciding whether local work exists.
+        selectable_verbs = self.verbs - self._hidden_verbs()
+        menu = focus(
             menu,
-            self.verbs,
+            selectable_verbs,
             getattr(self, "held_track", None),
             held_tracks=held_tracks,
             desired_tracks=desired_tracks,
         )
+        if any(o["action"] in selectable_verbs and o["action"] not in ("CONSTRUCT", "BUILD") for o in menu):
+            # S4: keep affordable, selectable role work ahead of wandering.
+            menu = [{**o, "i": i} for i, o in enumerate(o for o in menu if o["action"] != "MOVE")]
+        return menu
 
     def _pending(self, canonical: dict, proposal, metadata: dict | None = None) -> bool:
         journal = getattr(self, "outcome_journal", None)
