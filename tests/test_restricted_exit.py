@@ -159,10 +159,20 @@ class RestrictedExitDecide(unittest.TestCase):
     def test_other_refusals_do_not_close_an_exit(self):
         """A MOVE refused for energy (BUDGET_EXCEEDED) or by a stale head is not an access restriction."""
         self._decide(_obs("You take in Relay Quarter."))
-        for text in ("You do not have enough energy.", "You take in Relay Quarter.", "There is no exit east from here."):
+        for text in ("You do not have enough energy.", "You take in Relay Quarter."):
             self.a._last_move = (RQ, "east")
-            self._decide(_obs(text))
+            _, turn, _ = self._decide(_obs(text))
+            self.assertNotIn("avoided_exits", turn)
         self.assertEqual(self.a.restricted_exits, {})
+
+    def test_unavailable_route_is_avoided_for_one_decision(self):
+        self._decide(_obs("You take in Relay Quarter."))
+        proposal, turn, _ = self._decide(_obs("That route is unavailable."))
+        self.assertEqual((proposal.action, proposal.target_id), ("MOVE", "south"))
+        self.assertEqual(turn["avoided_exits"], ["east"])
+        self.assertEqual(self.a.restricted_exits, {})
+        _, turn, _ = self._decide(_obs("You take in Relay Quarter."))
+        self.assertNotIn("avoided_exits", turn)
 
     def test_a_move_that_left_the_room_records_nothing(self):
         """The consequence text after a successful MOVE is about the new room; only a refusal in the same room counts."""
