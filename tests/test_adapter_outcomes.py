@@ -40,6 +40,54 @@ class AdapterOutcomeIntegrationTests(unittest.TestCase):
                 patch.object(self.adapter, "_plan", return_value=proposal), contextlib.redirect_stdout(io.StringIO()):
             return self.adapter.decide({"canonical": self.canonical})
 
+    def test_mixed_idle_streak_uses_only_an_affordable_observed_exit(self):
+        self.canonical["location"]["exits"] = [
+            {"direction": "west", "to_room_id": "room.storage"},
+            {"direction": "east", "to_room_id": "room.transit"}]
+        self.canonical["affordances"] = [
+            {"action": "MOVE", "target_id": "east", "available": False, "requires": {"energy": 1}},
+            {"action": "MOVE", "target_id": "west", "available": True, "requires": {"energy": 2}}]
+        for action in ["LOOK", "WAIT", "INSPECT", "WAIT", "LOOK"]:
+            self.assertEqual(self.decide(ActionProposal(action=action)).action, action)
+        move = self.decide(ActionProposal(action="INSPECT"))
+        self.assertEqual((move.action, move.target_id), ("MOVE", "west"))
+        from noema_client.actions import validate_proposal
+        from noema_client.observations import to_observation
+        from noema_client.policy import ClientPolicy
+
+        sent = validate_proposal(move, to_observation(self.canonical), ClientPolicy())
+        self.assertEqual(sent.command, "MOVE")
+        self.assertEqual(sent.arguments["direction"], "west")
+        self.assertEqual(self.decide(ActionProposal(action="LOOK")).action, "LOOK")
+
+    def test_idle_recovery_preserves_new_inspection_subject(self):
+        self.canonical["location"]["exits"] = [{"direction": "west", "to_room_id": "room.storage"}]
+        self.canonical["affordances"] = [
+            {"action": "MOVE", "target_id": "west", "available": True, "requires": {"energy": 2}}]
+        for action in ["LOOK", "WAIT", "INSPECT", "WAIT", "LOOK"]:
+            self.decide(ActionProposal(action=action, target_id="entity.old" if action == "INSPECT" else None))
+        inspection = self.decide(ActionProposal(action="INSPECT", target_id="entity.new"))
+        self.assertEqual((inspection.action, inspection.target_id), ("INSPECT", "entity.new"))
+
+    def test_idle_recovery_requires_affordable_permitted_exit_and_no_energy_progress(self):
+        self.canonical["location"]["exits"] = [{"direction": "west", "to_room_id": "room.storage"}]
+        offer = {"action": "MOVE", "target_id": "west", "available": True, "requires": {"energy": 51}}
+        self.canonical["affordances"] = [offer]
+        for action in ["LOOK", "WAIT", "INSPECT", "WAIT", "LOOK"]:
+            self.decide(ActionProposal(action=action))
+        recover = lambda: self.adapter._idle_exit(self.canonical, "INSPECT")
+        self.assertIsNone(recover())
+        offer["requires"]["energy"] = 1
+        self.adapter.allowed = frozenset({"WAIT", "LOOK"})
+        self.assertIsNone(recover())
+        self.adapter.allowed = frozenset({"MOVE"})
+        self.canonical["resources"]["energy"] += 1
+        self.assertIsNone(recover())
+        self.canonical["resources"]["energy"] -= 1
+        self.assertIsNotNone(recover())
+        self.canonical["location"]["exits"] = []
+        self.assertIsNone(recover())
+
     def facts(self, kind):
         return [r[0] for r in self.adapter.memory.db.execute("SELECT text FROM facts WHERE kind=?", (kind,))]
 

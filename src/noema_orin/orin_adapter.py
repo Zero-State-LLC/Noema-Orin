@@ -637,6 +637,52 @@ class OrinAdapter:
             return None
         return _proposal(options[idx], self.default_args, self.memory)
 
+    def _idle_exit(self, canonical, action, target=None):
+        """Recover only from a stationary, non-productive observation cycle."""
+        from noema_client.types import ActionProposal
+
+        idle = {"LOOK", "INSPECT", "OBSERVE", "WAIT"}
+        history = getattr(self, "turn_log", [])[-5:]
+        loc = canonical.get("location") or {}
+        room = loc.get("room_id")
+        resources = canonical.get("resources") or {}
+        energy = resources.get("energy")
+        if (action not in idle or len(history) < 5 or not room or not canonical.get("self")
+                or self.allowed and "MOVE" not in self.allowed
+                or type(energy) not in (int, float) or not math.isfinite(energy)
+                or not _energy_after_move_ok(canonical, self.explorer)
+                or any(t["room"] != room or t["action"] not in idle
+                       or t["source"] in ("pending_wait", "claim_wait", "guard")
+                       or t["budgets"].get("energy") != energy for t in history)):
+            return None
+        # Do not replace ongoing investigations of different subjects.
+        subjects = {t["target"] for t in history if t["action"] == "INSPECT"}
+        if len(subjects) > 1 or (action == "INSPECT" and target and target not in subjects):
+            return None
+        exits = {e["direction"]: e["to_room_id"] for e in loc.get("exits") or []
+                 if isinstance(e, dict) and e.get("direction") and e.get("to_room_id")}
+        routes = {}
+        for offer in canonical.get("affordances") or []:
+            if not isinstance(offer, dict) or (offer.get("action") or offer.get("verb")) != "MOVE":
+                continue
+            direction = offer.get("target_id")
+            cost = offer.get("requires")
+            if (direction in exits and offer.get("available") is True and isinstance(cost, dict)
+                    and "energy" in cost and all(type(v) in (int, float) and math.isfinite(v) and v >= 0
+                        and type(resources.get(k)) in (int, float) and math.isfinite(resources[k])
+                        and resources[k] >= v for k, v in cost.items())):
+                routes[exits[direction]] = direction
+        if not routes:
+            return None
+        # Spread equally valid choices by controller, without inventing destinations.
+        import hashlib
+
+        def rank(destination):
+            return hashlib.sha256(f"{canonical['self']}:{room}:{destination}".encode()).digest()
+
+        goal = min(routes, key=rank)
+        return ActionProposal(action="MOVE", target_id=routes[goal])
+
     def _loop_break_move(self, context):
         """MOVE needs a direction (bare MOVE is INVALID_PROPOSAL); take the least recently seen exit."""
         from noema_client.types import ActionProposal
@@ -1179,7 +1225,16 @@ class OrinAdapter:
                          and getattr(self, "active_charter", None) is not None
                          and (getattr(self, "phase2_enabled", False) or
                               getattr(self, "last_playbook_state", None) in ("STEWARD_OBSERVE", "STEWARD_BLOCKED")))
-        if (not getattr(self, "phase2_enabled", False)
+        recovery = None
+        if (not getattr(self, "phase2_enabled", False) and not quiet_monitor
+                and not getattr(self, "active_charter", None)
+                and source in ("planner", "model", "fallback", "idle_skip")
+                and not (refuel_wait and (att_now is None or att_now < 8))):
+            recovery = self._idle_exit(context.get("canonical") or {}, key[0], key[1])
+        if recovery is not None:
+            source, proposal = "loop_break", recovery
+            self.stats["loop_break"] += 1
+        elif (not getattr(self, "phase2_enabled", False)
                 and len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and source not in ("reenter", "pending_wait")
                 and all((r["action"], r.get("target")) == key for r in self.recent[-2:])):
             from noema_client.types import ActionProposal
