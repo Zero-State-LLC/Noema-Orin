@@ -1,3 +1,13 @@
+## m06 movement also verified — 2026-12-05 22:36 UTC
+
+Perigee MOVE126530 settled at22:35:45.307495Z,cycle24656,north from Civic Exchange to Relay Quarter. This supersedes the immediately prior m06-MOVE-pending note. Both world movement and the approved m06 canary’s own settled movement are now proven. No fleet expansion or broad independent acceptance is implied.
+
+## Movement verified — 2026-12-05 22:35 UTC
+
+Perigee WAIT126518 committed cycle24656 at22:34:41.645725Z; Cantor MOVE126523 settled east from Civic Exchange to Transit Ring at22:34:55.275464Z. Head126527 confirms changed room and zero active restrictions. No further contest since126188. See ../CLOSED-ROUTE-WAIT-QUALIFICATION.md. Recovery objective now has canonical movement proof; Perigee itself had not moved at this checkpoint.
+
+Approved m06 candidate550450e remains active, PID1148386, zero restarts; firstsession27/27 accepted outcomes. m04 remains on04f29a1. Other resident activation and world policy changes remain outside approval. Computer-use recheck remains blocked by unavailable CuaDriver/Co-Agent runtime; SSH/Supabase work. Broader independent/device/AT/rights release gates remain separate.
+
 ## Closed-route WAIT candidate — 2026-12-05
 
 Read-only monitoring verified natural cycles24647,24648,24649 after approved m04 recovery; no settled MOVE. Rivet independent mode allows model-selected contests; new rules expire through24655. Perigee spent about20minutes at24648 in free varied inspections before committing WAIT126268 at21:45:02.704087Z.
