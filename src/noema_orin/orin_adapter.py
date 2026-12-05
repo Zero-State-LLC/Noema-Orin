@@ -637,7 +637,7 @@ class OrinAdapter:
             return None
         return _proposal(options[idx], self.default_args, self.memory)
 
-    def _idle_exit(self, canonical, action):
+    def _idle_exit(self, canonical, action, target=None):
         """Recover only from a stationary, non-productive observation cycle."""
         from noema_client.types import ActionProposal
 
@@ -656,7 +656,8 @@ class OrinAdapter:
                        or t["budgets"].get("energy") != energy for t in history)):
             return None
         # Do not replace ongoing investigations of different subjects.
-        if len({t["target"] for t in history if t["action"] == "INSPECT"}) > 1:
+        subjects = {t["target"] for t in history if t["action"] == "INSPECT"}
+        if len(subjects) > 1 or (action == "INSPECT" and target and target not in subjects):
             return None
         exits = {e["direction"]: e["to_room_id"] for e in loc.get("exits") or []
                  if isinstance(e, dict) and e.get("direction") and e.get("to_room_id")}
@@ -1229,7 +1230,7 @@ class OrinAdapter:
                 and not getattr(self, "active_charter", None)
                 and source in ("planner", "model", "fallback", "idle_skip")
                 and not (refuel_wait and (att_now is None or att_now < 8))):
-            recovery = self._idle_exit(context.get("canonical") or {}, key[0])
+            recovery = self._idle_exit(context.get("canonical") or {}, key[0], key[1])
         if recovery is not None:
             source, proposal = "loop_break", recovery
             self.stats["loop_break"] += 1

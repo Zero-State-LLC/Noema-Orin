@@ -60,6 +60,15 @@ class AdapterOutcomeIntegrationTests(unittest.TestCase):
         self.assertEqual(sent.arguments["direction"], "west")
         self.assertEqual(self.decide(ActionProposal(action="LOOK")).action, "LOOK")
 
+    def test_idle_recovery_preserves_new_inspection_subject(self):
+        self.canonical["location"]["exits"] = [{"direction": "west", "to_room_id": "room.storage"}]
+        self.canonical["affordances"] = [
+            {"action": "MOVE", "target_id": "west", "available": True, "requires": {"energy": 2}}]
+        for action in ["LOOK", "WAIT", "INSPECT", "WAIT", "LOOK"]:
+            self.decide(ActionProposal(action=action, target_id="entity.old" if action == "INSPECT" else None))
+        inspection = self.decide(ActionProposal(action="INSPECT", target_id="entity.new"))
+        self.assertEqual((inspection.action, inspection.target_id), ("INSPECT", "entity.new"))
+
     def test_idle_recovery_requires_affordable_permitted_exit_and_no_energy_progress(self):
         self.canonical["location"]["exits"] = [{"direction": "west", "to_room_id": "room.storage"}]
         offer = {"action": "MOVE", "target_id": "west", "available": True, "requires": {"energy": 51}}
