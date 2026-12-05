@@ -1,6 +1,12 @@
 name: Synthetic foundation CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact commit to qualify (40-character SHA)
+        required: true
+        type: string
   pull_request:
   push:
     branches: [main]
@@ -14,7 +20,20 @@ defaults:
     shell: bash --noprofile --norc -eo pipefail {0}
 
 jobs:
+  dispatch-source:
+    name: Verify requested source before checkout
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject stale or malformed manual source
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: ${{ github.workspace }}
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
   synthetic-foundation:
+    needs: dispatch-source
     name: Synthetic foundation (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -153,6 +172,7 @@ jobs:
             git diff --check HEAD^ HEAD
           fi
   production-client-suite:
+    needs: dispatch-source
     # The synthetic job skips every test that needs noema-client, including the production decide path
     # (DecideHookTests, DecideShadowTests, the fallback and masked-rejection tests). Unified on
     # noema-client 0.3.3 at 207d2114 on Python 3.12.
@@ -190,6 +210,7 @@ jobs:
           echo "client-gated skips: $skipped"
           test "$skipped" = 0
   readonly-rollout-suite:
+    needs: dispatch-source
     # Additional source-qualification profile against unified noema-client 0.3.3 (207d2114).
     name: Readonly rollout source (${{ matrix.os }}, Python 3.12, client 0.3.3)
     runs-on: ${{ matrix.os }}
@@ -232,6 +253,7 @@ jobs:
           python -m unittest discover -s tests -q
           PYTHONPATH="$PYTHONPATH:tests" python -W error::DeprecationWarning -m unittest test_rollout_runtime test_inference_exec -q
   official-client-loopback:
+    needs: dispatch-source
     name: Official client loopback (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -277,3 +299,30 @@ jobs:
           else
             git diff --check HEAD^ HEAD
           fi
+
+  repository-review-gate:
+    name: Repository review gate (exact client and no client)
+    if: github.event_name == 'workflow_dispatch'
+    needs: dispatch-source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: Zero-State-LLC/noema-client
+          ref: a3a43227b983a6ff1dea86c26597741db13959d4
+          path: client-gate
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Run the unchanged repository state-machine gate
+        env:
+          NOEMA_CLIENT_SRC: client-gate/src
+        run: |
+          test "$(git -C client-gate rev-parse HEAD)" = a3a43227b983a6ff1dea86c26597741db13959d4
+          python3 .agents/machine.py go IMPLEMENT --evidence "User-authorized source-only qualification on an independent runner"
+          python3 .agents/machine.py go VERIFY
+          python3 .agents/machine.py go REVIEW

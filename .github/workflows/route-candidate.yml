@@ -1,6 +1,12 @@
 name: Route refusal candidate qualification
 
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact commit to qualify (40-character SHA)
+        required: true
+        type: string
   pull_request:
   push:
     branches: [main]
@@ -13,7 +19,20 @@ defaults:
     shell: bash --noprofile --norc -eo pipefail {0}
 
 jobs:
+  dispatch-source:
+    name: Verify requested source before checkout
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject stale or malformed manual source
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: ${{ github.workspace }}
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
   candidate:
+    needs: dispatch-source
     name: Exact route candidate (${{ matrix.os }}, Python 3.12)
     runs-on: ${{ matrix.os }}
     strategy:
