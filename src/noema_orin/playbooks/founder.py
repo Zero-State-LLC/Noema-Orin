@@ -119,7 +119,24 @@ def run_founder_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
         and (not getattr(ad, "allowed", None) or "MOVE" in ad.allowed)
     ):
         allowed = getattr(ad, "allowed", None)
-        wanted: set[str] = {"CONTRACT_FULFILL", "CONTRACT_POST", "AGREEMENT_FORM"}
+        wanted: set[str] = {"CONTRACT_FULFILL", "AGREEMENT_FORM"}
+        # #355 (S24): never route out of room.civic-exchange solely for CONTRACT_POST (which
+        # would immediately ping-pong back via RETURN_EXCHANGE), and do not seek CONTRACT_POST
+        # anywhere when org open_contracts are already saturated (>= 2), compute < 1, or unfunded.
+        if home_id and ctx.room_id != "room.civic-exchange":
+            res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
+            open_org = [
+                c for c in (canonical.get("open_contracts") or [])
+                if isinstance(c, dict) and c.get("org_id") == home_id
+            ]
+            org = next(
+                (o for o in (canonical.get("organizations") or []) if isinstance(o, dict) and o.get("org_id") == home_id),
+                None,
+            )
+            treasury = (org or {}).get("treasury") if isinstance((org or {}).get("treasury"), dict) else {}
+            funded = int(treasury.get("storage") or 0) >= 2 or int(treasury.get("energy") or 0) >= 6
+            if int(res.get("compute") or 0) >= 1 and len(open_org) < 2 and funded:
+                wanted.add("CONTRACT_POST")
         can_repair = (not allowed or "REPAIR" in allowed) and not _hold_empty(canonical)
         if can_repair:
             wanted.add("REPAIR")

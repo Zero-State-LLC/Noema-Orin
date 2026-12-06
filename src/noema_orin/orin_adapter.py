@@ -1176,6 +1176,7 @@ class OrinAdapter:
             # permission to replace it with model activity or legacy wandering.
             self.last_playbook_state = "STEWARD_BLOCKED"
             return None
+        selectable_verbs = (self.verbs | set(self.supply or ())) - self._hidden_verbs()
         if reenter:
             # D-098: the engine deleted this Player mid-session (a TOOBIG save drops admin-minted agents, Noema#986)
             # and refuses every verb with "Enter the world first." until it re-enters; the client never does.
@@ -1188,7 +1189,7 @@ class OrinAdapter:
         elif proposal is not None:
             source = "planner"
             self.stats["planner"] += 1
-        elif not has_role_verb(options, self.verbs | set(self.supply or ())):
+        elif not has_role_verb(options, selectable_verbs):
             # D-042: nothing in role on offer; the model can only pick LOOK/WAIT/MOVE/INSPECT. Script it.
             # D-044: walk toward the role's goal room first (the dwell gate made idle WAITs loop in place);
             # WAIT only when there is no route or the move is unaffordable.
@@ -1197,10 +1198,11 @@ class OrinAdapter:
             from .planner import route
 
             canonical = context.get("canonical") or {}
+            hidden = self._hidden_verbs()
             goal = self.supply if (self.supply and _hold_empty(canonical)) else self.verbs
             direction = None
-            stay = set(goal) - STAY_EXEMPT
-            if _offered_here(canonical, stay, done=self._published_subjects()):
+            stay = set(goal) - STAY_EXEMPT - hidden
+            if _offered_here(canonical, stay, done=self._published_subjects(), hidden=hidden):
                 # S4: the role verb is here, only unaffordable now (filtered from options). WAIT refuels in place;
                 # m03 walked away from relay-quarter REPAIR at energy 3 every time it arrived.
                 pass
@@ -1211,7 +1213,7 @@ class OrinAdapter:
                 direction = route(
                     canonical,
                     self.world_map,
-                    _route_verbs(set(goal)),
+                    _route_verbs(set(goal) - hidden),
                     explorer=self.explorer,
                     me=getattr(self, "self_id", None),
                     current_seq=canonical.get("sequence"),
@@ -1683,15 +1685,24 @@ LOW_ENERGY = 3  # D-048: a cohort peer at or below this recorded energy with an 
 LOW_CARGO = 6  # D-048: custodian with fewer than this aboard (16 - free) gets cargo
 
 
-def _can_supply(opt: dict, canonical: dict) -> tuple[bool, int]:
-    """T3/#157: verify SUPPLY colocation, active OPERATE_RESOURCE_ACCOUNT office, and live vault storage."""
+def _can_supply(opt: dict, canonical: dict, *, world_map=None) -> tuple[bool, int]:
+    """T3/#157 + #355: verify SUPPLY colocation, actor compute >= 1, active OPERATE_RESOURCE_ACCOUNT office,
+    live vault storage, and recipient free_storage >= amount when known."""
     raw = opt.get("raw") or {}
     pid = str(opt.get("target_id") or raw.get("player_id") or "")
     if not pid:
         return False, 0
+    res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else None
+    if res is None and isinstance(canonical.get("budgets"), dict):
+        res = canonical.get("budgets")
+    compute = res.get("compute") if isinstance(res, dict) else None
+    if isinstance(compute, (int, float)) and compute < 1:
+        return False, 0
+    peer_entry = None
     if "players_here" in canonical:
-        here_ids = {str(p.get("player_id") or "") for p in canonical.get("players_here") or [] if isinstance(p, dict)}
-        if pid not in here_ids:
+        players_here = [p for p in (canonical.get("players_here") or []) if isinstance(p, dict)]
+        peer_entry = next((p for p in players_here if str(p.get("player_id") or "") == pid), None)
+        if peer_entry is None:
             return False, 0
     orgs = [o for o in (canonical.get("organizations") or []) if isinstance(o, dict)]
     vault = _vault_storage(canonical) if orgs else SUPPLY_AMOUNT
@@ -1715,7 +1726,31 @@ def _can_supply(opt: dict, canonical: dict) -> tuple[bool, int]:
             )
             if not holds_res:
                 return False, 0
-    return True, max(1, min(SUPPLY_AMOUNT, int(vault)))
+    amount = max(1, min(SUPPLY_AMOUNT, int(vault)))
+    if raw.get("resource") in (None, "", "storage"):
+        free_storage = None
+        if isinstance(peer_entry, dict):
+            for candidate in (
+                peer_entry.get("free_storage"),
+                (peer_entry.get("resources") or {}).get("storage") if isinstance(peer_entry.get("resources"), dict) else None,
+                (peer_entry.get("budgets") or {}).get("storage") if isinstance(peer_entry.get("budgets"), dict) else None,
+                peer_entry.get("storage"),
+            ):
+                if isinstance(candidate, (int, float)):
+                    free_storage = candidate
+                    break
+        if free_storage is None and world_map is not None and hasattr(world_map, "position"):
+            pos = world_map.position(pid)
+            if pos and len(pos) > 2 and isinstance(pos[2], (int, float)):
+                free_storage = pos[2]
+        if isinstance(free_storage, (int, float)):
+            free_int = int(free_storage)
+            if free_int < 1:
+                return False, 0
+            amount = min(amount, free_int)
+            if free_int < amount:
+                return False, 0
+    return True, amount
 
 
 def _needs_supply(opt: dict, custodian: str | None, world_map, cohort_ids) -> bool:
@@ -1923,6 +1958,7 @@ def _offered_here(
     done: set[str] | frozenset = frozenset(),
     *,
     changed_subjects: set[str] | frozenset = frozenset(),
+    hidden: set[str] | frozenset = frozenset(),
 ) -> bool:
     """D-035: the room advertises a role verb even if unaffordable now; stay and rest rather than walk off.
     S4: a depleted node ("Not enough stock") does not count; WAIT cannot fix it.
@@ -1932,7 +1968,7 @@ def _offered_here(
         if not isinstance(a, dict):
             continue
         op = str(a.get("operation") or a.get("action") or "").upper()
-        if op not in verbs or not (a.get("available") is not False or _budget_blocked(a)):
+        if op in hidden or op not in verbs or not (a.get("available") is not False or _budget_blocked(a)):
             continue
         subj = a.get("subject_ref")
         if op.startswith("RECONSTRUCT") and subj in done and not (op == "RECONSTRUCT_SUPERSEDE" and subj in changed_subjects):
