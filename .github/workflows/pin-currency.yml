@@ -1,0 +1,56 @@
+name: pin-currency
+
+# The scheduled and workflow_dispatch runs are drift monitors. The pull_request
+# run gates only PRs that edit client-pin.json, so a normal source PR is not
+# failed just because a new noema-client release exists.
+on:
+  pull_request:
+    paths:
+      - "client-pin.json"
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pin-currency
+  cancel-in-progress: true
+
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: client-pin.json
+          sparse-checkout-cone-mode: false
+      - name: Check client-pin.json is a real release and report drift against noema-client
+        # CI runs against client-pin.json. A pin whose version does not match the
+        # commit it names is wrong and fails. A pin behind the newest noema-client
+        # release only warns: a client release must not turn this repository red.
+        run: |
+          set -euo pipefail
+          PIN=$(python3 -c "import json;print(json.load(open('client-pin.json'))['commit'])")
+          VERSION=$(python3 -c "import json;print(json.load(open('client-pin.json'))['version'])")
+          rm -rf /tmp/client-drift
+          git clone --quiet --filter=blob:none --no-checkout \
+            https://github.com/Zero-State-LLC/noema-client.git /tmp/client-drift
+          if ! git -C /tmp/client-drift cat-file -e "$PIN" 2>/dev/null; then
+            echo "::error::client-pin.json commit ${PIN} is not a commit in noema-client."
+            exit 1
+          fi
+          AT_PIN=$(git -C /tmp/client-drift show "${PIN}:src/noema_client/_version.py" | sed -n 's/^__version__ = "\(.*\)"$/\1/p')
+          if [ "$AT_PIN" != "$VERSION" ]; then
+            echo "::error::client-pin.json names version ${VERSION} but commit ${PIN} is noema-client ${AT_PIN}."
+            exit 1
+          fi
+          LATEST=$(git -C /tmp/client-drift tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -n "$LATEST" ] && [ "${LATEST#v}" != "$VERSION" ]; then
+            echo "::warning::client-pin.json is ${VERSION}; the newest noema-client release is ${LATEST}. Move the pin with the production, rollout, and loopback suites verified green against it."
+          else
+            echo "client-pin.json ${VERSION} is the newest noema-client release."
+          fi

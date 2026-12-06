@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/Zero-State-LLC/noema-client",
+  "version": "0.3.5",
+  "commit": "4eb6e93fa732e85c39019c52563320c97f4b5255",
+  "note": "The official noema-client that this repository's CI runs against. Every client job reads this file via the client-pin job; do not copy the SHA or version into workflows or tests. route-candidate.yml keeps its own candidate pin for manual qualification and is not this file."
+}
