@@ -67,7 +67,7 @@ def run_quartermaster_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     for o in options:
         if "SUPPLY" in ad.verbs and o["action"] == "SUPPLY" and o.get("target_id") not in served:
             if _needs_supply(o, custodian, ad.world_map, ad.cohort_ids):
-                ok_sup, sup_amt = _can_supply(o, canonical)
+                ok_sup, sup_amt = _can_supply(o, canonical, world_map=ad.world_map)
                 if ok_sup:
                     ad.dwell = 0
                     p = _proposal(o, ad.default_args, ad.memory)
@@ -166,39 +166,41 @@ def run_quartermaster_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
                     if move is not None:
                         return PlaybookResult("SEEK_DAMAGED_STALL", move)
 
-        # (c) Strictly advertised useful-outcome opportunities: CONTRACT_FULFILL -> CRAFT -> TRADE fulfill.
-        for opt in options:
-            if opt["action"] != "CONTRACT_FULFILL":
-                continue
-            if ("CONTRACT_FULFILL", opt.get("target_id")) in recent_pairs:
-                continue
-            prop = _proposal(opt, ad.default_args, ad.memory, world_map=ad.world_map, canonical=canonical)
-            if prop is not None and not (callable(pending) and pending(canonical, prop)):
-                ad.dwell = 0
-                return PlaybookResult("QUARTERMASTER_CONTRACT_FULFILL", prop)
+    # #355 (S24): strictly advertised useful-outcome opportunities (CONTRACT_FULFILL -> CRAFT ->
+    # TRADE fulfill) run even in a storefront room with a ready barter_stall once shop planning has
+    # nothing to list/stock.
+    for opt in options:
+        if opt["action"] != "CONTRACT_FULFILL":
+            continue
+        if ("CONTRACT_FULFILL", opt.get("target_id")) in recent_pairs:
+            continue
+        prop = _proposal(opt, ad.default_args, ad.memory, world_map=ad.world_map, canonical=canonical)
+        if prop is not None and not (callable(pending) and pending(canonical, prop)):
+            ad.dwell = 0
+            return PlaybookResult("QUARTERMASTER_CONTRACT_FULFILL", prop)
 
-        for opt in options:
-            if opt["action"] != "CRAFT":
-                continue
-            if not craft_option_has_materials(opt, canonical):
-                continue
-            prop = _proposal(opt, ad.default_args, ad.memory, world_map=ad.world_map, canonical=canonical)
-            if prop is not None and not (callable(pending) and pending(canonical, prop)):
-                ad.dwell = 0
-                return PlaybookResult("QUARTERMASTER_CRAFT", prop)
+    for opt in options:
+        if opt["action"] != "CRAFT":
+            continue
+        if not craft_option_has_materials(opt, canonical):
+            continue
+        prop = _proposal(opt, ad.default_args, ad.memory, world_map=ad.world_map, canonical=canonical)
+        if prop is not None and not (callable(pending) and pending(canonical, prop)):
+            ad.dwell = 0
+            return PlaybookResult("QUARTERMASTER_CRAFT", prop)
 
-        e_floor = ad._effective_energy_floor() if hasattr(ad, "_effective_energy_floor") else 2
-        for opt in options:
-            if opt["action"] != "TRADE":
-                continue
-            if not can_fulfill_trade_listing(opt, canonical, home_org_id=home_id, energy_floor=e_floor):
-                continue
-            if ("TRADE", opt.get("target_id")) in recent_pairs:
-                continue
-            prop = _proposal(opt, ad.default_args, ad.memory, world_map=ad.world_map, canonical=canonical)
-            if prop is not None and not (callable(pending) and pending(canonical, prop)):
-                ad.dwell = 0
-                return PlaybookResult("QUARTERMASTER_TRADE_FULFILL", prop)
+    e_floor = ad._effective_energy_floor() if hasattr(ad, "_effective_energy_floor") else 2
+    for opt in options:
+        if opt["action"] != "TRADE":
+            continue
+        if not can_fulfill_trade_listing(opt, canonical, home_org_id=home_id, energy_floor=e_floor):
+            continue
+        if ("TRADE", opt.get("target_id")) in recent_pairs:
+            continue
+        prop = _proposal(opt, ad.default_args, ad.memory, world_map=ad.world_map, canonical=canonical)
+        if prop is not None and not (callable(pending) and pending(canonical, prop)):
+            ad.dwell = 0
+            return PlaybookResult("QUARTERMASTER_TRADE_FULFILL", prop)
 
     vault = next((o for o in options if "SUPPLY" in ad.verbs and o["action"] == "HARVEST" and (o.get("raw") or {}).get("acting_for")), None)
     tbuild = next(

@@ -172,7 +172,11 @@ def step_supply_and_dwell_route(ctx: PlaybookContext) -> PlaybookResult | None:
         ad.dwell = 0
         return PlaybookResult("WAIT_BUDGET_STARVED", ActionProposal(action="WAIT"))
 
-    here = has_role_verb(options, goal_verbs) or _offered_here(canonical, goal_verbs, done=ad._published_subjects())
+    hidden = ad._hidden_verbs() if hasattr(ad, "_hidden_verbs") else frozenset()
+    selectable_goal = set(goal_verbs) - set(hidden)
+    here = has_role_verb(options, selectable_goal) or _offered_here(
+        canonical, selectable_goal, done=ad._published_subjects(), hidden=hidden
+    )
     energy = (canonical.get("resources") or {}).get("energy")
     if ad.supply and not _hold_empty(canonical) and not here and isinstance(energy, (int, float)) and energy < SPEND_READY:
         ad.dwell = 0
@@ -188,7 +192,7 @@ def step_supply_and_dwell_route(ctx: PlaybookContext) -> PlaybookResult | None:
         direction = route(
             canonical,
             ad.world_map,
-            _route_verbs(goal_verbs),
+            _route_verbs(selectable_goal),
             explorer=ad.explorer,
             me=getattr(ad, "self_id", None),
             current_seq=ctx.seq,
@@ -246,7 +250,7 @@ def step_supply_and_dwell_route(ctx: PlaybookContext) -> PlaybookResult | None:
     direction = route(
         canonical,
         ad.world_map,
-        _route_verbs(goal_verbs),
+        _route_verbs(selectable_goal),
         explorer=ad.explorer,
         me=getattr(ad, "self_id", None),
         avoid_pressure=avoid_p,
