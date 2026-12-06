@@ -56,8 +56,8 @@ def main() -> int:
     win.move(0, 0)
     win.set_default_size(sw, sh)
     win.resize(sw, sh)
-    # The UI is laid out for about 2200 px wide (kiosk CSS adds larger type). 4K: about 1.75x.
-    zoom = float(os.environ.get("NOEMA_KIOSK_ZOOM", "0") or 0) or max(1.0, round(sw / 2200, 2))
+    # The kiosk UI is designed for a crisp 1920x1080 effective viewport (exact 2.0x on 4K, 1.0x on 1080p).
+    zoom = float(os.environ.get("NOEMA_KIOSK_ZOOM", "0") or 0) or max(1.0, round(sw / 1920, 2))
     view.set_zoom_level(zoom)
     win.fullscreen()
     win.show_all()
