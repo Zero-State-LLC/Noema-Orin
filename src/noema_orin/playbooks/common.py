@@ -250,7 +250,7 @@ def step_supply_and_dwell_route(ctx: PlaybookContext) -> PlaybookResult | None:
     direction = route(
         canonical,
         ad.world_map,
-        _route_verbs(goal_verbs),
+        _route_verbs(selectable_goal),
         explorer=ad.explorer,
         me=getattr(ad, "self_id", None),
         avoid_pressure=avoid_p,
