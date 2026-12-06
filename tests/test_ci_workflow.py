@@ -28,7 +28,7 @@ class ClientPinParity(unittest.TestCase):
         text = PYPROJECT.read_text()
         self.assertIn("noema-client>=0.3.2; python_version >= '3.11'", text)
 
-    def test_ci_unifies_all_client_jobs_on_v032_sha(self):
+    def test_ci_unifies_all_client_jobs_on_v035_sha(self):
         text = CI.read_text()
         for stale in ("89a1fcac4c7c8ec9da7442e2392af85fac733fd8", "91dc935b", "207d21149c6406024b2b7d3fafe0bbd666f18ae1"):
             self.assertNotIn(stale, text)
@@ -36,7 +36,7 @@ class ClientPinParity(unittest.TestCase):
         self.assertEqual(len(refs), 3)
         self.assertEqual(set(refs), {PINNED_SHA})
 
-    def test_supported_client_versions_match_032(self):
+    def test_supported_client_versions_match_032_through_035(self):
         from noema_orin.official_client import SUPPORTED_CLIENT_VERSIONS as LOOPBACK_VERSIONS
         from noema_orin.official_isolated import SUPPORTED_CLIENT_VERSIONS as ISOLATED_VERSIONS
 
