@@ -954,10 +954,61 @@ function renderEconomyAndAudit(snap) {
   }
 }
 
+function buildQualificationStrip(qh) {
+  const health = qh && typeof qh === "object" ? qh : {};
+  const psi = health.psi && typeof health.psi === "object" ? health.psi : {};
+  const tr = health.terminal_receipt && typeof health.terminal_receipt === "object" ? health.terminal_receipt : {};
+
+  const strip = el("div", { class: "qual-strip", id: "qual-health-strip" });
+
+  const psiOk = psi.evidence_grade === "OBSERVED" && psi.psi_kernel_qualified === true;
+  const psiItem = el("div", { class: "qual-item" });
+  psiItem.append(el("span", { class: "qual-lbl" }, "PSI KERNEL"));
+  let psiTxt = psiOk
+    ? "OBSERVED · QUALIFIED"
+    : `N/C · ${psi.reason_code || "NOT_COMPUTABLE"}`;
+  if (psiOk && typeof psi.mem_some_avg10 === "number" && Number.isFinite(psi.mem_some_avg10)) {
+    psiTxt += ` · mem10 ${psi.mem_some_avg10.toFixed(2)}%`;
+  }
+  psiItem.append(el("span", { class: psiOk ? "pill pill-eco" : "pill pill-warn" }, psiTxt));
+
+  const trObserved = tr.evidence_grade === "OBSERVED";
+  const trState = String(tr.terminal_state || "NOT_COMPUTABLE");
+  const trOom = String(tr.oom_attribution || "NOT_COMPUTABLE");
+  const trCrit = trObserved && (
+    /OOM|FAIL|CRASH|KILL|ABORT|TIMEOUT/i.test(trState) ||
+    (trOom !== "NOT_COMPUTABLE" && !/^(none|false|0|no)$/i.test(trOom))
+  );
+  const trItem = el("div", { class: "qual-item" });
+  trItem.append(el("span", { class: "qual-lbl" }, "TERM RECEIPT"));
+  let trTxt;
+  if (!trObserved) {
+    trTxt = `N/C · ${tr.reason_code || "NOT_COMPUTABLE"}`;
+  } else {
+    const parts = [trState];
+    if (tr.termination_cause && tr.termination_cause !== "NOT_COMPUTABLE") {
+      parts.push(String(tr.termination_cause));
+    }
+    if (tr.candidate_slot && tr.candidate_slot !== "NOT_COMPUTABLE") {
+      parts.push(`slot:${tr.candidate_slot}`);
+    }
+    if (trOom !== "NOT_COMPUTABLE") {
+      parts.push(`oom:${trOom}`);
+    }
+    trTxt = parts.join(" · ");
+  }
+  const trCls = !trObserved ? "pill pill-warn" : trCrit ? "pill pill-crit" : "pill pill-eco";
+  trItem.append(el("span", { class: trCls }, trTxt));
+
+  strip.append(psiItem, trItem);
+  return strip;
+}
+
 function renderDigest(snap) {
   const box = document.getElementById("digest-list");
   if (!box) return;
   clear(box);
+  box.append(buildQualificationStrip(snap.qualification_health));
   const hdr = el("div", { class: "digest-row digest-hdr" });
   hdr.append(
     el("span", {}, "Unit"),

@@ -521,6 +521,42 @@ html.kiosk .rot-track {
 
 /* Planning Digest (Slide 3) */
 .digest-list { display: flex; flex-direction: column; gap: 5px; }
+.qual-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin-bottom: 2px;
+  min-width: 0;
+}
+.qual-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.qual-lbl {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.qual-item .pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+html.kiosk .qual-strip { padding: 5px 8px; }
+html.kiosk .qual-lbl { font-size: 10.5px; }
+html.kiosk .qual-item .pill { font-size: 11px; max-width: 360px; }
 .digest-row {
   display: grid;
   grid-template-columns: 52px 1.2fr 0.85fr 0.85fr 1fr;

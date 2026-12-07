@@ -7,18 +7,21 @@ block an active Orin agent turn. Never reads or returns raw token or credential 
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
+import stat
 import threading
 import time
 from pathlib import Path
 from datetime import datetime
 from typing import Any
 
-from ..jetson_telemetry import collect_jetson_telemetry
+from ..jetson_telemetry import collect_jetson_telemetry, qualify_psi_kernel
 from ..llm_client import fetch_llama_metrics
 from ..metrics import digest as metrics_digest
 from ..roles import ROLES
@@ -36,6 +39,198 @@ RAM_WARN_MIB = 1024
 SNAPSHOT_TTL_S = 2.0
 ROLE_SPARK_WINDOW = 50
 TURN_MAX_AGE_SECONDS = 300
+_NC = "NOT_COMPUTABLE"
+_TERMINAL_RECEIPT_MAX_BYTES = 65_536
+_EVIDENCE_GRADES = frozenset({"OBSERVED", "INFERRED", "SPECULATIVE", "NOT_COMPUTABLE"})
+_SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+_SAFE_REASON_RE = re.compile(r"^[a-z0-9_]{1,48}$")
+
+
+def _safe_reason(code: Any) -> str:
+    if isinstance(code, str) and _SAFE_REASON_RE.fullmatch(code):
+        return code
+    return "not_computable"
+
+
+def _safe_token(value: Any, *, max_len: int = 48) -> str | None:
+    if isinstance(value, str) and 1 <= len(value) <= max_len and _SAFE_TOKEN_RE.fullmatch(value):
+        return value
+    return None
+
+
+def _fail_closed_terminal_receipt(reason_code: str) -> dict[str, Any]:
+    return {
+        "evidence_grade": _NC,
+        "terminal_state": _NC,
+        "termination_cause": _NC,
+        "candidate_slot": _NC,
+        "oom_attribution": _NC,
+        "reason_code": _safe_reason(reason_code),
+    }
+
+
+def _map_receipt_open_error(exc: OSError) -> str:
+    err = exc.errno
+    if err in (errno.ELOOP, getattr(errno, "EMLINK", -1)):
+        return "symlink_rejected"
+    if err == errno.ENOENT:
+        return "missing"
+    if err in (errno.EACCES, errno.EPERM):
+        return "permission_denied"
+    if err in (errno.EISDIR, errno.ENOTDIR):
+        return "not_regular_file"
+    return "unreadable"
+
+
+def summarize_psi_qualification(
+    *,
+    probe=None,
+    proc_root: str | Path = "/proc",
+    kernel_config_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Bounded, fail-closed summary of `qualify_psi_kernel()` with zero paths or raw config lines."""
+    try:
+        raw = qualify_psi_kernel(
+            proc_root=proc_root,
+            kernel_config_path=kernel_config_path,
+            probe=probe,
+        )
+    except Exception:
+        return {
+            "status": _NC,
+            "evidence_grade": _NC,
+            "psi_kernel_qualified": False,
+            "reason_code": "probe_error",
+        }
+
+    qualified = bool(raw.get("psi_kernel_qualified") is True)
+    procfs_ok = raw.get("procfs_status") == "OBSERVED"
+    config_psi = raw.get("config_psi")
+    config_reason = _safe_reason(raw.get("config_reason"))
+    resources = raw.get("resources") if isinstance(raw.get("resources"), dict) else {}
+
+    if qualified:
+        reason_code = "ok"
+    elif not procfs_ok:
+        res_reason = "unreadable"
+        for name in ("memory", "cpu", "io"):
+            entry = resources.get(name)
+            if isinstance(entry, dict) and entry.get("status") != "OBSERVED":
+                res_reason = _safe_reason(entry.get("reason"))
+                break
+        reason_code = _safe_reason(f"procfs_{res_reason}")
+    elif config_psi == "n":
+        reason_code = "config_psi_disabled"
+    else:
+        reason_code = _safe_reason(f"config_{config_reason}")
+
+    grade = "OBSERVED" if qualified else _NC
+    summary: dict[str, Any] = {
+        "status": grade,
+        "evidence_grade": grade,
+        "psi_kernel_qualified": qualified,
+        "reason_code": reason_code,
+    }
+    if qualified:
+        mem = resources.get("memory") if isinstance(resources.get("memory"), dict) else {}
+        mem_some = mem.get("some") if isinstance(mem.get("some"), dict) else {}
+        avg10 = mem_some.get("avg10")
+        if type(avg10) in (int, float) and math.isfinite(avg10) and 0.0 <= float(avg10) <= 100.0:
+            summary["mem_some_avg10"] = round(float(avg10), 2)
+    return summary
+
+
+def read_terminal_receipt_summary(path: str | Path | None) -> dict[str, Any]:
+    """Read a non-resident backend terminal receipt fail-closed with O_NOFOLLOW | O_NONBLOCK & S_ISREG.
+
+    Extracts only bounded allowlisted fields; never exposes raw stdout/stderr previews or host paths.
+    """
+    if path is None or not str(path).strip():
+        return _fail_closed_terminal_receipt("missing")
+    p = Path(path)
+    if not p.name or ".." in p.parts:
+        return _fail_closed_terminal_receipt("invalid_path")
+
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(str(p), flags)
+    except OSError as exc:
+        return _fail_closed_terminal_receipt(_map_receipt_open_error(exc))
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return _fail_closed_terminal_receipt("not_regular_file")
+        buf = bytearray()
+        while len(buf) <= _TERMINAL_RECEIPT_MAX_BYTES:
+            chunk = os.read(fd, _TERMINAL_RECEIPT_MAX_BYTES + 1 - len(buf))
+            if not chunk:
+                break
+            buf.extend(chunk)
+        if len(buf) > _TERMINAL_RECEIPT_MAX_BYTES:
+            return _fail_closed_terminal_receipt("too_large")
+    except OSError as exc:
+        return _fail_closed_terminal_receipt(_map_receipt_open_error(exc))
+    finally:
+        os.close(fd)
+
+    try:
+        text = bytes(buf).decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return _fail_closed_terminal_receipt("malformed")
+    if "\x00" in text:
+        return _fail_closed_terminal_receipt("malformed")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return _fail_closed_terminal_receipt("malformed")
+    if not isinstance(data, dict):
+        return _fail_closed_terminal_receipt("malformed")
+
+    grade = data.get("evidence_grade")
+    if not isinstance(grade, str) or grade not in _EVIDENCE_GRADES:
+        return _fail_closed_terminal_receipt("malformed")
+
+    t_state = _safe_token(data.get("terminal_state"), max_len=48)
+    if t_state is None:
+        return _fail_closed_terminal_receipt("malformed")
+
+    raw_cause = data.get("termination_cause")
+    if raw_cause is None:
+        t_cause = _NC
+    else:
+        t_cause = _safe_token(raw_cause, max_len=64)
+        if t_cause is None:
+            return _fail_closed_terminal_receipt("malformed")
+
+    raw_slot = data.get("candidate_slot")
+    if raw_slot is None:
+        c_slot = _NC
+    elif type(raw_slot) is int and 0 <= raw_slot <= 1024:
+        c_slot = str(raw_slot)
+    else:
+        c_slot = _safe_token(raw_slot, max_len=48)
+        if c_slot is None:
+            return _fail_closed_terminal_receipt("malformed")
+
+    raw_oom = data.get("oom_attribution")
+    if raw_oom is None:
+        oom_attr = _NC
+    elif type(raw_oom) is bool:
+        oom_attr = "oom" if raw_oom else "none"
+    else:
+        oom_attr = _safe_token(raw_oom, max_len=48)
+        if oom_attr is None:
+            return _fail_closed_terminal_receipt("malformed")
+
+    return {
+        "evidence_grade": grade,
+        "terminal_state": t_state,
+        "termination_cause": t_cause,
+        "candidate_slot": c_slot,
+        "oom_attribution": oom_attr,
+        "reason_code": "ok" if grade != _NC else "receipt_not_computable",
+    }
 
 
 def _timestamp(value: Any) -> float | None:
@@ -164,8 +359,14 @@ class DashboardStateReader:
         systemd_runner=None,
         llama_base_url: str | None = None,
         sysfs_probe=None,
+        terminal_receipt_path: str | Path | None = None,
+        psi_proc_root: str | Path = "/proc",
+        psi_kernel_config_path: str | Path | None = None,
     ) -> None:
         self.sysfs_probe = sysfs_probe
+        self.terminal_receipt_path = terminal_receipt_path
+        self.psi_proc_root = psi_proc_root
+        self.psi_kernel_config_path = psi_kernel_config_path
         self.root = Path(root)
         self.config_dir = Path(config_dir)
         self.systemd_runner = systemd_runner
@@ -174,6 +375,14 @@ class DashboardStateReader:
         self._snap_cache: tuple[float, dict[str, Any]] | None = None
         self._snap_lock = threading.Lock()
         self._rate_prev: dict[str, tuple[float, float]] = {}
+
+    def _resolve_terminal_receipt_path(self) -> Path:
+        if self.terminal_receipt_path is not None:
+            return Path(self.terminal_receipt_path)
+        env_path = os.environ.get("NOEMA_TERMINAL_RECEIPT_PATH", "").strip()
+        if env_path:
+            return Path(env_path)
+        return self.root / "shared" / "terminal_receipt.json"
 
     def cached_snapshot(self, ttl: float = SNAPSHOT_TTL_S) -> dict[str, Any]:
         """One snapshot per TTL shared by every viewer (kiosk + tunnels), so N viewers cost 1 build."""
@@ -538,6 +747,14 @@ class DashboardStateReader:
             "agents": agents,
             "map": _client_map(map_state),
             "hw": hw,
+            "qualification_health": {
+                "psi": summarize_psi_qualification(
+                    probe=self.sysfs_probe,
+                    proc_root=self.psi_proc_root,
+                    kernel_config_path=self.psi_kernel_config_path,
+                ),
+                "terminal_receipt": read_terminal_receipt_summary(self._resolve_terminal_receipt_path()),
+            },
             "tokens": tok_rows,
             "token_status_code": tok_code,
             "alerts": list(dig.get("alerts") or []),
