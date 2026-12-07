@@ -8,16 +8,32 @@ closed to `psi_status: "UNKNOWN"`.
 
 from __future__ import annotations
 
+import argparse
+import errno
+import json
 import math
+import os
 import re
+import stat
 import time
+import zlib
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from .pressure_probe_fixture import Snapshot, StallEvidence, reduce_stalls
+from .pressure_probe_fixture import Snapshot, StallEvidence, parse_psi_lines, reduce_stalls
+from .receipts import SOURCE_SHA
 
 _UNKNOWN = "NOT_COMPUTABLE"
 _LIMIT = 4096
+_KERNEL_CONFIG_LIMIT = 2 * 1024 * 1024
+_PSI_RESOURCES: tuple[tuple[str, bool], ...] = (
+    ("cpu", False),
+    ("memory", True),
+    ("io", True),
+)
+_CONFIG_PSI_RE = re.compile(r"CONFIG_PSI=([yn])")
+_CONFIG_PSI_UNSET_RE = re.compile(r"#\s*CONFIG_PSI is not set")
+_CONFIG_PSI_ANY_RE = re.compile(r"(?:#\s*)?CONFIG_PSI(?:\b|=)")
 _GPU_LOAD_PATHS = (
     "/sys/devices/platform/bus@0/17000000.ga10b/load",
     "/sys/devices/gpu.0/load",
@@ -238,3 +254,316 @@ def collect_jetson_telemetry(
             )
         sample.update(_psi_fields(evidence))
     return sample
+
+
+def _map_open_error(exc: OSError) -> str:
+    if isinstance(exc, FileNotFoundError):
+        return "missing"
+    if isinstance(exc, PermissionError):
+        return "permission_denied"
+    if isinstance(exc, NotADirectoryError):
+        return "not_directory"
+    if isinstance(exc, IsADirectoryError) or exc.errno == errno.EISDIR:
+        return "not_regular_file"
+    if exc.errno == errno.ELOOP:
+        return "symlink_rejected"
+    return "unreadable"
+
+
+def _open_dir_step(name: str, *, dir_fd: int | None) -> tuple[int | None, str]:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        fd = os.open(name, flags) if dir_fd is None else os.open(name, flags, dir_fd=dir_fd)
+        return fd, "ok"
+    except NotADirectoryError:
+        try:
+            st = os.lstat(name) if dir_fd is None else os.lstat(name, dir_fd=dir_fd)
+            if stat.S_ISLNK(st.st_mode):
+                return None, "symlink_rejected"
+        except OSError:
+            pass
+        return None, "not_directory"
+    except OSError as exc:
+        return None, _map_open_error(exc)
+
+
+def _open_dir_no_follow(path: Path, *, parent_fd: int | None = None) -> tuple[int | None, str]:
+    if ".." in path.parts:
+        return None, "invalid_path"
+    if parent_fd is not None:
+        if path.is_absolute() or len(path.parts) != 1:
+            return None, "invalid_path"
+        return _open_dir_step(path.parts[0], dir_fd=parent_fd)
+
+    if path.is_absolute():
+        cur_fd, reason = _open_dir_step(path.anchor, dir_fd=None)
+        parts = path.parts[1:]
+    else:
+        cur_fd, reason = _open_dir_step(".", dir_fd=None)
+        parts = path.parts
+    if cur_fd is None:
+        return None, reason
+
+    for part in parts:
+        next_fd, reason = _open_dir_step(part, dir_fd=cur_fd)
+        os.close(cur_fd)
+        if next_fd is None:
+            return None, reason
+        cur_fd = next_fd
+    return cur_fd, "ok"
+
+
+def _read_regular_no_follow(
+    name: str,
+    *,
+    dir_fd: int,
+    max_bytes: int = _LIMIT,
+) -> tuple[bytes | None, str]:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(name, flags, dir_fd=dir_fd)
+    except OSError as exc:
+        return None, _map_open_error(exc)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, "not_regular_file"
+        buf = bytearray()
+        while len(buf) <= max_bytes:
+            chunk = os.read(fd, max_bytes + 1 - len(buf))
+            if not chunk:
+                break
+            buf.extend(chunk)
+        if len(buf) > max_bytes:
+            return None, "too_large"
+        return bytes(buf), "ok"
+    except OSError as exc:
+        return None, _map_open_error(exc)
+    finally:
+        os.close(fd)
+
+
+def _read_path_no_follow(path: Path, *, max_bytes: int = _KERNEL_CONFIG_LIMIT) -> tuple[bytes | None, str]:
+    if not path.name or ".." in path.parts:
+        return None, "invalid_path"
+    dir_fd, reason = _open_dir_no_follow(path.parent)
+    if dir_fd is None:
+        return None, reason
+    try:
+        return _read_regular_no_follow(path.name, dir_fd=dir_fd, max_bytes=max_bytes)
+    finally:
+        os.close(dir_fd)
+
+
+def _decode_kernel_config(raw: bytes) -> tuple[str | None, str]:
+    if raw.startswith(b"\x1f\x8b"):
+        out = bytearray()
+        remaining = raw
+        try:
+            while remaining:
+                budget = _KERNEL_CONFIG_LIMIT + 1 - len(out)
+                dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                out.extend(dec.decompress(remaining, budget))
+                if len(out) <= _KERNEL_CONFIG_LIMIT:
+                    out.extend(dec.flush(_KERNEL_CONFIG_LIMIT + 1 - len(out)))
+                if len(out) > _KERNEL_CONFIG_LIMIT or dec.unconsumed_tail:
+                    return None, "too_large"
+                if not dec.eof:
+                    return None, "malformed"
+                remaining = dec.unused_data
+        except zlib.error:
+            return None, "malformed"
+        raw = bytes(out)
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return None, "malformed"
+    if "\x00" in text:
+        return None, "malformed"
+    return text, "ok"
+
+
+def _parse_config_psi(text: str) -> tuple[str, str]:
+    if type(text) is not str or "\x00" in text or len(text) > _KERNEL_CONFIG_LIMIT:
+        return _UNKNOWN, "malformed"
+    found: set[str] = set()
+    for line in text.splitlines():
+        if not _CONFIG_PSI_ANY_RE.match(line):
+            continue
+        m = _CONFIG_PSI_RE.fullmatch(line)
+        if m is not None:
+            found.add(m.group(1))
+            continue
+        if _CONFIG_PSI_UNSET_RE.fullmatch(line):
+            found.add("n")
+            continue
+        return _UNKNOWN, "malformed"
+    if not found:
+        return _UNKNOWN, "missing"
+    if len(found) != 1:
+        return _UNKNOWN, "malformed"
+    return next(iter(found)), "ok"
+
+
+def _fail_closed_resource(reason: str) -> dict[str, Any]:
+    return {"status": _UNKNOWN, "reason": reason, "some": _UNKNOWN, "full": _UNKNOWN}
+
+
+def _parse_psi_resource_text(text: str, *, require_full: bool) -> dict[str, Any]:
+    rows = parse_psi_lines(text, require_full=require_full)
+    if rows is None:
+        return _fail_closed_resource("malformed")
+    return {
+        "status": "OBSERVED",
+        "reason": "ok",
+        "some": rows["some"],
+        "full": rows.get("full", _UNKNOWN),
+    }
+
+
+def _probe_text(probe: SysfsProbe, path: str, *, max_bytes: int) -> tuple[str | None, str]:
+    try:
+        raw = probe.read_text(path)
+    except FileNotFoundError:
+        return None, "missing"
+    except PermissionError:
+        return None, "permission_denied"
+    except OSError as exc:
+        return None, _map_open_error(exc)
+    except Exception:
+        return None, "unreadable"
+    if type(raw) is not str:
+        return None, "malformed"
+    if len(raw) > max_bytes:
+        return None, "too_large"
+    return raw, "ok"
+
+
+def _read_kernel_config_fs(proc_root: Path, proc_fd: int | None, kernel_config_path: Path | None) -> tuple[str, str]:
+    if kernel_config_path is not None:
+        raw, reason = _read_path_no_follow(kernel_config_path, max_bytes=_KERNEL_CONFIG_LIMIT)
+        if raw is None:
+            return _UNKNOWN, reason
+        text, dec_reason = _decode_kernel_config(raw)
+        return _parse_config_psi(text) if text is not None else (_UNKNOWN, dec_reason)
+
+    if proc_fd is not None:
+        for candidate in ("config.gz", "config"):
+            raw, reason = _read_regular_no_follow(candidate, dir_fd=proc_fd, max_bytes=_KERNEL_CONFIG_LIMIT)
+            if raw is not None:
+                text, dec_reason = _decode_kernel_config(raw)
+                return _parse_config_psi(text) if text is not None else (_UNKNOWN, dec_reason)
+            if reason != "missing":
+                return _UNKNOWN, reason
+
+    if proc_root == Path("/proc"):
+        release = os.uname().release
+        if release and "/" not in release and ".." not in release:
+            raw, reason = _read_path_no_follow(Path("/boot") / f"config-{release}", max_bytes=_KERNEL_CONFIG_LIMIT)
+            if raw is not None:
+                text, dec_reason = _decode_kernel_config(raw)
+                return _parse_config_psi(text) if text is not None else (_UNKNOWN, dec_reason)
+            return _UNKNOWN, reason
+    return _UNKNOWN, "missing"
+
+
+def qualify_psi_kernel(
+    *,
+    proc_root: str | Path = "/proc",
+    kernel_config_path: str | Path | None = None,
+    probe: SysfsProbe | None = None,
+) -> dict[str, Any]:
+    """Read-only offline PSI kernel qualification probe (`CONFIG_PSI=y` & `/proc/pressure/{cpu,memory,io}`, #336).
+
+    Rejects symlinks, non-regular files, permission errors, missing/malformed inputs,
+    negative/NaN/out-of-range numbers, and oversized reads by failing closed to `"NOT_COMPUTABLE"`.
+    Emits only allowlisted, non-identifying fields with zero secrets or host paths.
+    """
+    resources: dict[str, dict[str, Any]] = {}
+    cfg_path = Path(kernel_config_path) if kernel_config_path is not None else None
+
+    if probe is not None:
+        for name, require_full in _PSI_RESOURCES:
+            text, reason = _probe_text(probe, f"/proc/pressure/{name}", max_bytes=_LIMIT)
+            resources[name] = (
+                _parse_psi_resource_text(text, require_full=require_full)
+                if text is not None
+                else _fail_closed_resource(reason)
+            )
+        if cfg_path is not None:
+            raw, reason = _read_path_no_follow(cfg_path, max_bytes=_KERNEL_CONFIG_LIMIT)
+            if raw is None:
+                config_psi, config_reason = _UNKNOWN, reason
+            else:
+                dec_text, dec_reason = _decode_kernel_config(raw)
+                config_psi, config_reason = (
+                    _parse_config_psi(dec_text) if dec_text is not None else (_UNKNOWN, dec_reason)
+                )
+        else:
+            config_psi, config_reason = _UNKNOWN, "missing"
+            for candidate in ("/proc/config", "/boot/config"):
+                cfg_text, reason = _probe_text(probe, candidate, max_bytes=_KERNEL_CONFIG_LIMIT)
+                if cfg_text is not None:
+                    config_psi, config_reason = _parse_config_psi(cfg_text)
+                    break
+                if reason != "missing":
+                    config_psi, config_reason = _UNKNOWN, reason
+                    break
+    else:
+        root_path = Path(proc_root)
+        proc_fd, root_reason = _open_dir_no_follow(root_path)
+        try:
+            if proc_fd is None:
+                for name, _ in _PSI_RESOURCES:
+                    resources[name] = _fail_closed_resource(root_reason)
+            else:
+                pressure_fd, p_reason = _open_dir_no_follow(Path("pressure"), parent_fd=proc_fd)
+                if pressure_fd is None:
+                    for name, _ in _PSI_RESOURCES:
+                        resources[name] = _fail_closed_resource(p_reason)
+                else:
+                    try:
+                        for name, require_full in _PSI_RESOURCES:
+                            raw, reason = _read_regular_no_follow(name, dir_fd=pressure_fd, max_bytes=_LIMIT)
+                            if raw is None:
+                                resources[name] = _fail_closed_resource(reason)
+                                continue
+                            try:
+                                text = raw.decode("utf-8", errors="strict")
+                            except UnicodeDecodeError:
+                                resources[name] = _fail_closed_resource("malformed")
+                                continue
+                            resources[name] = _parse_psi_resource_text(text, require_full=require_full)
+                    finally:
+                        os.close(pressure_fd)
+            config_psi, config_reason = _read_kernel_config_fs(root_path, proc_fd, cfg_path)
+        finally:
+            if proc_fd is not None:
+                os.close(proc_fd)
+
+    procfs_observed = all(res["status"] == "OBSERVED" for res in resources.values())
+    qualified = procfs_observed and config_psi == "y"
+    return {
+        "source_sha": SOURCE_SHA,
+        "evidence_scope": "OFFLINE_PSI_KERNEL_QUALIFICATION",
+        "claim_label": "OBSERVED" if qualified else _UNKNOWN,
+        "psi_kernel_qualified": qualified,
+        "config_psi": config_psi,
+        "config_reason": config_reason,
+        "procfs_status": "OBSERVED" if procfs_observed else _UNKNOWN,
+        "resources": resources,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Read-only offline PSI kernel qualification probe (#336)")
+    ap.add_argument("--proc-root", type=Path, default=Path("/proc"))
+    ap.add_argument("--kernel-config", type=Path, default=None)
+    args = ap.parse_args(argv)
+    receipt = qualify_psi_kernel(proc_root=args.proc_root, kernel_config_path=args.kernel_config)
+    print(json.dumps(receipt, sort_keys=True, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

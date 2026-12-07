@@ -12,7 +12,7 @@ import time
 
 _LIMIT = 4096
 _PCT = r'(?:[0-9]{1,2}\.[0-9]{2}|100\.00)'
-_LINE = re.compile(rf'(some|full) avg10={_PCT} avg60={_PCT} avg300={_PCT} total=([0-9]{{1,20}})')
+_LINE = re.compile(rf'(some|full) avg10=({_PCT}) avg60=({_PCT}) avg300=({_PCT}) total=([0-9]{{1,20}})')
 
 
 @dataclass(frozen=True)
@@ -34,18 +34,47 @@ def _unknown(reason):
     return StallEvidence('UNKNOWN', reason)
 
 
-def _totals(text):
-    if type(text) is not str or len(text) > 512:
+def parse_psi_lines(text: str, *, require_full: bool = True) -> dict[str, dict[str, float | int]] | None:
+    """Parse bounded `/proc/pressure/{cpu,memory,io}` text; return None on any anomaly."""
+    if type(text) is not str or not text or len(text) > 512:
         return None
-    rows = {}
+    if any(ch != '\n' and not (' ' <= ch <= '~') for ch in text):
+        return None
+    rows: dict[str, dict[str, float | int]] = {}
     for line in text.splitlines():
         match = _LINE.fullmatch(line)
-        if match is None or match[1] in rows:
+        if match is None:
             return None
-        rows[match[1]] = int(match[2])
-    if len(rows) != 2 or not 0 <= rows['full'] <= rows['some'] < 2**64:
+        kind, avg10_raw, avg60_raw, avg300_raw, total_raw = match.groups()
+        if kind in rows:
+            return None
+        total = int(total_raw)
+        if not 0 <= total < 2**64:
+            return None
+        avgs = (float(avg10_raw), float(avg60_raw), float(avg300_raw))
+        if not all(math.isfinite(v) and 0.0 <= v <= 100.0 for v in avgs):
+            return None
+        rows[kind] = {
+            'avg10': avgs[0],
+            'avg60': avgs[1],
+            'avg300': avgs[2],
+            'total': total,
+        }
+    if 'some' not in rows or (require_full and 'full' not in rows):
         return None
-    return rows['some'], rows['full']
+    if 'full' in rows and any(
+        rows['full'][field] > rows['some'][field]
+        for field in ('avg10', 'avg60', 'avg300', 'total')
+    ):
+        return None
+    return rows
+
+
+def _totals(text):
+    rows = parse_psi_lines(text, require_full=True)
+    if rows is None:
+        return None
+    return rows['some']['total'], rows['full']['total']
 
 
 def reduce_stalls(first, last, *, boot, now_us, max_age_us, max_interval_us):
