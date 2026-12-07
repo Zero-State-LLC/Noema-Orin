@@ -17,9 +17,12 @@ from noema_orin.llama_terminal_receipt import (
     ISSUE_REF,
     SCHEMA_VERSION,
     IsolationViolationError,
+    OomEvidence,
+    _classify_terminal_state,
     main as cli_main,
     run_candidate_command,
     validate_candidate_slot,
+    write_receipt_file,
 )
 from noema_orin.terminal_reservation import TerminalReservationStore, WorkKey
 
@@ -401,13 +404,17 @@ class LlamaTerminalReceiptTests(unittest.TestCase):
             "M01",
             "maint",
             "noema-player@m01",
+            "noema-player@m01.timer",
             "noema-player@m06.service",
             "noema-llama-server",
             "noema-llama-server.service",
+            "noema-llama-server.socket",
+            "foo-noema-llama-server",
             "noema-maint-patrol",
             "noema-players.target",
             "noema-memory-sync",
             "lab-m03-probe",
+            "lab-maint-probe",
             "",
             "bad slot with spaces",
         ]
@@ -424,6 +431,7 @@ class LlamaTerminalReceiptTests(unittest.TestCase):
 
         for bad_cmd in (
             ["systemctl", "--user", "status", "noema-llama-server"],
+            ["/bin/sh", "-c", "systemctl --user list-units"],
             [sys.executable, "-c", "pass", "noema-player@m02"],
             [sys.executable, "-c", "pass", "--unit=noema-player@m03"],
             [sys.executable, "-c", "pass", "noema-llama-server"],
@@ -437,8 +445,10 @@ class LlamaTerminalReceiptTests(unittest.TestCase):
             "import os, sys; "
             "sys.stdout.write('ENV=' + os.environ.get('NOEMA_TOKEN', 'ABSENT') + '\\n'); "
             "sys.stdout.write('NOEMA_TOKEN=tok_supersecret123 Bearer eyJsecretToken999\\n'); "
+            "sys.stdout.write('PASSWD=p_secret_1 COOKIE=sess_secret_2 PRIVATE_KEY=priv_secret_4\\n'); "
             "sys.stdout.write('A' * 25000); "
-            "sys.stderr.write('Authorization: Bearer super_secret_err_tok\\n')"
+            "sys.stderr.write('Authorization: Bearer super_secret_err_tok\\n'); "
+            "sys.stderr.write('Cookie: sid=cookie_hdr_3; theme=dark\\n')"
         )
         with mock.patch.dict(os.environ, {"NOEMA_TOKEN": "parent_live_secret_value"}):
             receipt = run_candidate_command(
@@ -453,10 +463,17 @@ class LlamaTerminalReceiptTests(unittest.TestCase):
         self.assertGreater(receipt.stdout.bytes_total, 25000)
         self.assertIn("ENV=ABSENT", receipt.stdout.preview)
         raw_json = receipt.to_json()
-        self.assertNotIn("parent_live_secret_value", raw_json)
-        self.assertNotIn("tok_supersecret123", raw_json)
-        self.assertNotIn("eyJsecretToken999", raw_json)
-        self.assertNotIn("super_secret_err_tok", raw_json)
+        for leaked in (
+            "parent_live_secret_value",
+            "tok_supersecret123",
+            "eyJsecretToken999",
+            "p_secret_1",
+            "sess_secret_2",
+            "priv_secret_4",
+            "super_secret_err_tok",
+            "cookie_hdr_3",
+        ):
+            self.assertNotIn(leaked, raw_json)
         self.assertIn("[REDACTED]", receipt.stdout.preview)
         self.assertIn("[REDACTED]", receipt.stderr.preview)
 
@@ -537,6 +554,169 @@ class LlamaTerminalReceiptTests(unittest.TestCase):
         self.assertTrue(receipt.stdout.truncated)
         self.assertEqual(receipt.stdout.bytes_captured, 512)
         self.assertGreater(receipt.stdout.bytes_total, 512)
+
+    def _assert_pid_gone(self, pid: int, timeout: float = 2.0) -> None:
+        import time
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.02)
+        self.fail(f"grandchild pid {pid} survived teardown")
+
+    def test_grandchild_holding_stdout_open_and_ignoring_sigterm_does_not_deadlock_or_leak(self) -> None:
+        pid_file = self.root / "grandchild_clean.pid"
+        code = (
+            "import pathlib, subprocess, sys; "
+            "gc = subprocess.Popen([sys.executable, '-c', "
+            "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)']); "
+            "pathlib.Path(sys.argv[1]).write_text(str(gc.pid), encoding='ascii'); "
+            "sys.stdout.write('leader-done\\n'); sys.stdout.flush()"
+        )
+        receipt = run_candidate_command(
+            [sys.executable, "-c", code, str(pid_file)],
+            candidate_slot="candidate-grandchild-clean",
+            timeout_seconds=5.0,
+        )
+        self.assertEqual(receipt.terminal_state, "CLEAN_EXIT")
+        self.assertFalse(receipt.timed_out)
+        self.assertLess(receipt.wall_time_ms, 2500.0)
+        self.assertIn("leader-done", receipt.stdout.preview)
+        gc_pid = int(pid_file.read_text(encoding="ascii").strip())
+        self._assert_pid_gone(gc_pid)
+
+    def test_timeout_graceful_leader_still_kills_grandchild_ignoring_sigterm(self) -> None:
+        pid_file = self.root / "grandchild_timeout.pid"
+        code = (
+            "import pathlib, signal, subprocess, sys, time; "
+            "signal.signal(signal.SIGTERM, lambda s, f: sys.exit(0)); "
+            "gc = subprocess.Popen([sys.executable, '-c', "
+            "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)']); "
+            "pathlib.Path(sys.argv[1]).write_text(str(gc.pid), encoding='ascii'); "
+            "time.sleep(10)"
+        )
+        receipt = run_candidate_command(
+            [sys.executable, "-c", code, str(pid_file)],
+            candidate_slot="candidate-grandchild-timeout",
+            timeout_seconds=0.35,
+            grace_seconds=1.0,
+        )
+        self.assertEqual(receipt.terminal_state, "TIMEOUT")
+        self.assertTrue(receipt.escalation_sent_sigterm)
+        self.assertFalse(receipt.escalation_sent_sigkill)
+        gc_pid = int(pid_file.read_text(encoding="ascii").strip())
+        self._assert_pid_gone(gc_pid)
+
+    def test_stop_event_graceful_sigterm_exit_zero_is_sigterm_and_not_completed_d124(self) -> None:
+        db_path = self.root / "stop_d124.db"
+        store = TerminalReservationStore.initialize(db_path)
+        key = WorkKey("candidate.scope", "llama_cpp_candidate", "gen-1", "req-stop-grace")
+        stop = threading.Event()
+        timer = threading.Timer(0.25, stop.set)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        code = (
+            "import signal, sys, time; "
+            "signal.signal(signal.SIGTERM, lambda s, f: sys.exit(0)); "
+            "time.sleep(10)"
+        )
+        receipt = run_candidate_command(
+            [sys.executable, "-c", code],
+            candidate_slot="candidate-stop-grace-d124",
+            timeout_seconds=5.0,
+            grace_seconds=1.5,
+            stop_event=stop,
+            reservation_store=store,
+            work_key=key,
+        )
+        self.assertEqual(receipt.terminal_state, "SIGTERM")
+        self.assertEqual(receipt.termination_cause, "scheduler_stop_sigterm_graceful_exit")
+        self.assertTrue(receipt.stop_requested)
+        self.assertTrue(receipt.escalation_sent_sigterm)
+        self.assertFalse(receipt.escalation_sent_sigkill)
+        self.assertEqual(receipt.reservation_state, "RUNNING")
+        self.assertEqual(store.status(key), "RUNNING")
+
+    def test_stop_requested_after_unrelated_exit_does_not_fabricate_sigterm(self) -> None:
+        oom_na = OomEvidence(
+            attribution="NOT_APPLICABLE",
+            evidence_grade="NOT_COMPUTABLE",
+            cgroup_events_probed=False,
+            oom_kill_before=None,
+            oom_kill_after=None,
+            oom_kill_delta=None,
+            oom_group_kill_before=None,
+            oom_group_kill_after=None,
+            oom_group_kill_delta=None,
+            probe_error=None,
+        )
+        state, grade, cause, sig_num, sig_name = _classify_terminal_state(
+            returncode=42,
+            timed_out=False,
+            stop_requested=True,
+            sent_sigterm=False,
+            sent_sigkill=False,
+            oom_evidence=oom_na,
+        )
+        self.assertEqual(state, "NONZERO_EXIT")
+        self.assertEqual(grade, "OBSERVED")
+        self.assertEqual(cause, "nonzero_exit")
+        self.assertIsNone(sig_num)
+        self.assertIsNone(sig_name)
+
+        state0, _, cause0, _, _ = _classify_terminal_state(
+            returncode=0,
+            timed_out=False,
+            stop_requested=True,
+            sent_sigterm=False,
+            sent_sigkill=False,
+            oom_evidence=oom_na,
+        )
+        self.assertEqual(state0, "CLEAN_EXIT")
+        self.assertEqual(cause0, "clean_exit")
+
+    def test_fifo_cgroup_and_receipt_paths_reject_without_hanging_and_0644_tightened(self) -> None:
+        cg_fifo = self.root / "memory.events.fifo"
+        rc_fifo = self.root / "receipt.fifo"
+        os.mkfifo(cg_fifo)
+        os.mkfifo(rc_fifo)
+
+        sigkill_cmd = [sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"]
+        receipt = run_candidate_command(
+            sigkill_cmd,
+            candidate_slot="candidate-fifo-cg",
+            timeout_seconds=5.0,
+            cgroup_memory_events_path=cg_fifo,
+        )
+        self.assertEqual(receipt.terminal_state, "SIGKILL_UNATTRIBUTED")
+        self.assertEqual(receipt.evidence_grade, "NOT_COMPUTABLE")
+        self.assertEqual(receipt.oom_evidence.attribution, "NOT_COMPUTABLE")
+        self.assertEqual(receipt.oom_evidence.probe_error, "cgroup_non_regular_file")
+
+        with self.assertRaises(IsolationViolationError):
+            run_candidate_command(
+                [sys.executable, "-c", "pass"],
+                candidate_slot="candidate-fifo-rc",
+                receipt_output_path=rc_fifo,
+            )
+
+        with self.assertRaises(IsolationViolationError):
+            write_receipt_file(rc_fifo, receipt)
+
+        existing = self.root / "preexisting_0644.json"
+        existing.write_text("stale", encoding="utf-8")
+        os.chmod(existing, 0o644)
+        self.assertEqual(stat.S_IMODE(existing.stat().st_mode), 0o644)
+        clean_receipt = run_candidate_command(
+            [sys.executable, "-c", "pass"],
+            candidate_slot="candidate-chmod-tighten",
+            receipt_output_path=existing,
+        )
+        self.assertEqual(stat.S_IMODE(existing.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(existing.read_text(encoding="utf-8")), clean_receipt.to_dict())
 
     def test_cli_main_emits_single_json_receipt(self) -> None:
         buf = io.StringIO()

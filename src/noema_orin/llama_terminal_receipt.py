@@ -29,7 +29,7 @@ import math
 import os
 from pathlib import Path
 import re
-import select
+import selectors
 import signal
 import stat
 import subprocess
@@ -63,7 +63,10 @@ TERMINAL_STATES = frozenset({
 
 _SLOT_RE = re.compile(r"^[A-Za-z0-9._:@-]{1,128}$")
 _RESIDENT_SLOTS = frozenset({"m01", "m02", "m03", "m04", "m05", "m06", "maint"})
-_RESIDENT_SLOT_TOKEN_RE = re.compile(r"(?:^|[@:._/-])m0[1-6](?:$|[@:._/-])", re.IGNORECASE)
+_RESIDENT_SLOT_TOKEN_RE = re.compile(
+    r"(?:^|[@:._/-])(?:m0[1-6]|maint)(?:$|[@:._/-])", re.IGNORECASE
+)
+_UNIT_SUFFIXES = (".service", ".timer", ".target", ".socket")
 _RESIDENT_SERVICE_PREFIXES = (
     "noema-player@",
     "noema-players",
@@ -80,6 +83,9 @@ _FORBIDDEN_ARGV_TOKENS = frozenset({
     "noema-llama-server",
     "noema-memory-sync",
 })
+_SYSTEMCTL_TOKEN_RE = re.compile(r"\bsystemctl\b", re.IGNORECASE)
+_MAX_FINAL_DRAIN_BYTES = 262_144
+_MAX_FINAL_DRAIN_SECONDS = 0.05
 
 _SAFE_ENV_KEYS = frozenset({
     "PATH",
@@ -102,9 +108,10 @@ _SECRET_ENV_KEY_RE = re.compile(
 _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{4,}"), r"\1[REDACTED]"),
     (re.compile(r"(?i)\b(Authorization\s*:\s*)(?:Bearer\s+|Basic\s+)?\S+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)\b(Cookie\s*:\s*)[^\r\n]+"), r"\1[REDACTED]"),
     (
         re.compile(
-            r"(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|AUTH_KEY|CREDENTIAL)\s*[=:]\s*)\S+"
+            r"(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTH_KEY|COOKIE|CREDENTIAL|PRIVATE_KEY)\s*[=:]\s*)\S+"
         ),
         r"\1[REDACTED]",
     ),
@@ -244,11 +251,13 @@ def redact_secrets(text: str) -> str:
 
 def _is_resident_identifier(value: str) -> bool:
     normalized = value.strip().lower()
-    if normalized.endswith(".service"):
-        normalized = normalized[:-8]
+    for suffix in _UNIT_SUFFIXES:
+        if normalized.endswith(suffix):
+            normalized = normalized[: -len(suffix)]
+            break
     if normalized in _RESIDENT_SLOTS:
         return True
-    if any(normalized.startswith(prefix) for prefix in _RESIDENT_SERVICE_PREFIXES):
+    if any(prefix in normalized for prefix in _RESIDENT_SERVICE_PREFIXES):
         return True
     if _RESIDENT_SLOT_TOKEN_RE.search(normalized):
         return True
@@ -273,8 +282,10 @@ def _validate_argv(argv: Sequence[str]) -> tuple[str, ...]:
             raise ValueError("argv entries must be non-empty strings")
         lowered = arg.strip().lower()
         base = os.path.basename(lowered)
-        if base in _FORBIDDEN_ARGV_TOKENS or any(
-            prefix in lowered for prefix in _RESIDENT_SERVICE_PREFIXES
+        if (
+            base in _FORBIDDEN_ARGV_TOKENS
+            or _SYSTEMCTL_TOKEN_RE.search(lowered)
+            or any(prefix in lowered for prefix in _RESIDENT_SERVICE_PREFIXES)
         ):
             raise IsolationViolationError(f"resident_service_reference_forbidden:{base}")
         items.append(arg)
@@ -337,14 +348,17 @@ def _open_parent_dir_nofollow(path: Path) -> tuple[int, str]:
 
 
 def _open_regular_file_nofollow(path: Path) -> int:
-    """Open an existing regular file with strict `O_NOFOLLOW` on every path component."""
+    """Open an existing regular file with strict `O_NOFOLLOW | O_NONBLOCK` on every component."""
     parent_fd, leaf = _open_parent_dir_nofollow(path)
     try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
         try:
-            file_fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent_fd)
+            file_fd = os.open(leaf, flags, dir_fd=parent_fd)
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.EMLINK) or _is_symlink_at(leaf, parent_fd):
                 raise IsolationViolationError("path_symlink_rejected") from None
+            if exc.errno == errno.ENXIO:
+                raise IsolationViolationError("non_regular_file_rejected") from None
             raise
         try:
             st = os.fstat(file_fd)
@@ -431,23 +445,27 @@ def read_cgroup_memory_events(
 
 
 def write_receipt_file(path: Path, receipt: LlamaTerminalReceipt) -> Path:
-    """Write a receipt JSON file with strict `O_NOFOLLOW` on every component and mode 0600."""
+    """Write a receipt JSON file with strict `O_NOFOLLOW | O_NONBLOCK` and enforced mode 0600."""
     target = Path(path)
     parent_fd, leaf = _open_parent_dir_nofollow(target)
     try:
         if _is_symlink_at(leaf, parent_fd):
             raise IsolationViolationError("receipt_path_symlink_rejected")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC
+        flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
         try:
             fd = os.open(leaf, flags, 0o600, dir_fd=parent_fd)
         except OSError as exc:
             if exc.errno in (errno.ELOOP, errno.EMLINK) or _is_symlink_at(leaf, parent_fd):
                 raise IsolationViolationError("receipt_path_symlink_rejected") from None
+            if exc.errno == errno.ENXIO:
+                raise IsolationViolationError("receipt_non_regular_file_rejected") from None
             raise
         try:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
                 raise IsolationViolationError("receipt_non_regular_file_rejected")
+            os.fchmod(fd, 0o600)
+            os.ftruncate(fd, 0)
             data = (receipt.to_json() + "\n").encode("utf-8")
             view = memoryview(data)
             while view:
@@ -510,6 +528,19 @@ def _signal_name_for(signum: int) -> str:
         return f"SIG{signum}"
 
 
+def _leader_has_exited(proc: subprocess.Popen[bytes]) -> bool:
+    """Check whether the leader exited without reaping it (prevents PID reuse before pgid kill)."""
+    if proc.returncode is not None:
+        return True
+    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+        try:
+            info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            return info is not None
+        except ChildProcessError:
+            return True
+    return proc.poll() is not None
+
+
 def _drain_pipes_until(
     proc: subprocess.Popen[bytes],
     stdout_collector: _BoundedStreamCollector,
@@ -518,65 +549,72 @@ def _drain_pipes_until(
     deadline: float,
     stop_event: threading.Event | None = None,
 ) -> tuple[bool, bool]:
-    """Drain stdout/stderr non-blockingly until exit, deadline, or stop_event.
+    """Drain stdout/stderr non-blockingly until leader exit, deadline, or stop_event.
 
-    Returns `(timed_out, stop_requested)`.
+    Returns `(timed_out, stop_requested)`. Uses `selectors.DefaultSelector` to avoid
+    the 1024-FD `select.select` ceiling and checks `_leader_has_exited(proc)` so an
+    inherited grandchild pipe cannot deadlock or misclassify leader exit as TIMEOUT.
     """
     assert proc.stdout is not None and proc.stderr is not None
     out_fd = proc.stdout.fileno()
     err_fd = proc.stderr.fileno()
     os.set_blocking(out_fd, False)
     os.set_blocking(err_fd, False)
-    open_fds: dict[int, _BoundedStreamCollector] = {
-        out_fd: stdout_collector,
-        err_fd: stderr_collector,
-    }
 
-    while True:
-        if stop_event is not None and stop_event.is_set():
-            return False, True
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return True, False
-        if not open_fds:
-            if proc.poll() is not None:
+    with selectors.DefaultSelector() as sel:
+        sel.register(out_fd, selectors.EVENT_READ, stdout_collector)
+        sel.register(err_fd, selectors.EVENT_READ, stderr_collector)
+        while True:
+            if stop_event is not None and stop_event.is_set():
+                return False, True
+            if _leader_has_exited(proc):
                 return False, False
-            time.sleep(min(_POLL_SECONDS, remaining))
-            continue
-
-        ready, _, _ = select.select(list(open_fds), [], [], min(_POLL_SECONDS, remaining))
-        for fd in ready:
-            try:
-                chunk = os.read(fd, 4096)
-            except BlockingIOError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True, False
+            if not sel.get_map():
+                time.sleep(min(_POLL_SECONDS, remaining))
                 continue
-            except OSError:
-                chunk = b""
-            if not chunk:
-                open_fds.pop(fd, None)
-            else:
-                open_fds[fd].feed(chunk)
-        if not open_fds and proc.poll() is not None:
-            return False, False
+
+            events = sel.select(timeout=min(_POLL_SECONDS, remaining))
+            for key, _ in events:
+                fd = key.fd
+                collector = key.data
+                try:
+                    chunk = os.read(fd, 4096)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    sel.unregister(fd)
+                else:
+                    collector.feed(chunk)
 
 
 def _drain_remaining_nonblocking(
     proc: subprocess.Popen[bytes],
     stdout_collector: _BoundedStreamCollector,
     stderr_collector: _BoundedStreamCollector,
+    *,
+    max_bytes: int = _MAX_FINAL_DRAIN_BYTES,
+    max_seconds: float = _MAX_FINAL_DRAIN_SECONDS,
 ) -> None:
-    """Best-effort final drain of buffered pipe bytes after child exit."""
+    """Bounded non-blocking drain of buffered pipe bytes after child exit."""
+    deadline = time.monotonic() + max_seconds
     for stream, collector in ((proc.stdout, stdout_collector), (proc.stderr, stderr_collector)):
         if stream is None or stream.closed:
             continue
         fd = stream.fileno()
-        while True:
+        drained = 0
+        while drained < max_bytes and time.monotonic() < deadline:
             try:
-                chunk = os.read(fd, 4096)
+                chunk = os.read(fd, min(4096, max_bytes - drained))
             except (BlockingIOError, OSError):
                 break
             if not chunk:
                 break
+            drained += len(chunk)
             collector.feed(chunk)
 
 
@@ -721,10 +759,33 @@ def _classify_terminal_state(
 
     if stop_requested:
         if sent_sigkill:
-            return "SIGKILL_UNATTRIBUTED", "OBSERVED", "scheduler_stop_sigkill_escalation", sig_num, sig_name
-        if returncode == 0:
-            return "CLEAN_EXIT", "OBSERVED", "clean_exit_during_stop", None, None
-        return "SIGTERM", "OBSERVED", "scheduler_stop_sigterm", int(signal.SIGTERM), "SIGTERM"
+            return (
+                "SIGKILL_UNATTRIBUTED",
+                "OBSERVED",
+                "scheduler_stop_sigkill_escalation",
+                sig_num,
+                sig_name,
+            )
+        if sent_sigterm:
+            if returncode == 0:
+                # Candidate caught SIGTERM and exited 0: attribute SIGTERM, never CLEAN_EXIT/COMPLETED (D-124).
+                return (
+                    "SIGTERM",
+                    "OBSERVED",
+                    "scheduler_stop_sigterm_graceful_exit",
+                    int(signal.SIGTERM),
+                    "SIGTERM",
+                )
+            if returncode in (-int(signal.SIGTERM), 128 + int(signal.SIGTERM)):
+                return (
+                    "SIGTERM",
+                    "OBSERVED",
+                    "scheduler_stop_sigterm",
+                    int(signal.SIGTERM),
+                    "SIGTERM",
+                )
+        # If stop was requested after the child already exited (not sent_sigterm) or the
+        # child exited with an unrelated status/signal, classify honestly from returncode.
 
     if returncode == 0:
         return "CLEAN_EXIT", "OBSERVED", "clean_exit", None, None
@@ -801,8 +862,15 @@ def run_candidate_command(
     if receipt_path is not None:
         parent_fd, leaf = _open_parent_dir_nofollow(receipt_path)
         try:
-            if _is_symlink_at(leaf, parent_fd):
-                raise IsolationViolationError("receipt_path_symlink_rejected")
+            try:
+                st = os.lstat(leaf, dir_fd=parent_fd)
+            except FileNotFoundError:
+                st = None
+            if st is not None:
+                if stat.S_ISLNK(st.st_mode):
+                    raise IsolationViolationError("receipt_path_symlink_rejected")
+                if not stat.S_ISREG(st.st_mode):
+                    raise IsolationViolationError("receipt_non_regular_file_rejected")
         finally:
             os.close(parent_fd)
 
@@ -842,27 +910,29 @@ def run_candidate_command(
             stop_event=stop_event,
         )
 
-        if (timed_out or stop_requested) and proc.poll() is None:
-            sent_sigterm = _signal_process_group(proc, signal.SIGTERM)
-            if grace > 0 and proc.poll() is None:
-                _drain_pipes_until(
-                    proc,
-                    stdout_collector,
-                    stderr_collector,
-                    deadline=time.monotonic() + grace,
-                    stop_event=None,
-                )
-            if proc.poll() is None:
-                sent_sigkill = _signal_process_group(proc, signal.SIGKILL)
-                proc.wait()
-
+        if timed_out or stop_requested:
+            if not _leader_has_exited(proc):
+                sent_sigterm = _signal_process_group(proc, signal.SIGTERM)
+                if grace > 0 and not _leader_has_exited(proc):
+                    _drain_pipes_until(
+                        proc,
+                        stdout_collector,
+                        stderr_collector,
+                        deadline=time.monotonic() + grace,
+                        stop_event=None,
+                    )
+                if not _leader_has_exited(proc):
+                    sent_sigkill = _signal_process_group(proc, signal.SIGKILL)
+        # Unconditionally terminate any surviving grandchildren in the isolated process
+        # group BEFORE reaping the leader (prevents PID-reuse races and orphan leaks).
+        _signal_process_group(proc, signal.SIGKILL)
         if proc.returncode is None:
             proc.wait()
         _drain_remaining_nonblocking(proc, stdout_collector, stderr_collector)
     finally:
         if proc is not None:
-            if proc.poll() is None:
-                _signal_process_group(proc, signal.SIGKILL)
+            _signal_process_group(proc, signal.SIGKILL)
+            if proc.returncode is None:
                 proc.wait()
             if proc.stdout is not None:
                 proc.stdout.close()
@@ -880,7 +950,7 @@ def run_candidate_command(
 
     is_sigkill = (
         not timed_out
-        and not stop_requested
+        and not sent_sigkill
         and returncode in (-int(signal.SIGKILL), 128 + int(signal.SIGKILL))
     )
     oom_evidence = _evaluate_oom_evidence(
