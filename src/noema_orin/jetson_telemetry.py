@@ -270,19 +270,14 @@ def _map_open_error(exc: OSError) -> str:
     return "unreadable"
 
 
-def _open_dir_no_follow(path: Path, *, parent_fd: int | None = None) -> tuple[int | None, str]:
+def _open_dir_step(name: str, *, dir_fd: int | None) -> tuple[int | None, str]:
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
-        if parent_fd is None:
-            if ".." in path.parts:
-                return None, "invalid_path"
-            fd = os.open(path, flags)
-        else:
-            fd = os.open(path.name, flags, dir_fd=parent_fd)
+        fd = os.open(name, flags) if dir_fd is None else os.open(name, flags, dir_fd=dir_fd)
         return fd, "ok"
     except NotADirectoryError:
         try:
-            st = os.lstat(path) if parent_fd is None else os.lstat(path.name, dir_fd=parent_fd)
+            st = os.lstat(name) if dir_fd is None else os.lstat(name, dir_fd=dir_fd)
             if stat.S_ISLNK(st.st_mode):
                 return None, "symlink_rejected"
         except OSError:
@@ -290,6 +285,32 @@ def _open_dir_no_follow(path: Path, *, parent_fd: int | None = None) -> tuple[in
         return None, "not_directory"
     except OSError as exc:
         return None, _map_open_error(exc)
+
+
+def _open_dir_no_follow(path: Path, *, parent_fd: int | None = None) -> tuple[int | None, str]:
+    if ".." in path.parts:
+        return None, "invalid_path"
+    if parent_fd is not None:
+        if path.is_absolute() or len(path.parts) != 1:
+            return None, "invalid_path"
+        return _open_dir_step(path.parts[0], dir_fd=parent_fd)
+
+    if path.is_absolute():
+        cur_fd, reason = _open_dir_step(path.anchor, dir_fd=None)
+        parts = path.parts[1:]
+    else:
+        cur_fd, reason = _open_dir_step(".", dir_fd=None)
+        parts = path.parts
+    if cur_fd is None:
+        return None, reason
+
+    for part in parts:
+        next_fd, reason = _open_dir_step(part, dir_fd=cur_fd)
+        os.close(cur_fd)
+        if next_fd is None:
+            return None, reason
+        cur_fd = next_fd
+    return cur_fd, "ok"
 
 
 def _read_regular_no_follow(
@@ -336,18 +357,23 @@ def _read_path_no_follow(path: Path, *, max_bytes: int = _KERNEL_CONFIG_LIMIT) -
 
 def _decode_kernel_config(raw: bytes) -> tuple[str | None, str]:
     if raw.startswith(b"\x1f\x8b"):
+        out = bytearray()
+        remaining = raw
         try:
-            dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
-            out = dec.decompress(raw, _KERNEL_CONFIG_LIMIT + 1)
-            if len(out) <= _KERNEL_CONFIG_LIMIT:
-                out += dec.flush(_KERNEL_CONFIG_LIMIT + 1 - len(out))
-            if len(out) > _KERNEL_CONFIG_LIMIT or dec.unconsumed_tail:
-                return None, "too_large"
-            if not dec.eof:
-                return None, "malformed"
-            raw = out
+            while remaining:
+                budget = _KERNEL_CONFIG_LIMIT + 1 - len(out)
+                dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                out.extend(dec.decompress(remaining, budget))
+                if len(out) <= _KERNEL_CONFIG_LIMIT:
+                    out.extend(dec.flush(_KERNEL_CONFIG_LIMIT + 1 - len(out)))
+                if len(out) > _KERNEL_CONFIG_LIMIT or dec.unconsumed_tail:
+                    return None, "too_large"
+                if not dec.eof:
+                    return None, "malformed"
+                remaining = dec.unused_data
         except zlib.error:
             return None, "malformed"
+        raw = bytes(out)
     try:
         text = raw.decode("utf-8", errors="strict")
     except UnicodeDecodeError:

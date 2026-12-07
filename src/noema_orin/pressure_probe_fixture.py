@@ -62,7 +62,10 @@ def parse_psi_lines(text: str, *, require_full: bool = True) -> dict[str, dict[s
         }
     if 'some' not in rows or (require_full and 'full' not in rows):
         return None
-    if 'full' in rows and rows['full']['total'] > rows['some']['total']:
+    if 'full' in rows and any(
+        rows['full'][field] > rows['some'][field]
+        for field in ('avg10', 'avg60', 'avg300', 'total')
+    ):
         return None
     return rows
 

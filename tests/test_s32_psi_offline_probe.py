@@ -204,6 +204,44 @@ class S32PsiOfflineProbeTests(unittest.TestCase):
             self.assertEqual(r5["config_psi"], _NC)
             self.assertEqual(r5["config_reason"], "symlink_rejected")
 
+            # 5. Symlinked intermediate ancestor component in proc_root & kernel_config_path
+            nested_parent = base / "nested_parent"
+            nested_proc = nested_parent / "proc"
+            nested_proc.mkdir(parents=True)
+            _populate_valid_proc(nested_proc)
+            nested_cfg_dir = nested_parent / "cfg_sub"
+            nested_cfg_dir.mkdir()
+            (nested_cfg_dir / "kernel.config").write_text("CONFIG_PSI=y\n", encoding="utf-8")
+
+            # Direct non-symlink nested paths qualify
+            r_nested_ok = qualify_psi_kernel(
+                proc_root=nested_proc,
+                kernel_config_path=nested_cfg_dir / "kernel.config",
+            )
+            self.assertEqual(r_nested_ok["claim_label"], "OBSERVED")
+            self.assertTrue(r_nested_ok["psi_kernel_qualified"])
+
+            # Symlinked intermediate ancestor in proc_root fails closed
+            sym_ancestor = base / "sym_ancestor"
+            sym_ancestor.symlink_to(nested_parent, target_is_directory=True)
+            r6 = qualify_psi_kernel(proc_root=sym_ancestor / "proc")
+            self.assertEqual(r6["claim_label"], _NC)
+            self.assertFalse(r6["psi_kernel_qualified"])
+            self.assertEqual(r6["config_psi"], _NC)
+            for name in ("cpu", "memory", "io"):
+                self.assertEqual(r6["resources"][name]["status"], _NC)
+                self.assertEqual(r6["resources"][name]["reason"], "symlink_rejected")
+
+            # Symlinked intermediate ancestor in kernel_config_path fails closed
+            r7 = qualify_psi_kernel(
+                proc_root=real_proc,
+                kernel_config_path=sym_ancestor / "cfg_sub" / "kernel.config",
+            )
+            self.assertEqual(r7["claim_label"], _NC)
+            self.assertFalse(r7["psi_kernel_qualified"])
+            self.assertEqual(r7["config_psi"], _NC)
+            self.assertEqual(r7["config_reason"], "symlink_rejected")
+
     def test_permission_denied_non_regular_file_and_oversized_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
@@ -269,6 +307,9 @@ class S32PsiOfflineProbeTests(unittest.TestCase):
             "some avg10=0.00 avg60=0.00 avg300=0.00 total=NaN\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
             f"some avg10=0.00 avg60=0.00 avg300=0.00 total={2**64}\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
             "some avg10=0.00 avg60=0.00 avg300=0.00 total=10\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=20\n",
+            "some avg10=0.10 avg60=0.50 avg300=0.50 total=100\nfull avg10=0.20 avg60=0.10 avg300=0.10 total=50\n",
+            "some avg10=0.50 avg60=0.10 avg300=0.50 total=100\nfull avg10=0.10 avg60=0.20 avg300=0.10 total=50\n",
+            "some avg10=0.50 avg60=0.50 avg300=0.10 total=100\nfull avg10=0.10 avg60=0.10 avg300=0.20 total=50\n",
             "some avg10=0.00 avg60=0.00 avg300=0.00 total=10\n",  # missing full for memory/io
             "some avg10=0.00 avg60=0.00 avg300=0.00 total=10\r\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=5\r\n",
             "some avg10=0.00 avg60=0.00 avg300=0.00 total=10\x00\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=5\n",
@@ -301,11 +342,23 @@ class S32PsiOfflineProbeTests(unittest.TestCase):
                 self.assertEqual(sample["psi_some_pct"], _NC)
                 self.assertEqual(sample["psi_full_pct"], _NC)
 
-        # cpu-specific invalid payloads (missing some, negative, NaN)
-        for bad_cpu in ("", "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n", "some avg10=-0.01 avg60=0.00 avg300=0.00 total=0\n"):
+        # cpu-specific invalid payloads (missing some, negative, NaN, full avg > some avg)
+        for bad_cpu in (
+            "",
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+            "some avg10=-0.01 avg60=0.00 avg300=0.00 total=0\n",
+            "some avg10=0.10 avg60=0.10 avg300=0.10 total=100\nfull avg10=0.11 avg60=0.10 avg300=0.10 total=50\n",
+        ):
             self.assertIsNone(parse_psi_lines(bad_cpu, require_full=False))
 
-        # Corrupt gzip & conflicting config lines fail closed
+        # Exact equality full == some across all avg windows & total is valid
+        equal_psi = (
+            "some avg10=1.25 avg60=0.50 avg300=0.25 total=100\n"
+            "full avg10=1.25 avg60=0.50 avg300=0.25 total=100\n"
+        )
+        self.assertIsNotNone(parse_psi_lines(equal_psi, require_full=True))
+
+        # Corrupt gzip, trailing garbage, concatenated conflicting/oversized gzip & conflicting config lines fail closed
         with tempfile.TemporaryDirectory() as tmp:
             proc = Path(tmp).resolve() / "proc"
             proc.mkdir()
@@ -321,6 +374,47 @@ class S32PsiOfflineProbeTests(unittest.TestCase):
             self.assertEqual(r_conflict["config_psi"], _NC)
             self.assertEqual(r_conflict["config_reason"], "malformed")
             self.assertFalse(r_conflict["psi_kernel_qualified"])
+
+            # Concatenated gzip members with conflicting CONFIG_PSI values fail closed
+            (proc / "config.gz").write_bytes(
+                gzip.compress(b"CONFIG_PSI=y\n") + gzip.compress(b"CONFIG_PSI=n\n")
+            )
+            r_concat_conflict = qualify_psi_kernel(proc_root=proc)
+            self.assertEqual(r_concat_conflict["claim_label"], _NC)
+            self.assertEqual(r_concat_conflict["config_psi"], _NC)
+            self.assertEqual(r_concat_conflict["config_reason"], "malformed")
+            self.assertFalse(r_concat_conflict["psi_kernel_qualified"])
+
+            # Valid gzip member followed by trailing corrupt or truncated bytes fails closed
+            for trailing in (b"trailing_corrupt_bytes", b"\x00", b"\x1f"):
+                with self.subTest(trailing=trailing):
+                    (proc / "config.gz").write_bytes(gzip.compress(b"CONFIG_PSI=y\n") + trailing)
+                    r_trailing = qualify_psi_kernel(proc_root=proc)
+                    self.assertEqual(r_trailing["claim_label"], _NC)
+                    self.assertEqual(r_trailing["config_psi"], _NC)
+                    self.assertEqual(r_trailing["config_reason"], "malformed")
+                    self.assertFalse(r_trailing["psi_kernel_qualified"])
+
+            # Valid concatenated gzip members within aggregate limit qualify as OBSERVED
+            (proc / "config.gz").write_bytes(
+                gzip.compress(b"# kernel config part 1\n") + gzip.compress(b"CONFIG_PSI=y\n")
+            )
+            r_concat_ok = qualify_psi_kernel(proc_root=proc)
+            self.assertEqual(r_concat_ok["claim_label"], "OBSERVED")
+            self.assertEqual(r_concat_ok["config_psi"], "y")
+            self.assertEqual(r_concat_ok["config_reason"], "ok")
+            self.assertTrue(r_concat_ok["psi_kernel_qualified"])
+
+            # Concatenated gzip members exceeding aggregate uncompressed limit fail closed as too_large
+            half_plus = b"#" * (1024 * 1024 + 512) + b"\n"
+            (proc / "config.gz").write_bytes(
+                gzip.compress(b"CONFIG_PSI=y\n" + half_plus) + gzip.compress(half_plus)
+            )
+            r_concat_big = qualify_psi_kernel(proc_root=proc)
+            self.assertEqual(r_concat_big["claim_label"], _NC)
+            self.assertEqual(r_concat_big["config_psi"], _NC)
+            self.assertEqual(r_concat_big["config_reason"], "too_large")
+            self.assertFalse(r_concat_big["psi_kernel_qualified"])
 
     def test_cli_and_receipt_emit_zero_secrets_or_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -364,6 +458,24 @@ class S32PsiOfflineProbeTests(unittest.TestCase):
             self.assertEqual(doc_bad["resources"]["memory"]["reason"], "malformed")
             self.assertNotIn("TOP_SECRET_KEY_123", p_bad.stdout)
             self.assertNotIn("Bearer", p_bad.stdout)
+
+
+def test_pytest_tmp_path_passes_and_symlink_ancestor_fails_closed(tmp_path: Path) -> None:
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    _populate_valid_proc(proc)
+    ok = qualify_psi_kernel(proc_root=proc)
+    assert ok["claim_label"] == "OBSERVED"
+    assert ok["psi_kernel_qualified"] is True
+
+    link_parent = tmp_path / "link"
+    link_parent.symlink_to(tmp_path, target_is_directory=True)
+    bad = qualify_psi_kernel(proc_root=link_parent / "proc")
+    assert bad["claim_label"] == _NC
+    assert bad["psi_kernel_qualified"] is False
+    for name in ("cpu", "memory", "io"):
+        assert bad["resources"][name]["status"] == _NC
+        assert bad["resources"][name]["reason"] == "symlink_rejected"
 
 
 if __name__ == "__main__":
