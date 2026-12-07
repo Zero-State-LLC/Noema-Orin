@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -717,6 +719,91 @@ class LlamaTerminalReceiptTests(unittest.TestCase):
         )
         self.assertEqual(stat.S_IMODE(existing.stat().st_mode), 0o600)
         self.assertEqual(json.loads(existing.read_text(encoding="utf-8")), clean_receipt.to_dict())
+
+    def test_json_formatted_credentials_are_redacted(self) -> None:
+        code = (
+            "import json, sys; "
+            "sys.stdout.write(json.dumps({"
+            "'api_key': 'example-private-value-123456', "
+            "'token': 'secret-tok-999', "
+            "'nested': {'password': 'json-pass-value'}"
+            "}) + '\\n'); "
+            "sys.stderr.write(\"{'client_secret': 'single-quoted-sec-777'}\\n\")"
+        )
+        receipt = run_candidate_command(
+            [sys.executable, "-c", code],
+            candidate_slot="candidate-json-redact",
+            timeout_seconds=5.0,
+        )
+        self.assertEqual(receipt.terminal_state, "CLEAN_EXIT")
+        raw_json = receipt.to_json()
+        for secret in (
+            "example-private-value-123456",
+            "secret-tok-999",
+            "json-pass-value",
+            "single-quoted-sec-777",
+        ):
+            self.assertNotIn(secret, raw_json)
+        parsed_preview = json.loads(receipt.stdout.preview)
+        self.assertEqual(parsed_preview["api_key"], "[REDACTED]")
+        self.assertEqual(parsed_preview["token"], "[REDACTED]")
+        self.assertEqual(parsed_preview["nested"]["password"], "[REDACTED]")
+        self.assertIn("[REDACTED]", receipt.stderr.preview)
+
+    def test_cli_sigterm_routes_through_stop_event_and_terminates_child(self) -> None:
+        child_pid_file = self.root / "cli_child.pid"
+        child_code = (
+            "import os, pathlib, time, sys; "
+            "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()), encoding='ascii'); "
+            "time.sleep(30)"
+        )
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+        cli_proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "noema_orin.llama_terminal_receipt",
+                "--candidate-slot",
+                "candidate-cli-sigterm",
+                "--timeout",
+                "10",
+                "--grace",
+                "1.0",
+                "--",
+                sys.executable,
+                "-c",
+                child_code,
+                str(child_pid_file),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        try:
+            deadline = time.monotonic() + 5.0
+            while not child_pid_file.exists() or not child_pid_file.read_text(encoding="ascii").strip():
+                if time.monotonic() >= deadline:
+                    self.fail("child process did not write pid file in time")
+                time.sleep(0.02)
+            child_pid = int(child_pid_file.read_text(encoding="ascii").strip())
+
+            cli_proc.send_signal(signal.SIGTERM)
+            stdout, stderr = cli_proc.communicate(timeout=5.0)
+        finally:
+            if cli_proc.poll() is None:
+                cli_proc.kill()
+                cli_proc.wait()
+
+        self.assertEqual(cli_proc.returncode, 1, msg=f"stderr={stderr!r}")
+        lines = stdout.strip().splitlines()
+        self.assertEqual(len(lines), 1, msg=f"stdout={stdout!r}, stderr={stderr!r}")
+        payload = json.loads(lines[0])
+        self.assertEqual(payload["terminal_state"], "SIGTERM")
+        self.assertTrue(payload["stop_requested"])
+        self.assertTrue(payload["escalation_sent_sigterm"])
+        self.assertEqual(payload["termination_cause"], "scheduler_stop_sigterm")
+        self._assert_pid_gone(child_pid)
 
     def test_cli_main_emits_single_json_receipt(self) -> None:
         buf = io.StringIO()

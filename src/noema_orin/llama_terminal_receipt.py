@@ -111,7 +111,13 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)\b(Cookie\s*:\s*)[^\r\n]+"), r"\1[REDACTED]"),
     (
         re.compile(
-            r"(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTH_KEY|COOKIE|CREDENTIAL|PRIVATE_KEY)\s*[=:]\s*)\S+"
+            r"""(?i)(["']?[A-Z0-9_-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTH_KEY|COOKIE|CREDENTIAL|PRIVATE_KEY|AUTHORIZATION)["']?\s*[=:]\s*)(["'])(?:\\.|(?!\2).)*\2"""
+        ),
+        r"\1\2[REDACTED]\2",
+    ),
+    (
+        re.compile(
+            r"""(?i)(["']?[A-Z0-9_-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|AUTH_KEY|COOKIE|CREDENTIAL|PRIVATE_KEY)["']?\s*[=:]\s*)[^\s"',}]+"""
         ),
         r"\1[REDACTED]",
     ),
@@ -1033,15 +1039,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not cmd:
         parser.error("candidate command is required after `--`")
 
-    receipt = run_candidate_command(
-        cmd,
-        candidate_slot=args.candidate_slot,
-        timeout_seconds=args.timeout,
-        grace_seconds=args.grace,
-        max_output_bytes=args.max_output_bytes,
-        cgroup_memory_events_path=args.cgroup_memory_events,
-        receipt_output_path=args.receipt_out,
-    )
+    stop_event = threading.Event()
+    prev_sigterm = None
+    prev_sigint = None
+    is_main_thread = threading.current_thread() is threading.main_thread()
+
+    def _handle_stop(signum: int, frame: Any) -> None:
+        stop_event.set()
+
+    if is_main_thread:
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+        prev_sigint = signal.getsignal(signal.SIGINT)
+        signal.signal(signal.SIGTERM, _handle_stop)
+        signal.signal(signal.SIGINT, _handle_stop)
+
+    try:
+        receipt = run_candidate_command(
+            cmd,
+            candidate_slot=args.candidate_slot,
+            timeout_seconds=args.timeout,
+            grace_seconds=args.grace,
+            max_output_bytes=args.max_output_bytes,
+            cgroup_memory_events_path=args.cgroup_memory_events,
+            receipt_output_path=args.receipt_out,
+            stop_event=stop_event,
+        )
+    finally:
+        if is_main_thread:
+            if prev_sigterm is not None:
+                signal.signal(signal.SIGTERM, prev_sigterm)
+            if prev_sigint is not None:
+                signal.signal(signal.SIGINT, prev_sigint)
     sys.stdout.write(receipt.to_json() + "\n")
     return 0 if receipt.terminal_state == "CLEAN_EXIT" else 1
 
