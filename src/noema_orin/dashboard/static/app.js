@@ -975,9 +975,11 @@ function buildQualificationStrip(qh) {
   const trObserved = tr.evidence_grade === "OBSERVED";
   const trState = String(tr.terminal_state || "NOT_COMPUTABLE");
   const trOom = String(tr.oom_attribution || "NOT_COMPUTABLE");
+  const trOomNonCrit = /^(NOT_COMPUTABLE|NOT_APPLICABLE|NO_OOM_DELTA_OBSERVED|NONE|FALSE|0|NO|UNLIKELY)$/i.test(trOom);
+  const trOomCrit = !trOomNonCrit && /OOM|KILL|CORROBORATED|CGROUP|KERNEL|TRUE/i.test(trOom);
   const trCrit = trObserved && (
     /OOM|FAIL|CRASH|KILL|ABORT|TIMEOUT/i.test(trState) ||
-    (trOom !== "NOT_COMPUTABLE" && !/^(none|false|0|no)$/i.test(trOom))
+    trOomCrit
   );
   const trItem = el("div", { class: "qual-item" });
   trItem.append(el("span", { class: "qual-lbl" }, "TERM RECEIPT"));

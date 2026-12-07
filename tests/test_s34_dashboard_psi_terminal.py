@@ -219,7 +219,7 @@ class S34DashboardPsiTerminalTests(unittest.TestCase):
         self.assertEqual(missing["terminal_state"], _NC)
         self.assertEqual(missing["reason_code"], "missing")
 
-        # 2. Symlink rejected (O_NOFOLLOW)
+        # 2. Symlink rejected (O_NOFOLLOW) — both leaf symlink and intermediate directory symlink
         real_file = self.base / "real.json"
         real_file.write_text(json.dumps({"evidence_grade": "OBSERVED", "terminal_state": "COMPLETED"}), encoding="utf-8")
         sym_file = self.base / "sym.json"
@@ -229,7 +229,20 @@ class S34DashboardPsiTerminalTests(unittest.TestCase):
         self.assertEqual(sym["terminal_state"], _NC)
         self.assertEqual(sym["reason_code"], "symlink_rejected")
 
-        # 3. Directory rejected (S_ISREG)
+        real_dir = self.base / "real_dir"
+        real_dir.mkdir()
+        (real_dir / "receipt.json").write_text(
+            json.dumps({"evidence_grade": "OBSERVED", "terminal_state": "COMPLETED"}),
+            encoding="utf-8",
+        )
+        link_dir = self.base / "link_dir"
+        link_dir.symlink_to(real_dir)
+        inter_sym = read_terminal_receipt_summary(link_dir / "receipt.json")
+        self.assertEqual(inter_sym["evidence_grade"], _NC)
+        self.assertEqual(inter_sym["terminal_state"], _NC)
+        self.assertEqual(inter_sym["reason_code"], "symlink_rejected")
+
+        # 3. Directory and FIFO rejected (S_ISREG / ENXIO non-blocking)
         sub_dir = self.base / "receipt_dir"
         sub_dir.mkdir()
         dir_res = read_terminal_receipt_summary(sub_dir)
@@ -237,10 +250,22 @@ class S34DashboardPsiTerminalTests(unittest.TestCase):
         self.assertEqual(dir_res["terminal_state"], _NC)
         self.assertEqual(dir_res["reason_code"], "not_regular_file")
 
-        # 4. Path traversal rejected
+        fifo_path = self.base / "receipt.fifo"
+        os.mkfifo(fifo_path)
+        fifo_res = read_terminal_receipt_summary(fifo_path)
+        self.assertEqual(fifo_res["evidence_grade"], _NC)
+        self.assertEqual(fifo_res["terminal_state"], _NC)
+        self.assertEqual(fifo_res["reason_code"], "not_regular_file")
+
+        # 4. Path traversal and NUL-byte path rejected without raising ValueError
         trav = read_terminal_receipt_summary(self.base / ".." / "real.json")
         self.assertEqual(trav["evidence_grade"], _NC)
         self.assertEqual(trav["reason_code"], "invalid_path")
+
+        nul_res = read_terminal_receipt_summary(f"{self.base}/receipt\x00.json")
+        self.assertEqual(nul_res["evidence_grade"], _NC)
+        self.assertEqual(nul_res["terminal_state"], _NC)
+        self.assertEqual(nul_res["reason_code"], "invalid_path")
 
         # 5. Oversized file rejected (> 64 KiB)
         big_file = self.base / "big.json"
@@ -266,6 +291,78 @@ class S34DashboardPsiTerminalTests(unittest.TestCase):
             self.assertEqual(res["terminal_state"], _NC, f"case {idx} must fail closed")
             self.assertEqual(res["reason_code"], "malformed", f"case {idx} reason_code")
 
+    def test_s30_schema_clean_exit_and_oom_kill_receipts(self):
+        clean_path = self.base / "s30_clean_exit.json"
+        clean_path.write_text(
+            json.dumps(
+                {
+                    "evidence_grade": "OBSERVED",
+                    "terminal_state": "CLEAN_EXIT",
+                    "termination_cause": "exit_0",
+                    "candidate_slot": "cand@01",
+                    "oom_evidence": {"attribution": "NOT_APPLICABLE"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        clean_res = read_terminal_receipt_summary(clean_path)
+        self.assertEqual(
+            clean_res,
+            {
+                "evidence_grade": "OBSERVED",
+                "terminal_state": "CLEAN_EXIT",
+                "termination_cause": "exit_0",
+                "candidate_slot": "cand@01",
+                "oom_attribution": "NOT_APPLICABLE",
+                "reason_code": "ok",
+            },
+        )
+
+        no_delta_path = self.base / "s30_no_delta.json"
+        long_slot = "cand@slot:" + ("a" * 118)  # exactly 128 chars
+        no_delta_path.write_text(
+            json.dumps(
+                {
+                    "evidence_grade": "OBSERVED",
+                    "terminal_state": "CLEAN_EXIT",
+                    "termination_cause": "exit_0",
+                    "candidate_slot": long_slot,
+                    "oom_evidence": {"attribution": "NO_OOM_DELTA_OBSERVED"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        no_delta_res = read_terminal_receipt_summary(no_delta_path)
+        self.assertEqual(no_delta_res["evidence_grade"], "OBSERVED")
+        self.assertEqual(no_delta_res["candidate_slot"], long_slot)
+        self.assertEqual(no_delta_res["oom_attribution"], "NO_OOM_DELTA_OBSERVED")
+
+        oom_path = self.base / "s30_oom_kill.json"
+        oom_path.write_text(
+            json.dumps(
+                {
+                    "evidence_grade": "OBSERVED",
+                    "terminal_state": "OOM_KILL",
+                    "termination_cause": "sigkill_oom",
+                    "candidate_slot": "cand@02",
+                    "oom_evidence": {"attribution": "OOM_KILL_CORROBORATED"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        oom_res = read_terminal_receipt_summary(oom_path)
+        self.assertEqual(
+            oom_res,
+            {
+                "evidence_grade": "OBSERVED",
+                "terminal_state": "OOM_KILL",
+                "termination_cause": "sigkill_oom",
+                "candidate_slot": "cand@02",
+                "oom_attribution": "OOM_KILL_CORROBORATED",
+                "reason_code": "ok",
+            },
+        )
+
     def test_static_ui_zero_innerhtml_zero_animations_and_renders_indicators(self):
         app_js = (REPO / "src/noema_orin/dashboard/static/app.js").read_text(encoding="utf-8")
         index_html = (REPO / "src/noema_orin/dashboard/static/index.html").read_text(encoding="utf-8")
@@ -281,6 +378,9 @@ class S34DashboardPsiTerminalTests(unittest.TestCase):
         self.assertIn("PSI KERNEL", app_js)
         self.assertIn("TERM RECEIPT", app_js)
         self.assertIn("qual-health-strip", app_js)
+        # S30 non-critical OOM attributions must not be flagged as pill-crit
+        self.assertIn("NOT_APPLICABLE", app_js)
+        self.assertIn("NO_OOM_DELTA_OBSERVED", app_js)
 
         # Zero continuous CSS animations in qualification strip rules
         qual_block_match = re.search(r"/\* Qualification Health Strip.*?(?=\n/\*|\Z)", styles_css, re.S)

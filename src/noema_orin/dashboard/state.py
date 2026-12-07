@@ -43,6 +43,7 @@ _NC = "NOT_COMPUTABLE"
 _TERMINAL_RECEIPT_MAX_BYTES = 65_536
 _EVIDENCE_GRADES = frozenset({"OBSERVED", "INFERRED", "SPECULATIVE", "NOT_COMPUTABLE"})
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+_CANDIDATE_SLOT_RE = re.compile(r"^[A-Za-z0-9._:@-]{1,128}$")
 _SAFE_REASON_RE = re.compile(r"^[a-z0-9_]{1,48}$")
 
 
@@ -77,9 +78,46 @@ def _map_receipt_open_error(exc: OSError) -> str:
         return "missing"
     if err in (errno.EACCES, errno.EPERM):
         return "permission_denied"
-    if err in (errno.EISDIR, errno.ENOTDIR):
+    if err in (errno.EISDIR, errno.ENOTDIR, errno.ENXIO):
         return "not_regular_file"
     return "unreadable"
+
+
+def _open_receipt_dir_step(name: str, *, dir_fd: int | None) -> tuple[int | None, str]:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        fd = os.open(name, flags) if dir_fd is None else os.open(name, flags, dir_fd=dir_fd)
+        return fd, "ok"
+    except NotADirectoryError:
+        try:
+            st = os.lstat(name) if dir_fd is None else os.lstat(name, dir_fd=dir_fd)
+            if stat.S_ISLNK(st.st_mode):
+                return None, "symlink_rejected"
+        except OSError:
+            pass
+        return None, "not_regular_file"
+    except OSError as exc:
+        return None, _map_receipt_open_error(exc)
+
+
+def _open_receipt_dir_no_follow(path: Path) -> tuple[int | None, str]:
+    if ".." in path.parts:
+        return None, "invalid_path"
+    if path.is_absolute():
+        cur_fd, reason = _open_receipt_dir_step(path.anchor, dir_fd=None)
+        parts = path.parts[1:]
+    else:
+        cur_fd, reason = _open_receipt_dir_step(".", dir_fd=None)
+        parts = path.parts
+    if cur_fd is None:
+        return None, reason
+    for part in parts:
+        next_fd, reason = _open_receipt_dir_step(part, dir_fd=cur_fd)
+        os.close(cur_fd)
+        if next_fd is None:
+            return None, reason
+        cur_fd = next_fd
+    return cur_fd, "ok"
 
 
 def summarize_psi_qualification(
@@ -143,19 +181,33 @@ def summarize_psi_qualification(
 def read_terminal_receipt_summary(path: str | Path | None) -> dict[str, Any]:
     """Read a non-resident backend terminal receipt fail-closed with O_NOFOLLOW | O_NONBLOCK & S_ISREG.
 
-    Extracts only bounded allowlisted fields; never exposes raw stdout/stderr previews or host paths.
+    Traverses parent directory components with O_DIRECTORY | O_NOFOLLOW so intermediate symlinks
+    are rejected. Extracts only bounded allowlisted fields; never exposes raw stdout/stderr
+    previews or host paths.
     """
-    if path is None or not str(path).strip():
+    if path is None:
         return _fail_closed_terminal_receipt("missing")
-    p = Path(path)
+    raw_path = str(path)
+    if not raw_path.strip():
+        return _fail_closed_terminal_receipt("missing")
+    if "\x00" in raw_path:
+        return _fail_closed_terminal_receipt("invalid_path")
+    p = Path(raw_path)
     if not p.name or ".." in p.parts:
         return _fail_closed_terminal_receipt("invalid_path")
 
+    dir_fd, dir_reason = _open_receipt_dir_no_follow(p.parent)
+    if dir_fd is None:
+        return _fail_closed_terminal_receipt(dir_reason)
+
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, "O_NONBLOCK", 0)
     try:
-        fd = os.open(str(p), flags)
-    except OSError as exc:
-        return _fail_closed_terminal_receipt(_map_receipt_open_error(exc))
+        try:
+            fd = os.open(p.name, flags, dir_fd=dir_fd)
+        except OSError as exc:
+            return _fail_closed_terminal_receipt(_map_receipt_open_error(exc))
+    finally:
+        os.close(dir_fd)
 
     try:
         st = os.fstat(fd)
@@ -208,12 +260,19 @@ def read_terminal_receipt_summary(path: str | Path | None) -> dict[str, Any]:
         c_slot = _NC
     elif type(raw_slot) is int and 0 <= raw_slot <= 1024:
         c_slot = str(raw_slot)
+    elif isinstance(raw_slot, str) and _CANDIDATE_SLOT_RE.fullmatch(raw_slot):
+        c_slot = raw_slot
     else:
-        c_slot = _safe_token(raw_slot, max_len=48)
-        if c_slot is None:
-            return _fail_closed_terminal_receipt("malformed")
+        return _fail_closed_terminal_receipt("malformed")
 
-    raw_oom = data.get("oom_attribution")
+    raw_oom: Any = None
+    if "oom_evidence" in data and data["oom_evidence"] is not None:
+        if not isinstance(data["oom_evidence"], dict):
+            return _fail_closed_terminal_receipt("malformed")
+        raw_oom = data["oom_evidence"].get("attribution")
+    if raw_oom is None:
+        raw_oom = data.get("oom_attribution")
+
     if raw_oom is None:
         oom_attr = _NC
     elif type(raw_oom) is bool:
