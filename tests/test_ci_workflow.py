@@ -6,7 +6,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 PYPROJECT = ROOT / "pyproject.toml"
-PINNED_SHA = "4eb6e93fa732e85c39019c52563320c97f4b5255"
+PINNED_SHA = "f211ef04cfd68e43bf4e5609e691ec7a38bdf12a"
 
 
 class WorkflowShell(unittest.TestCase):
@@ -28,20 +28,25 @@ class ClientPinParity(unittest.TestCase):
         text = PYPROJECT.read_text()
         self.assertIn("noema-client>=0.3.2; python_version >= '3.11'", text)
 
-    def test_ci_unifies_all_client_jobs_on_v035_sha(self):
+    def test_ci_unifies_all_client_jobs_on_v036_sha(self):
         text = CI.read_text()
-        for stale in ("89a1fcac4c7c8ec9da7442e2392af85fac733fd8", "91dc935b", "207d21149c6406024b2b7d3fafe0bbd666f18ae1"):
+        for stale in (
+            "89a1fcac4c7c8ec9da7442e2392af85fac733fd8",
+            "91dc935b",
+            "207d21149c6406024b2b7d3fafe0bbd666f18ae1",
+            "4eb6e93fa732e85c39019c52563320c97f4b5255",
+        ):
             self.assertNotIn(stale, text)
         refs = re.findall(r"ref:\s*([0-9a-f]{40})", text)
         self.assertEqual(len(refs), 3)
         self.assertEqual(set(refs), {PINNED_SHA})
 
-    def test_supported_client_versions_match_032_through_035(self):
+    def test_supported_client_versions_match_032_through_036(self):
         from noema_orin.official_client import SUPPORTED_CLIENT_VERSIONS as LOOPBACK_VERSIONS
         from noema_orin.official_isolated import SUPPORTED_CLIENT_VERSIONS as ISOLATED_VERSIONS
 
-        self.assertEqual(LOOPBACK_VERSIONS, frozenset({"0.3.2", "0.3.3", "0.3.4", "0.3.5"}))
-        self.assertEqual(ISOLATED_VERSIONS, frozenset({"0.3.2", "0.3.3", "0.3.4", "0.3.5"}))
+        self.assertEqual(LOOPBACK_VERSIONS, frozenset({"0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.3.6"}))
+        self.assertEqual(ISOLATED_VERSIONS, frozenset({"0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.3.6"}))
 
 
 if __name__ == "__main__":
