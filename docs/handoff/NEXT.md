@@ -20,16 +20,21 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
   - T-3's levels gate the classes. Embeddings are recorded, never queued.
   - There are no receipts and `TerminalReservationStore` is unchanged. Operator doc: `docs/agency/INFERENCE-SCHEDULER.md`.
 - #413, T-5 (#398), stacked on #412: local reflection runs only with `NOEMA_REFLECT_LOCAL_FALLBACK=1` and the scheduler on, in its `reflection` class (green only, never ahead of a turn). The flag alone no longer reflects on the board (the fleet runs neither). Session lines gain `reflection_route`.
+- #414, T-8 (#401), stacked on #413: grounded speech behind `NOEMA_GROUNDED_SPEECH=1` (default off).
+  - The model may redraft text a playbook already sends (the notice, the founder's welcome, BOARD) as cited sentences.
+  - A validator keeps only sentences tied to fresh facts, naming no unseen Player, within 280 characters. If none survive, the template goes out.
+  - Drafts are logged privately; `citation_survival()` is NOT_COMPUTABLE until a resident runs it. Doc: `docs/agency/GROUNDED-SPEECH.md`.
 - #408, T-3 (#396): `admission_signals.py`, a read-only sampler that admits by MemAvailable, swap-in rate, cgroup `memory.events`/`memory.current` and GPU load and temperature, with no PSI. Source only; nothing calls it until T-2. A read-only run on the Orin gave GREEN with 28 of 28 signals `OBSERVED`.
 
-**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407), T-2 (#412), T-3 (#408), T-5 (#413), T-6 (#410) and T-10 (#409) are in review. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-8 (grounded speech) is next. T-4 and T-7 wait on the owner's T-1 decision. T-9's on-device runs are live steps, and T-11 is under D-125's pause on #194.
+**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407), T-2 (#412), T-3 (#408), T-5 (#413), T-6 (#410), T-8 (#414) and T-10 (#409) are in review. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). No ticket is left that can be built without an owner decision. T-4 and T-7 wait on the T-1 decision. T-9's on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. A small follow-up once #410 and #414 merge: wire T-6's `speech_citation_survival` to `citation_survival()`.
 
 **T-1 result (#407, docs only):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. m03 runs WAIT, WAIT, MOVE on every turn. No Controller change was shipped; the candidate fix is in the note.
 
 **Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
 
 **Owner decisions pending:**
-- Merge #391, #392, #406, #407, #408, #409, #410, #412 and #413 (#391 before #406, #392 before #409, #408 before #412 before #413).
+- Merge #391, #392, #406, #407, #408, #409, #410, #412, #413 and #414 (#391 before #406, #392 before #409, #408 → #412 → #413 → #414).
+- Turning on `NOEMA_GROUNDED_SPEECH=1` and `NOEMA_REFLECT_LOCAL_FALLBACK=1` for residents (after #414 and #413); both are live changes.
 - Turning on `NOEMA_INFERENCE_SCHEDULER=1` for the residents (after #412). Check the local turn latency first: the scheduler gives a `turn` call 2 s from queueing, where today it may take up to 15 s. Set `NOEMA_SCHED_TURN_DEADLINE_S` from the measurement.
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
 - Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
