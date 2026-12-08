@@ -9,12 +9,12 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 **Open PRs awaiting the owner's merge** (no standing grant):
 - #391: read-only box verification receipt, D-127 and two FACTS notes. Docs only.
 - #392: slice 1 code hygiene. It fixes the TRT port collision (8082 → 8083), adds the `NOEMA_EMBED_URL` alias, and hardens the dashboard (security headers, `?token=` refused). Merging is not deploying; the live dashboard is unchanged until a deploy is approved.
-- Slice 2 PR (stacked on #391): Orin ADR 0002, `docs/agency/v1/SPEC.md`, the `SPEC-DASHBOARD.md` v1 amendment, D-128 and this update.
+- #406, slice 2 (stacked on #391): Orin ADR 0002, `docs/agency/v1/SPEC.md`, the `SPEC-DASHBOARD.md` v1 amendment, D-128 and this update.
 
 **Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. The next startable tickets are T-1 (#394, why m02 and m03 get no role work), T-2 (#395, the scheduler seam), T-3 (#396, real admission signals), T-6 (#399, the replay harness) and T-10 (#403, the operator panel).
 
 **Owner decisions pending:**
-- Merge #391, #392 and the slice 2 PR.
+- Merge #391, #392 and #406 (in that order for #391 and #406).
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
 - Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and deploying #392.
 
