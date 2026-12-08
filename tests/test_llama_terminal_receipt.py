@@ -617,12 +617,26 @@ class LlamaTerminalReceiptTests(unittest.TestCase):
         store = TerminalReservationStore.initialize(db_path)
         key = WorkKey("candidate.scope", "llama_cpp_candidate", "gen-1", "req-stop-grace")
         stop = threading.Event()
-        timer = threading.Timer(0.25, stop.set)
-        timer.start()
-        self.addCleanup(timer.cancel)
+        ready = self.root / "stop_d124.ready"
+        done = threading.Event()
+        self.addCleanup(done.set)
+
+        def stop_once_handler_installed() -> None:
+            # A fixed 0.25 s timer raced interpreter start-up on slow runners: SIGTERM could land before the
+            # handler existed, so the child died with -15 instead of exiting 0 (flaked on CI 2026-12-08).
+            deadline = time.monotonic() + 10.0
+            while not done.is_set() and time.monotonic() < deadline:
+                if ready.exists():
+                    stop.set()
+                    return
+                time.sleep(0.01)
+
+        waiter = threading.Thread(target=stop_once_handler_installed, daemon=True)
+        waiter.start()
         code = (
-            "import signal, sys, time; "
+            "import pathlib, signal, sys, time; "
             "signal.signal(signal.SIGTERM, lambda s, f: sys.exit(0)); "
+            f"pathlib.Path({str(ready)!r}).touch(); "
             "time.sleep(10)"
         )
         receipt = run_candidate_command(
