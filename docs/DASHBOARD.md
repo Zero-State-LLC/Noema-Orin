@@ -17,6 +17,8 @@ systemctl --user enable --now noema-dashboard-kiosk.service
 
 - **Dedicated attached monitor (default):** `noema-dashboard.service` binds strictly to `127.0.0.1:8787` with `NOEMA_DASHBOARD_ALLOW_LOCAL_CONTROL=1`, so the local monitor can view and run audited controls without exposing any LAN port.
 - **LAN / Tailscale / Cloudflare Access:** Create `~/.config/noema-orin/dashboard.env` (`0600`) with distinct `NOEMA_DASHBOARD_READ_TOKEN` and `NOEMA_DASHBOARD_CONTROL_TOKEN` values before binding beyond loopback or pointing a `cloudflared` Zero Trust tunnel at `http://127.0.0.1:8787`. Never expose this dashboard publicly without authentication (`ADR-0002`).
+- **Sending the token (`D-127`):** API clients send `Authorization: Bearer <token>`. The browser UI keeps the token in a `noema_dash_token` cookie with `SameSite=Strict` for the SSE stream. The server no longer accepts `?token=`, because a query string leaks into history, logs and `Referer`.
+- **Response headers (`D-127`):** every response carries a `Content-Security-Policy` (`default-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The dashboard cannot be framed. Hosted admin pages are reached by link-out, never embedded.
 
 ## Constitutional Guardrails
 

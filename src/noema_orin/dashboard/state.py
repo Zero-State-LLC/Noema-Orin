@@ -497,7 +497,7 @@ class DashboardStateReader:
                 k, v = (s.strip() for s in line.split("=", 1))
                 if k == "NOEMA_INFERENCE_MODE":
                     mode = v.strip('"')
-                elif k == "NOEMA_TRT_EMBED_URL" and v.strip('"'):
+                elif k in ("NOEMA_EMBED_URL", "NOEMA_TRT_EMBED_URL") and v.strip('"'):
                     embed = True
         except OSError:
             pass
