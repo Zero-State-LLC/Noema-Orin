@@ -40,7 +40,8 @@ Any other value stops the resident at startup.
 
 All of it is `TELEMETRY`, and none of it is sent to the world.
 
-- **Turn line.** A forced WAIT has `source: "cycle_wait"` and `cycle_wait_replaced`, the verb it replaced. Transition logs record the same source.
+- **Turn line.** A forced WAIT has `source: "cycle_wait"` and `cycle_wait_replaced`, the verb it replaced.
+- **Transition rows.** A forced WAIT's row has `source: "cycle_wait"` and `replaced`, so CW-2 (#424) can measure displaced role work.
 - **Session line.** A session line carries `cycle_wait` when any count is non-zero:
   - `forced`;
   - `confirmed`, forced WAITs that were confirmed;

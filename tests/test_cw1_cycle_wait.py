@@ -177,6 +177,29 @@ class CycleWaitRule(unittest.TestCase):
         p, line = self._turn(in_world=False)
         self.assertEqual((p.action, line["source"]), ("ENTER_WORLD", "reenter"))
 
+    def test_transition_log_records_the_replaced_verb_only_on_forced_waits(self):
+        self.a.transition_log = MagicMock()
+        for _ in range(5):
+            self._turn()
+        calls = self.a.transition_log.append.call_args_list
+        self.assertEqual([c.kwargs.get("replaced") for c in calls], [None, None, None, "INSPECT", None])
+        self.assertEqual(calls[3].kwargs["source"], "cycle_wait")
+        self.assertNotIn("replaced", calls[0].kwargs, "other turns call append exactly as before")
+
+    def test_transition_row_keeps_the_replaced_verb(self):
+        import tempfile
+        from pathlib import Path
+
+        from noema_client.types import ActionProposal
+        from noema_orin.transitions import TransitionLog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = TransitionLog(Path(tmp))
+            log.append(canonical=_obs(1), proposal=ActionProposal(action="WAIT"), source="cycle_wait", replaced="REPAIR")
+            log.append(canonical=_obs(2), proposal=ActionProposal(action="LOOK"), source="planner")
+            rows = [json.loads(x) for x in (Path(tmp) / "transitions.jsonl").read_text().splitlines()]
+        self.assertEqual([r.get("replaced") for r in rows], ["REPAIR", None])
+
     def test_forced_wait_comes_before_the_advisory_claim(self):
         from noema_client.types import ActionProposal
 

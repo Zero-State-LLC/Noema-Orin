@@ -1552,7 +1552,8 @@ class OrinAdapter:
         if transition_log is not None:
             # D-078: opt-in, Controller-local. Logs the proposal as returned; must never stall a turn.
             try:
-                transition_log.append(canonical=raw_canonical, proposal=proposal, source=source)  # as observed (D-104)
+                transition_log.append(canonical=raw_canonical, proposal=proposal, source=source,  # as observed (D-104)
+                                      **({"replaced": cw_replaced} if cw_replaced else {}))  # CW-1
             except Exception as exc:
                 print(json.dumps({"transition_log_error": type(exc).__name__}), flush=True)
         journal = getattr(self, "outcome_journal", None)
