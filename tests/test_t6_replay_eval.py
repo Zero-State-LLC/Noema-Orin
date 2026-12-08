@@ -143,8 +143,10 @@ class SchemaTests(unittest.TestCase):
 
         schema = build_choice_schema(4)
         schema = schema.get("json_schema", {}).get("schema", schema) if isinstance(schema, dict) else schema
-        self.assertEqual(schema_errors({"choice": 2, "why": "closest"}, schema), [])
-        self.assertTrue(schema_errors({"choice": 9, "why": "closest"}, schema))
+        # T-4 (#397): the live choice is {choice, reason_code}; the old free-text `why` is refused.
+        self.assertEqual(schema_errors({"choice": 2, "reason_code": "role_work"}, schema), [])
+        self.assertTrue(schema_errors({"choice": 9, "reason_code": "role_work"}, schema))
+        self.assertTrue(schema_errors({"choice": 2, "why": "closest"}, schema))
 
 
 class ReplayTests(unittest.TestCase):

@@ -139,7 +139,7 @@ class CrowdedRoomDecisions(unittest.TestCase):
 
             sent["options"] = json.loads(user)["options"]
             pick = next((o["i"] for o in sent["options"] if o["action"] == "CONVERT"), None)
-            return {"choice": pick}
+            return {"choice": pick, "reason_code": "role_work"}
 
         a._chat = chat
         prop = a._ask({"canonical": _quartermaster_room()}, a._menu({"canonical": _quartermaster_room()}))

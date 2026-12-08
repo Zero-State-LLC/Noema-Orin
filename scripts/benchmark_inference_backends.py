@@ -164,7 +164,7 @@ def _mock_response_body(payload: dict[str, Any], *, profile: str) -> dict[str, A
             "index": 0,
             "message": {
                 "role": "assistant",
-                "content": json.dumps({"choice": choice_idx, "why": f"synthetic {profile} choice {choice_idx}"}),
+                "content": json.dumps({"choice": choice_idx, "reason_code": "role_work"}),  # T-4 turn shape
             },
             "finish_reason": "stop",
         }],

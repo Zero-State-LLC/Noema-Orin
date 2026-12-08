@@ -15,6 +15,7 @@ import sys
 import time
 from pathlib import Path
 
+from .reason_codes import VERSION as REASON_CODES_VERSION
 from .roles import DENY_ALWAYS, deny_list, role_for
 from .telemetry import rejection_summary, stop_detail, world_refused_all
 
@@ -35,6 +36,12 @@ def world_stop_met(rejections) -> bool:
         return False
     return any(str(k).rsplit(":", 1)[-1].upper() in WORLD_STOP_CODES and isinstance(v, (int, float)) and v > 0
                for k, v in by_code.items())
+
+
+def reason_counts(now: dict | None, at_start: dict) -> dict:
+    """T-4: this session's non-zero turn-choice counts, by reason code or by rejection rule. Aggregates only (R8)."""
+    diff = {k: int(v) - int(at_start.get(k, 0)) for k, v in (now or {}).items()}
+    return {k: diff[k] for k in sorted(diff) if diff[k]}
 
 
 def session_decisions(now: dict, at_start: dict) -> dict:
@@ -415,6 +422,8 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
             return 3
         loop_breaks_before = int(adapter.stats.get("loop_break", 0))
         stats_at_start, memories_at_start = dict(adapter.stats), int(adapter.stats_mem)  # D-110
+        reasons_at_start = dict(getattr(adapter, "stats_reason_codes", None) or {})  # T-4
+        rejected_at_start = dict(getattr(adapter, "stats_choice_rejected", None) or {})
         if adapter.transition_log is not None:
             adapter.transition_log.new_session()  # never pair turns across a reconnect or session boundary
         adapter.outcome_journal.begin_session()  # abandoned receipts stay unknown, never replayed
@@ -544,6 +553,8 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         adapter.turn_log = []
         adapter.set_brief(system_brief())
         label = "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else reflection
+        reasons = reason_counts(getattr(adapter, "stats_reason_codes", None), reasons_at_start)
+        rejected = reason_counts(getattr(adapter, "stats_choice_rejected", None), rejected_at_start)
         print(json.dumps({"member": ns.member, "role": role, "actions": len(report),
                           "stop_reason": line.get("stop_reason"), "stop_detail": stop_detail(report),
                           "rejections": rej, "decisions": session_decisions(adapter.stats, stats_at_start),
@@ -553,6 +564,8 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
                           "reflection": label,
                           **({"reflection_route": adapter.last_reflection_route}
                              if getattr(adapter, "last_reflection_route", None) else {}),
+                          **({"reason_codes": {"version": REASON_CODES_VERSION, **reasons}} if reasons else {}),
+                          **({"choice_rejected": rejected} if rejected else {}),
                           "rsi": rsi_verdict,
                           **({"knob_patch": knob_patch} if knob_patch is not None else {}),
                           **({"reflection_fix": reflection_fix} if reflection_fix else {}),

@@ -69,7 +69,7 @@ class WorkerPassesTheSwitch(unittest.TestCase):
 class SessionLineSaysWhyNoReflection(unittest.TestCase):
     """players.main() end to end with an ACTIVE world: one full session, then SIGTERM shortly after it."""
 
-    def _run(self, reflect_result, route=None):
+    def _run(self, reflect_result, route=None, reasons=None):
         import contextlib
         import signal
         import threading
@@ -112,6 +112,10 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
             sessions_seen.append(1)
             if route is not None:
                 _a[0].last_reflection_route = route  # what reflect() records on the adapter (T-5)
+            for counter, counts in (reasons or {}).items():
+                # T-4: what _ask counts during the session, added before the session line is built
+                bucket = getattr(_a[0], counter, None) or {}
+                setattr(_a[0], counter, {k: bucket.get(k, 0) + counts.get(k, 0) for k in set(bucket) | set(counts)})
             if not killers:
                 killers.append(threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGTERM)))
                 killers[-1].start()
@@ -163,6 +167,15 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
         self.assertEqual(session["reflection_route"], "local_abstain")
         session, _persona = self._run(None)
         self.assertNotIn("reflection_route", session)
+
+    def test_the_line_counts_reason_codes(self):
+        session, _persona = self._run(None, reasons={"stats_reason_codes": {"role_work": 2, "wait": 1},
+                                                     "stats_choice_rejected": {"reason_code": 1}})
+        self.assertEqual(session["reason_codes"], {"version": 1, "role_work": 2, "wait": 1})
+        self.assertEqual(session["choice_rejected"], {"reason_code": 1})
+        session, _persona = self._run(None)
+        self.assertNotIn("reason_codes", session)
+        self.assertNotIn("choice_rejected", session)
 
     def test_invalid_patch_is_still_rejected(self):
         session, persona = self._run({"trait_deltas": {"charisma": 0.05}})
