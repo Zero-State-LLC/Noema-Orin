@@ -40,6 +40,10 @@ _GROUP_ACTIONS = frozenset({"start", "stop", "rolling_restart"})
 _OPS_JOBS = frozenset({"metrics", "memory_sync", "compact_map", "qualify"})
 
 
+_OVERRIDES_HEADER_PREFIX = "# Managed by noema-dashboard"
+_OVERRIDES_HEADER = _OVERRIDES_HEADER_PREFIX + " (D-077); never stores tokens or credentials. Other keys are kept."
+
+
 class SystemdRunner(Protocol):
     def unit_statuses(self, units: tuple[str, ...]) -> dict[str, dict[str, str]]: ...
     def unit_action(self, unit: str, action: str) -> tuple[bool, str]: ...
@@ -220,11 +224,15 @@ class DashboardController:
         if mode not in ("cloud_first", "local_first"):
             return False, {"error": "inference_mode must be cloud_first or local_first"}
         self.config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        content = (
-            "# Managed by noema-dashboard (D-077); never stores tokens or credentials.\n"
-            f"NOEMA_INFERENCE_MODE={mode}\n"
-        )
-        atomic_write_text(self.config_dir / "runtime-overrides.env", content, mode=0o600)
+        path = self.config_dir / "runtime-overrides.env"
+        # Keep every other override (NOEMA_TRANSITION_LOG, NOEMA_CONSEQUENCE_SHADOW, NOEMA_CYCLE_WAIT, ...): this
+        # toggle used to rewrite the file with only the mode, which turned the others off at the next restart.
+        kept = [
+            line for line in (path.read_text(encoding="utf-8").splitlines() if path.is_file() else [])
+            if line.partition("=")[0].strip() != "NOEMA_INFERENCE_MODE" and not line.startswith(_OVERRIDES_HEADER_PREFIX)
+        ]
+        content = "\n".join([_OVERRIDES_HEADER, *kept, f"NOEMA_INFERENCE_MODE={mode}"]) + "\n"
+        atomic_write_text(path, content, mode=0o600)
         self._audit("mode:update", {"inference_mode": mode}, True)
         return True, {"ok": True, "inference_mode": mode}
 
