@@ -2,6 +2,10 @@
 
 Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
+## Queued: v1 architecture work order (2026-12-08)
+
+The owner requested [V1-ARCHITECTURE-WORK-ORDER.md](V1-ARCHITECTURE-WORK-ORDER.md) as the next work order. It covers resident agency, one inference scheduler, the dashboard's hosted-admin links, the NVIDIA stack decisions and the `PHYSICAL_HARDWARE_QUALIFICATION` bundle for v1. It authorizes no live change, merge or activation; its §8 gates and `DECISIONS.md` apply. The sections below remain the record of the earlier task.
+
 ## Verified production state
 
 - m06 Perigee runs approved code `550450e0df1fbddb7506686806d80330ec1e1425` with SDK `a3a43227b983a6ff1dea86c26597741db13959d4`. PID 1148386; zero restarts at the last direct check. First completed session: 27 accepted outcomes, zero failures.
