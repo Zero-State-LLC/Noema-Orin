@@ -365,6 +365,9 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
     from .grounded_speech import from_env as speech_from_env
 
     adapter.speech_drafter = speech_from_env(os.environ, mind)  # T-8 (#401): None unless NOEMA_GROUNDED_SPEECH=1
+    from .goal_planner import from_env as goal_from_env
+
+    adapter.goal_planner = goal_from_env(os.environ, mind)  # T-7 (#400): None unless NOEMA_GOAL_PLANNER=1
     if independent:
         from . import planner
 
@@ -424,6 +427,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         stats_at_start, memories_at_start = dict(adapter.stats), int(adapter.stats_mem)  # D-110
         reasons_at_start = dict(getattr(adapter, "stats_reason_codes", None) or {})  # T-4
         rejected_at_start = dict(getattr(adapter, "stats_choice_rejected", None) or {})
+        goals_at_start = dict(getattr(adapter.goal_planner, "counts", None) or {})  # T-7
         if adapter.transition_log is not None:
             adapter.transition_log.new_session()  # never pair turns across a reconnect or session boundary
         adapter.outcome_journal.begin_session()  # abandoned receipts stay unknown, never replayed
@@ -555,6 +559,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         label = "accepted" if accepted else "skipped" if (cut_short or world_ended or stop.is_set()) else reflection
         reasons = reason_counts(getattr(adapter, "stats_reason_codes", None), reasons_at_start)
         rejected = reason_counts(getattr(adapter, "stats_choice_rejected", None), rejected_at_start)
+        goals = reason_counts(getattr(adapter.goal_planner, "counts", None), goals_at_start)
         print(json.dumps({"member": ns.member, "role": role, "actions": len(report),
                           "stop_reason": line.get("stop_reason"), "stop_detail": stop_detail(report),
                           "rejections": rej, "decisions": session_decisions(adapter.stats, stats_at_start),
@@ -566,6 +571,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
                              if getattr(adapter, "last_reflection_route", None) else {}),
                           **({"reason_codes": {"version": REASON_CODES_VERSION, **reasons}} if reasons else {}),
                           **({"choice_rejected": rejected} if rejected else {}),
+                          **({"goal_planner": goals} if goals else {}),
                           "rsi": rsi_verdict,
                           **({"knob_patch": knob_patch} if knob_patch is not None else {}),
                           **({"reflection_fix": reflection_fix} if reflection_fix else {}),

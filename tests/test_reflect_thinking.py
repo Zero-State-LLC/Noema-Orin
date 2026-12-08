@@ -69,7 +69,7 @@ class WorkerPassesTheSwitch(unittest.TestCase):
 class SessionLineSaysWhyNoReflection(unittest.TestCase):
     """players.main() end to end with an ACTIVE world: one full session, then SIGTERM shortly after it."""
 
-    def _run(self, reflect_result, route=None, reasons=None):
+    def _run(self, reflect_result, route=None, reasons=None, env=None):
         import contextlib
         import signal
         import threading
@@ -114,8 +114,10 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
                 _a[0].last_reflection_route = route  # what reflect() records on the adapter (T-5)
             for counter, counts in (reasons or {}).items():
                 # T-4: what _ask counts during the session, added before the session line is built
-                bucket = getattr(_a[0], counter, None) or {}
-                setattr(_a[0], counter, {k: bucket.get(k, 0) + counts.get(k, 0) for k in set(bucket) | set(counts)})
+                owner, _, name = ("." + counter).rpartition(".")
+                owner = getattr(_a[0], owner.strip(".")) if owner.strip(".") else _a[0]  # T-7: "goal_planner.counts"
+                bucket = getattr(owner, name, None) or {}
+                setattr(owner, name, {k: bucket.get(k, 0) + counts.get(k, 0) for k in set(bucket) | set(counts)})
             if not killers:
                 killers.append(threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGTERM)))
                 killers[-1].start()
@@ -128,12 +130,14 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
             pinned = planner.PINNED_HOME
             out = io.StringIO()
             try:
-                with mock.patch.dict(os.environ, {"NOEMA_LLM_BASE": "http://127.0.0.1:9/v1"}), \
+                with mock.patch.dict(os.environ, {"NOEMA_LLM_BASE": "http://127.0.0.1:9/v1", **(env or {})}), \
                         mock.patch.object(client_mod, "NoemaClient", Client), \
                         mock.patch.object(orin_adapter, "reflect", side_effect=fake_reflect):
                     for key in ("NOEMA_TOKEN", "NOEMA_SERVER", "NOEMA_WORLD_ID", "NOEMA_ADMIN_TOKEN", "NOEMA_INFERENCE_MODE",
                                 "NOEMA_LOCAL_LLM_BASE", "NOEMA_CONSEQUENCE_SHADOW", "NOEMA_TRT_EMBED_URL",
-                                "NOEMA_TRANSITION_LOG", "MEMORY_SYNC_URL", "MEMORY_SYNC_TOKEN"):
+                                "NOEMA_TRANSITION_LOG", "MEMORY_SYNC_URL", "MEMORY_SYNC_TOKEN", "NOEMA_GOAL_PLANNER"):
+                        if key in (env or {}):
+                            continue
                         os.environ.pop(key, None)
                     with contextlib.redirect_stdout(out):
                         rc = players.main(["--member", "m03", "--root", str(root), "--session-seconds", "1.5",
@@ -176,6 +180,18 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
         session, _persona = self._run(None)
         self.assertNotIn("reason_codes", session)
         self.assertNotIn("choice_rejected", session)
+
+    def test_the_line_counts_goal_planner_decisions(self):
+        session, _persona = self._run(None, env={"NOEMA_GOAL_PLANNER": "1"},
+                                      reasons={"goal_planner.counts": {"accepted": 1, "rejected:stale_cite": 2}})
+        # The flag attached a real planner (the counts above were added to it). With no model server it asks once per
+        # cooldown and counts each empty reply as no_reply, never as the model breaking a rule. Whether an ask falls
+        # inside the reflected session depends on the runner's speed, so only the rule counts are exact.
+        counts = dict(session["goal_planner"])
+        counts.pop("no_reply", None)
+        self.assertEqual(counts, {"accepted": 1, "rejected:stale_cite": 2})
+        session, _persona = self._run(None)
+        self.assertNotIn("goal_planner", session)
 
     def test_invalid_patch_is_still_rejected(self):
         session, persona = self._run({"trait_deltas": {"charisma": 0.05}})

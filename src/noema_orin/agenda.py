@@ -34,6 +34,16 @@ GOAL_COMPLETION_VERBS: dict[str, set[str]] = {
     "HERALD_DIGEST": {"ORG_OFFICE_ACT", "BOARD", "SHOUT"},
     "SURVEY_FRONTIER": {"INSPECT"},
 }
+# T-7: the goal kinds refresh() can create for each role. The GoalPlanner's catalog is derived from these and the
+# charter objectives; a test keeps this table equal to what refresh() emits.
+ROLE_GOAL_KINDS: dict[str, tuple[str, ...]] = {
+    "custodian": ("REPAIR_INFRA", "CRAFT_FOR_FLEET"),
+    "quartermaster": ("RESTOCK_STALL", "SUPPLY_PEER"),
+    "founder": ("POST_CONTRACT",),
+    "archivist": ("INSPECT_SCAR",),
+    "speaker": ("HERALD_DIGEST",),
+    "surveyor": ("SURVEY_FRONTIER",),
+}
 
 
 def _number(value: object) -> float | None:
@@ -845,3 +855,38 @@ class AgendaManager:
         self.last_refresh_turn = int(turn_count)
         self.updated_seq = seq
         return list(self.steps)
+
+    def adopt(self, step: AgendaStep, *, current_seq: int, observed_budgets: dict | None = None) -> bool:
+        """T-7: put one validated planned goal first. False, and nothing changes, for a duplicate or a full agenda.
+
+        Like refresh(), it never evicts unfinished work or a prerequisite record of it; only the oldest optional
+        history makes room. Selection stays with active_step(): the planned goal is preferred only by its priority
+        and position, never by bypassing fairness or dependencies.
+        """
+        if self._binding_required and not self._binding_verified:
+            return False
+        seq = int(current_seq or 0)
+        self.active_step(seq, observed_budgets=observed_budgets)
+        unfinished = [s for s in self.steps if s.status in ("pending", "active", "suspended", "resumable")]
+        key = (step.goal_kind, step.target_room, step.target_id)
+        if any((s.goal_kind, s.target_room, s.target_id) == key for s in unfinished):
+            return False
+        terminal = sorted((s for s in self.steps if s.status in ("done", "blocked")),
+                          key=lambda s: (max(s.created_seq, s.completed_seq or 0, s.last_attempt_seq or 0),
+                                         s.created_seq, s.step_id))
+        referenced = {identity for s in unfinished for identity in s.depends_on}
+        for _ in range(MAX_AGENDA_STEPS):
+            referenced.update(identity for s in terminal if s.step_id in referenced for identity in s.depends_on)
+        required_history = [s for s in terminal if s.step_id in referenced]
+        room = MAX_AGENDA_STEPS - 1 - len(unfinished) - len(required_history)
+        if room < 0:
+            return False
+        optional_history = [s for s in terminal if s.step_id not in referenced]
+        if self.binding:
+            identity = json.dumps([step.step_id, self.binding], sort_keys=True, separators=(",", ":"))
+            step.step_id = hashlib.sha256(identity.encode()).hexdigest()[:24]
+        self.steps = [step] + unfinished + required_history + (optional_history[-room:] if room else [])
+        self.active_step(seq, observed_budgets=observed_budgets)
+        self.epoch += 1
+        self.updated_seq = max(self.updated_seq, seq)
+        return True
