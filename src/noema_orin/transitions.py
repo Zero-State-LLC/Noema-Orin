@@ -198,7 +198,7 @@ class TransitionLog:
         self._validated_labels = set()
         return self.session
 
-    def append(self, *, canonical: Mapping[str, Any], proposal: Any, source: str) -> None:
+    def append(self, *, canonical: Mapping[str, Any], proposal: Any, source: str, replaced: str | None = None) -> None:
         if self.scope is not None:
             from .scope import PersistenceScope
             try:
@@ -237,6 +237,8 @@ class TransitionLog:
                 "arguments": _scrub(getattr(proposal, "arguments", None) or {}, dropped),
             },
         }
+        if replaced:
+            row["replaced"] = str(replaced)[:40]  # CW-1 (#423): the verb a forced cycle WAIT replaced
         if dropped[0]:
             row["redacted_keys"] = dropped[0]
         self._write([row])
