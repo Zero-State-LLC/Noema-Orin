@@ -1181,10 +1181,20 @@ async function refreshSnapshot() {
   }
 }
 
+function syncTokenCookie(token) {
+  // Same-origin, script-set cookie so the SSE stream authenticates without a ?token= query.
+  if (token) {
+    document.cookie = "noema_dash_token=" + encodeURIComponent(token) + "; Path=/; SameSite=Strict";
+  } else {
+    document.cookie = "noema_dash_token=; Path=/; Max-Age=0; SameSite=Strict";
+  }
+}
+
 function connectSSE() {
   if (state.es) state.es.close();
   const params = new URLSearchParams();
-  if (state.token) params.set("token", state.token);
+  // The token never goes in the URL (D-127): EventSource sends the noema_dash_token cookie.
+  syncTokenCookie(state.token);
   if (KIOSK) params.set("interval", "10");
   const qs = params.toString() ? "?" + params.toString() : "";
   const es = new EventSource("/api/stream" + qs);

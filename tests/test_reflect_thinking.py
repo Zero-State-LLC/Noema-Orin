@@ -141,10 +141,12 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
             persona = json.loads((root / "m03" / "mind" / "persona.json").read_text())
         self.assertEqual(rc, 0)
         sessions = [x for x in lines if "stop_reason" in x]
-        # The SIGTERM lands in the cooldown or early in a second session, which it cuts short (D-099: "skipped").
-        full = [x for x in sessions if x["stop_reason"] == "duration_elapsed"]
+        # reflect() runs only once a session has 5 turns. On a slow runner the first 1.5 s session can make fewer, so
+        # it ends `not_due` and the next full session is the reflected one. The SIGTERM then lands in the cooldown or
+        # early in the session after it, which it cuts short (D-099: "skipped").
+        full = [x for x in sessions if x["stop_reason"] == "duration_elapsed" and x["reflection"] != "not_due"]
         self.assertEqual(len(full), 1, lines)
-        self.assertTrue(all(x["reflection"] == "skipped" for x in sessions if x is not full[0]), sessions)
+        self.assertTrue(all(x["reflection"] in ("skipped", "not_due") for x in sessions if x is not full[0]), sessions)
         self.assertEqual(len(sessions_seen), 1, "reflect() ran once, for the full session")
         return full[0], persona
 
