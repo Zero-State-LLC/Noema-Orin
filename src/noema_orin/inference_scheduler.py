@@ -211,13 +211,15 @@ class InferenceScheduler:
             held = False
             while True:
                 now = self._clock()
-                if now >= deadline:
-                    self._finish(con, row_id, "DEADLINE_MISSED", "not_admitted" if held else "queued")
-                    raise SchedulerAbstain("deadline_missed", cls)
+                # Ask admission before the deadline: a slow enqueue commit can outlast a short deadline, and a call
+                # admission blocks must still record not_admitted, not queued.
                 admitted = admits(self._level(), cls)
                 if admitted == held:  # the held flag lets other processes skip a row admission blocks
                     held = not admitted
                     con.execute("UPDATE sched_v1 SET held=? WHERE id=?", (int(held), row_id))
+                if now >= deadline:
+                    self._finish(con, row_id, "DEADLINE_MISSED", "not_admitted" if held else "queued")
+                    raise SchedulerAbstain("deadline_missed", cls)
                 if admitted and self._try_start(con, row_id, now):
                     break
                 self._sleep(self._poll_s)
