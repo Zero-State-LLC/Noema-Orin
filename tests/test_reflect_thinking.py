@@ -69,7 +69,7 @@ class WorkerPassesTheSwitch(unittest.TestCase):
 class SessionLineSaysWhyNoReflection(unittest.TestCase):
     """players.main() end to end with an ACTIVE world: one full session, then SIGTERM shortly after it."""
 
-    def _run(self, reflect_result):
+    def _run(self, reflect_result, route=None):
         import contextlib
         import signal
         import threading
@@ -110,6 +110,8 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
         def fake_reflect(*_a, **_kw):
             # the full session has ended and is being reflected on: stop the unit soon after its line is printed
             sessions_seen.append(1)
+            if route is not None:
+                _a[0].last_reflection_route = route  # what reflect() records on the adapter (T-5)
             if not killers:
                 killers.append(threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGTERM)))
                 killers[-1].start()
@@ -152,6 +154,13 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
         session, persona = self._run(None)
         self.assertEqual(session["reflection"], "no_patch")
         self.assertEqual(persona["version"], 1)
+
+    def test_the_line_names_the_reflection_route(self):
+        session, _persona = self._run(None, route="local_abstain")
+        self.assertEqual(session["reflection"], "no_patch")
+        self.assertEqual(session["reflection_route"], "local_abstain")
+        session, _persona = self._run(None)
+        self.assertNotIn("reflection_route", session)
 
     def test_invalid_patch_is_still_rejected(self):
         session, persona = self._run({"trait_deltas": {"charisma": 0.05}})

@@ -18,7 +18,7 @@ database is created.
   | `turn` | Any other turn choice | 2 s | 60 |
   | `goal` | GoalPlanner proposals (R6; no caller yet) | 6 s | 400 |
   | `speech` | Grounded speech drafts (R7; no caller yet) | 6 s | 200 |
-  | `reflection` | The local fallback of session-end reflection | 30 s | 240 |
+  | `reflection` | Session-end reflection on the board (T-5, below) | 30 s | 240 |
   | `batch` | Offline evaluation on the board (no caller yet) | 120 s | 512 |
 
   Override any value with `NOEMA_SCHED_<CLASS>_DEADLINE_S` or `NOEMA_SCHED_<CLASS>_MAX_TOKENS`. A value that is
@@ -34,6 +34,35 @@ database is created.
 - **Embeddings** (`:8082`) never take the slot. Each one is recorded as an `embed` row with its duration (O-1).
 - **Recovery.** A row whose process has died, or whose deadline plus 5 s has passed, becomes `ABANDONED`, so a
   crashed resident cannot hold the slot. Finished rows older than one day are deleted.
+
+## Local reflection (T-5, #398; R5)
+
+Session-end reflection (`reflect()`) asks hosted reflection first. When that is unavailable, which is always the case
+in independent mode, the board reflects only if both of these hold:
+
+- `NOEMA_REFLECT_LOCAL_FALLBACK=1` (the existing D-015 flag; default off).
+- The scheduler is on.
+
+The call runs in the `reflection` class. So it starts only on green admission and never ahead of a queued call of a
+higher class, and it gives up after 30 s. With the flag on but the scheduler off, the board does not reflect: neither
+guarantee could hold, and one 240-token reflection would hold the shared slot ahead of other residents' turns. The
+RSI ratchet is unchanged.
+
+While a reflection runs it is not cancelled. Turns that queue behind it wait, and those that pass their 2 s deadline
+abstain (the planner decides those turns).
+
+Each session line says how its reflection went, in `reflection_route`:
+
+| Route | Meaning |
+|---|---|
+| `cloud` | Hosted reflection answered. |
+| `no_cloud` | Hosted reflection gave nothing and the local flag is off (D-015). |
+| `local_unscheduled` | The local flag is on but the scheduler is off, so the board did not reflect. |
+| `local` / `local_empty` | The board answered / answered with nothing. |
+| `local_abstain` | Not green in time, or still queued at the deadline. |
+| `local_error` | The local call failed. |
+
+The field is absent when reflection was not due. `reflection` keeps its existing labels.
 
 ## What it does not do
 

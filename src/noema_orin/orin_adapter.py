@@ -2445,14 +2445,32 @@ def reflect(
                                                                               if k in shown})
     cloud = None if getattr(adapter, "independent_mode", False) else _cloud_reflect(system, user)
     if cloud is not None:
-        return cloud
+        return _reflection_route(adapter, "cloud", cloud)
     if os.environ.get("NOEMA_REFLECT_LOCAL_FALLBACK", "0") != "1":
-        return None  # skip this session's drift rather than load the Orin's model (D-015)
+        return _reflection_route(adapter, "no_cloud", None)  # skip rather than load the Orin's model (D-015)
+    if getattr(adapter, "inference_scheduler", None) is None:
+        # R5 (T-5): the board reflects only in the scheduler's `reflection` class, which starts only on green
+        # admission and never ahead of a queued turn. Without the scheduler neither holds, so this session is skipped.
+        return _reflection_route(adapter, "local_unscheduled", None)
+    from .inference_scheduler import SchedulerAbstain
+
     try:
         with inference_class_scope(adapter, "reflection"):
-            return adapter._chat(system, user, num_predict=240)
+            out = adapter._chat(system, user, num_predict=240)
+    except SchedulerAbstain:
+        return _reflection_route(adapter, "local_abstain", None)  # not green in time, or queued past its deadline
     except Exception:
-        return None  # a SchedulerAbstain skips this session's drift, like any other failure
+        return _reflection_route(adapter, "local_error", None)
+    return _reflection_route(adapter, "local" if out else "local_empty", out)
+
+
+def _reflection_route(adapter, route: str, result):
+    """Record how this session's reflection went (T-5), for the session line's `reflection_route`."""
+    try:
+        adapter.last_reflection_route = route
+    except Exception:
+        pass
+    return result
 
 
 # The private Worker passes at most this much of the reflect user message to the model (cloud/memory-sync,

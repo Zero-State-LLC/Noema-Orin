@@ -497,6 +497,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         # D-103: why no reflection was accepted. "rejected" used to cover all of these, which hid three days in which
         # the model returned nothing at all.
         reflection = "not_due"  # a canary in flight, a rollback, RSI paused, or fewer than 5 turns
+        adapter.last_reflection_route = None  # T-5: set by reflect(); cloud, no_cloud, local, local_abstain, ...
         reflection_fix: dict = {}  # D-108: a misnamed knob key renamed or dropped
         reflection_detail: dict = {}  # D-108: which check refused the patch, by key name only
         if rsi_verdict is None:
@@ -547,6 +548,8 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
                           "memories_recalled": int(adapter.stats_mem) - memories_at_start,
                           "health": adapter.health.summary(), "memory_compacted": compacted,
                           "reflection": label,
+                          **({"reflection_route": adapter.last_reflection_route}
+                             if getattr(adapter, "last_reflection_route", None) else {}),
                           "rsi": rsi_verdict,
                           **({"knob_patch": knob_patch} if knob_patch is not None else {}),
                           **({"reflection_fix": reflection_fix} if reflection_fix else {}),
