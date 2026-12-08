@@ -54,3 +54,5 @@ Turn it on for all seven fleet Controllers at once: m01 to m06 and `maint`. A si
 Rollout, measurement and the stop rule are in #425. Deploying and turning the flag on are owner gates.
 
 `runtime-overrides.env` reaches the six residents only. `maint` reads its own `maint-overrides.env` instead (D-133, D-134), so turning the rule on means adding `NOEMA_CYCLE_WAIT=1` to both files, then one rolling restart of all seven units. `maint`'s transition log has been on since 2026-12-08 (D-134).
+
+Before #434's fix, the dashboard's inference-mode toggle rewrote `runtime-overrides.env` with only `NOEMA_INFERENCE_MODE`. That dropped `NOEMA_CYCLE_WAIT`, `NOEMA_TRANSITION_LOG` and `NOEMA_CONSEQUENCE_SHADOW` at the next restart. Do not use the toggle until the fix is deployed. The deploy waits until CW-3's "after" window ends (D-135's sequencing rule).
