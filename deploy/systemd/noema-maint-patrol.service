@@ -11,6 +11,9 @@ WorkingDirectory=%h/noema-players
 EnvironmentFile=%h/.config/noema-orin/maint.env
 # Cloud reflection endpoint (D-015); optional so players still start without it.
 EnvironmentFile=-%h/.config/noema-orin/memory-sync.env
+# maint's own non-secret overrides (D-133), e.g. NOEMA_TRANSITION_LOG and NOEMA_CYCLE_WAIT. Optional and loaded last.
+# Not runtime-overrides.env: the dashboard writes that file for the residents (D-077), and maint stays separate.
+EnvironmentFile=-%h/.config/noema-orin/maint-overrides.env
 ExecStart=%h/noema-players/.venv/bin/python -m noema_orin.players --member maint --session-seconds 1800 --cooldown 30
 Restart=on-failure
 RestartPreventExitStatus=3
