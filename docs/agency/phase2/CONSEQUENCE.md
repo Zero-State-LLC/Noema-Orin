@@ -213,3 +213,5 @@ The output holds:
 It prints no path, identity, session id, room id or text. Tests: `tests/test_t11_consequence_stage1.py`.
 
 The training export is a separate module: [`docs/agency/v1/TRAINING-EXPORT.md`](../v1/TRAINING-EXPORT.md).
+
+Results on the fleet's rows, 2026-12-08: [the Stage 1 report](../../evidence/CONSEQUENCE-STAGE1-2026-12-08.md) and [the Stage 2 decision packet](../../evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md).

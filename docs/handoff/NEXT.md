@@ -33,7 +33,7 @@ How the merges were checked:
 
 **Deployed 2026-12-08, every v1 flag off** ([receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)). With the canary pins retired, all eight units run `main` (D-131).
 
-**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 to T-8 and T-10 are merged. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-9's batch plan is below; its on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. T-6's harness now reads `proposal_validity()` (T-7) and `citation_survival()` (T-8) from the fleet's private logs (#419, merged as `995255f`). Both rates stay `NOT_COMPUTABLE` until a flag is on for a resident.
+**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 to T-8 and T-10 are merged. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-9's batch plan is below; its on-device runs are live steps. T-11's code is merged (#438, `9f4511b`), and its Stage 1 report and Stage 2 packet are in `docs/evidence/` (T-11 below). D-125 pauses #194 **Stage 2** only, not the Stage 1 report, the packet or the export code (decision brief §5). T-13 needs D-125's pause on #337/D-124 lifted. T-12 comes last. T-6's harness now reads `proposal_validity()` (T-7) and `citation_survival()` (T-8) from the fleet's private logs (#419, merged as `995255f`). Both rates stay `NOT_COMPUTABLE` until a flag is on for a resident.
 
 **T-9 gate (#402), one owner approval for a batch:** every bake-off run disrupts residents. The box receipt (#391) shows MemAvailable at about 1,902 MiB with six residents and the kiosk, against the 1,536 MiB admission floor: roughly 370 MiB spare. The smallest candidate, Qwen3-1.7B Q4_K_M, is about 1.1 GB of weights alone (`INFERRED` from published file sizes), so no candidate server fits beside the residents.
 
@@ -77,7 +77,13 @@ Not in this batch:
   2. **v1 flags.** One at a time: scheduler, then local reflection (it needs the scheduler), then the goal planner, then grounded speech. Set `NOEMA_SCHED_TURN_DEADLINE_S=5` first: the 2 s default covers queue wait plus the whole call, and measured cold turn calls take 2.3–4.5 s.
   3. **D-125.** Lift the pause for #337/D-124 receipts only (unblocks T-13).
   4. **O-1.** The hold covers chat calls only.
-  5. **T-11.** Start now (agent work, no gate).
+  5. **T-11. Done (#404).** The code is merged (#438, `9f4511b`). The [Stage 1 report](../evidence/CONSEQUENCE-STAGE1-2026-12-08.md) ran read-only on all seven Controllers. The [Stage 2 packet](../evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md) takes no decision and recommends "do not veto yet".
+     - **What the numbers show.** Refusals were a `MOVE_REJECTED` burst on 12-03 to 12-05 (4,254 of 4,451). Since 12-06 they are 0.5% of labelled turns.
+     - **A veto would do harm.** At `REJECT_AT` 0.5 on the newest 25% of sessions it would catch 10 refusals and block 59 accepted actions.
+     - **Free labels change one thing:** SUPPLY on m02.
+     - **Agent follow-ups, not gated by D-080.** Find why residents submit actions already advertised unavailable (498 refusals); this is a Controller fix, deployed under the normal rules. Diagnose the burst, read-only.
+     - **Owner gates.** Stage 2 itself. Training on the stripped export, or running a model trained on it (R12).
+     - **Left for a separate decision.** Running the export on live data, and moving its file off the Orin. This slice kept the export to code.
   6. **T-9.** A reduced, corrected batch. Production already runs a q8_0 KV cache, and `nsys` is installed.
   7. **`jetson_clocks`.** Measure it in the T-9 window, not as a standing change.
   8. **Client 0.3.7.** The source-only change is done (#437): 0.3.7 is in `SUPPORTED_CLIENT_VERSIONS`, and CI is pinned to `v0.3.7` (`7c9cae9e`). The Orin still runs 0.3.6. The live install waits for the next deploy, one unit first:
