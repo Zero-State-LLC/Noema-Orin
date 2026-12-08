@@ -59,7 +59,7 @@ Not in this batch:
 
 **T-1 result (#407):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. Two Controller causes made it worse, and both are fixed with fixtures (D-130): the repeat guard walked m02 off S4 work, and m03's map-free loop break always took the alphabetically first exit. A correction: m03's WAITs are no-route WAITs, not S4 as first written. Effect on `useful_outcomes` is `NOT_COMPUTABLE` until a resident runs it.
 
-**Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
+**Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6. Source support for 0.3.7 is in (#437; item 8 below); the fleet was not changed.
 
 **Owner decisions pending:**
 - **Done: `main` (`da8b032`) deployed to the Orin, 2026-12-08, every v1 flag off.** The owner's words: "Yes, deploy main". The receipt is [DEPLOY-MAIN-2026-12-08.md](../evidence/DEPLOY-MAIN-2026-12-08.md).
@@ -80,7 +80,11 @@ Not in this batch:
   5. **T-11.** Start now (agent work, no gate).
   6. **T-9.** A reduced, corrected batch. Production already runs a q8_0 KV cache, and `nsys` is installed.
   7. **`jetson_clocks`.** Measure it in the T-9 window, not as a standing change.
-  8. **Client 0.3.7.** A source-only PR now; install it live with the next deploy.
+  8. **Client 0.3.7.** The source-only change is done (#437): 0.3.7 is in `SUPPORTED_CLIENT_VERSIONS`, and CI is pinned to `v0.3.7` (`7c9cae9e`). The Orin still runs 0.3.6. The live install waits for the next deploy, one unit first:
+     - Not before CW-3's "after" window ends, and only after the deploy of the `main` that carries this change.
+     - The deploy's own `pip install --no-deps --force-reinstall .` does not change the client. The install is its own step: `~/noema-players/.venv/bin/pip install --no-cache-dir noema-client==0.3.7`.
+     - The venv is shared, so any unit that restarts after the install picks up 0.3.7. Restart one unit first. Check that it takes a turn with no tracebacks and no connect refusals, then roll the rest.
+     - Rollback: install `noema-client==0.3.6` and restart the same units.
   9. **Private map for m03.** Defer.
   10. **T-12.** Last.
 
