@@ -17,6 +17,29 @@ systemctl --user enable --now noema-dashboard-kiosk.service
 
 - **Dedicated attached monitor (default):** `noema-dashboard.service` binds strictly to `127.0.0.1:8787` with `NOEMA_DASHBOARD_ALLOW_LOCAL_CONTROL=1`, so the local monitor can view and run audited controls without exposing any LAN port.
 - **LAN / Tailscale / Cloudflare Access:** Create `~/.config/noema-orin/dashboard.env` (`0600`) with distinct `NOEMA_DASHBOARD_READ_TOKEN` and `NOEMA_DASHBOARD_CONTROL_TOKEN` values before binding beyond loopback or pointing a `cloudflared` Zero Trust tunnel at `http://127.0.0.1:8787`. Never expose this dashboard publicly without authentication (`ADR-0002`).
+- **Sending the token (`D-127`):** API clients send `Authorization: Bearer <token>`. The browser UI keeps the token in a `noema_dash_token` cookie with `SameSite=Strict` for the SSE stream. The server no longer accepts `?token=`, because a query string leaks into history, logs and `Referer`.
+- **Response headers (`D-127`):** every response carries a `Content-Security-Policy` (`default-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The dashboard cannot be framed. Hosted admin pages are reached by link-out, never embedded.
+
+## Operator hub (T-10, `D-128`)
+
+The **OPERATOR HUB** tab (kiosk slide 04) has two read-only cards, served from `GET /api/operator`, which needs the read token.
+
+- **Hosted admin pages.** Links to `/admin`, `/admin#agent-watch`, `/connect` and `/watch`, plus `/admin/studies` when `NOEMA_DASHBOARD_ADMIN_STUDIES=1`.
+  - Each link opens in a new tab (`target="_blank" rel="noopener noreferrer"`), and its full URL is shown as text for the kiosk.
+  - Admin sign-in happens in that browser, on the operator's Mac. The Orin never frames, proxies or holds an Admin page or token (`D-010`).
+- **Hosted health.** The daemon reads `/health`, `/ready`, `/version` and `/v1/watch/live` itself, and only these whitelisted scalar fields reach the page: status, env, world cycle and sequence, deployed version and similar. The result is labelled `TELEMETRY`.
+  - Each fetch sends no credentials, does not follow redirects, and is capped at 64 KiB and 5 s. The result is cached for 60 s.
+  - The browser never contacts the hosted origin, so the CSP stays `connect-src 'self'`.
+- **Configuration** (all optional, in `dashboard.env`):
+
+| Variable | Default | Effect |
+|---|---|---|
+| `NOEMA_DASHBOARD_PROFILE` | `hosted` | `offline-spark`, or any other value, shows no links and reads no hosted health. |
+| `NOEMA_DASHBOARD_HOSTED_ORIGIN` | `https://noema.guru` | Must be a bare https origin; plain http only on loopback. An invalid value shows no links, with reason `INVALID_ORIGIN`. |
+| `NOEMA_DASHBOARD_ADMIN_STUDIES` | off | `1` adds the `/admin/studies` link. |
+| `NOEMA_DASHBOARD_HOSTED_HEALTH` | on | `0` turns the health fetch off. |
+
+The dashboard exits promptly on SIGTERM. Before T-10 the signal handler deadlocked in `shutdown()`, and systemd had to wait out `TimeoutStopSec`.
 
 ## Constitutional Guardrails
 

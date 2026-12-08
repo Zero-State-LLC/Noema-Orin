@@ -11,7 +11,7 @@
 | OS / BSP | **JetPack 7.2 / L4T R39.2.2** |
 | TensorRT | **TensorRT 11.4** |
 | Baseline Runtime | `llama-server` CUDA OpenAI-compatible server (`127.0.0.1:8081/v1`) |
-| Candidate Runtime | **NVIDIA TensorRT Edge-LLM** (`127.0.0.1:8082/v1`) |
+| Candidate Runtime | **NVIDIA TensorRT Edge-LLM** (`127.0.0.1:8083/v1`) |
 | Controller Authority | Strictly non-privileged Controller host — **never** a canonical world engine |
 
 ## 2. Jetson Orin Nano (`sm_87`) Precision Support Matrix
@@ -59,9 +59,9 @@ Execute these steps **only** after SSH access to `linux.local` is restored and w
    cat /sys/bus/i2c/drivers/ina3221/1-0040/hwmon/hwmon*/in1_input
    cat /sys/bus/i2c/drivers/ina3221/1-0040/hwmon/hwmon*/curr1_input
    ```
-3. **Build INT4 AWQ engine for `sm_87` (never FP8/NVFP4) and start TensorRT Edge-LLM on `127.0.0.1:8082`:**
+3. **Build INT4 AWQ engine for `sm_87` (never FP8/NVFP4) and start TensorRT Edge-LLM on `127.0.0.1:8083`:**
    - Export/quantize `Qwen3-4B-Instruct` (or Nemotron 4B candidate) to `INT4_AWQ` targeting `sm_87` with bounded `max_batch_size=1` and `max_seq_len=4096`.
-   - Launch the TensorRT Edge-LLM server bound strictly to loopback `127.0.0.1:8082` alongside (or after pausing) `llama-server` on `127.0.0.1:8081` so unified 8GB RAM is not oversubscribed during A/B runs.
+   - Launch the TensorRT Edge-LLM server bound strictly to loopback `127.0.0.1:8083` alongside (or after pausing) `llama-server` on `127.0.0.1:8081` so unified 8GB RAM is not oversubscribed during A/B runs.
 4. **Profile with Nsight Systems (`NOEMA_NVTX=1`) and `tegrastats`:**
    ```bash
    tegrastats --interval 1000 --logfile ~/m3-qual/tegrastats-trt.log &
@@ -70,7 +70,7 @@ Execute these steps **only** after SSH access to `linux.local` is restored and w
      env PYTHONPATH=src ~/noema-players/.venv/bin/python scripts/benchmark_inference_backends.py \
        --mode live --rounds 5 \
        --llama-url http://127.0.0.1:8081/v1 \
-       --trt-url http://127.0.0.1:8082/v1 \
+       --trt-url http://127.0.0.1:8083/v1 \
        --trt-model Qwen3-4B-Instruct-AWQ \
        --trt-precision INT4_AWQ \
      > ~/m3-qual/benchmark-live.json
