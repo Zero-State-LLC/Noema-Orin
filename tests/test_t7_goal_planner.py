@@ -19,7 +19,7 @@ from unittest.mock import Mock
 
 from noema_orin.agenda import MAX_AGENDA_STEPS, ROLE_GOAL_KINDS, AgendaManager, AgendaStep
 from noema_orin.goal_planner import (
-    FACT_MAX_AGE_SEQS, LOG_MAX_BYTES, LOG_NAME, MAX_CITES, MAX_STEPS, ROLE_STEPS, RULES, GoalPlanner, GoalProposal,
+    CATALOG_VERSION, FACT_MAX_AGE_SEQS, LOG_MAX_BYTES, LOG_NAME, MAX_CITES, MAX_STEPS, ROLE_STEPS, RULES, GoalPlanner, GoalProposal,
     catalog, from_env, goal_schema, observation_cite, validate,
 )
 from noema_orin.grounded_speech import Fact
@@ -311,6 +311,36 @@ class PlannerTests(unittest.TestCase):
         self._propose(_raw(steps=["FLY"]))
         self.assertLessEqual(path.stat().st_size, LOG_MAX_BYTES)
         self.assertEqual(json.loads(path.read_text().splitlines()[-1])["rule"], "unknown_step")
+
+
+class ValidityTests(unittest.TestCase):
+    """The R9 rubric's GoalProposal validity rate, from the private log (T-9 reads it)."""
+
+    def test_not_computable_without_a_model_answer(self):
+        from noema_orin.goal_planner import proposal_validity
+
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(proposal_validity(d)["status"], "NOT_COMPUTABLE")
+            planner = GoalPlanner(Path(d))
+            for decision in ("no_reply", "abstained", "error"):
+                planner._log({"decision": decision})
+            out = proposal_validity(d)
+        self.assertEqual((out["status"], out["reason"], out["no_answer"]), ("NOT_COMPUTABLE", "no_model_answers", 3))
+
+    def test_rate_counts_model_answers_only(self):
+        from noema_orin.goal_planner import proposal_validity
+
+        with tempfile.TemporaryDirectory() as d:
+            planner = GoalPlanner(Path(d))
+            rows = [{"decision": "accepted"}, {"decision": "not_adopted"}, {"decision": "rejected", "rule": "stale_cite"},
+                    {"decision": "rejected", "rule": "stale_cite"}, {"decision": "no_reply"}]
+            for row in rows:
+                planner._log(row)
+            (Path(d) / LOG_NAME).open("a").write("not json\n")
+            out = proposal_validity(d)
+        self.assertEqual(out, {"status": "OBSERVED", "label": "TELEMETRY", "value": 0.5, "answers": 4, "valid": 2,
+                               "accepted": 1, "rejected": {"stale_cite": 2}, "no_answer": 1,
+                               "catalog_version": CATALOG_VERSION})
 
 
 class BoundaryTests(unittest.TestCase):

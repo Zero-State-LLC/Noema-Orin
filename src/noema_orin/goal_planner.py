@@ -444,6 +444,41 @@ def _journal_check(journal: Any, canonical: Mapping, cat: Mapping[str, GoalSpec]
     return check
 
 
+def proposal_validity(mind_dir: str | os.PathLike) -> dict:
+    """The R9 rubric's GoalProposal validity rate (TELEMETRY), from the private proposal log.
+
+    Only model answers count: accepted, not_adopted (valid, but the agenda had no room) and rejected. An abstain,
+    an empty reply or an error is no answer, so it is reported apart and never lowers the rate.
+    """
+    valid = accepted = no_answer = 0
+    rejected: dict[str, int] = {}
+    try:
+        lines = (Path(mind_dir) / LOG_NAME).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        decision = row.get("decision") if isinstance(row, dict) else None
+        if decision in ("accepted", "not_adopted"):
+            valid += 1
+            accepted += decision == "accepted"
+        elif decision == "rejected":
+            rule = row.get("rule") if row.get("rule") in RULES else "unknown"
+            rejected[rule] = rejected.get(rule, 0) + 1
+        elif decision in ("abstained", "no_reply", "error"):
+            no_answer += 1
+    answers = valid + sum(rejected.values())
+    if answers == 0:
+        return {"status": "NOT_COMPUTABLE", "label": "TELEMETRY", "value": None, "reason": "no_model_answers",
+                "no_answer": no_answer}
+    return {"status": "OBSERVED", "label": "TELEMETRY", "value": round(valid / answers, 4), "answers": answers,
+            "valid": valid, "accepted": accepted, "rejected": rejected, "no_answer": no_answer,
+            "catalog_version": CATALOG_VERSION}
+
+
 def from_env(env: Mapping[str, str], mind_dir: str | os.PathLike) -> GoalPlanner | None:
     """The planner for this resident, or None unless `NOEMA_GOAL_PLANNER=1`."""
     if env.get(FLAG, "0").strip() != "1":
