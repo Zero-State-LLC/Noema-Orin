@@ -785,3 +785,20 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - It does not change `TerminalReservationStore` and does not make the Orin a D-124 consumer.
 - **Deferred to T-13 (#411).** The #337 terminal receipt for every call and the durable `FAILED` receipt on a deadline miss. T-13 needs the owner to record that D-125's pause on #337/D-124 is lifted (O-3, option A).
 - **Unchanged.** Every D-124 bullet, D-125's pause as recorded, and the rule that turning the scheduler on for residents is an owner gate.
+
+## D-130: T-1 ships two Controller fixes for the idle loop (2026-12-08)
+
+- **Owner decision.** The owner approved the bounded idle-WAIT fix that the T-1 diagnosis (#394, #407) left to them. Their words, verbatim: "Yes, ship T-1 fix".
+- **A correction to the diagnosis.** A second read-only look at the turn lines showed that m03's WAITs are not S4. m03 has an empty hold, so its goal is its supply verb HARVEST, which is out of stock. m03 also runs `--independent-mode`, which has no world map (D-125). So `idle_skip` never routes (D-044 needs the map), and `_loop_break_move` took the alphabetically first exit every time. From room.civic-exchange that is the archive, and the archive's way out leads back. m02's WAITs in room.civic-exchange are S4: CRAFT, CONVERT and RECHARGE are offered but blocked.
+- **Fix 1, for m02: the S4 hold.**
+  - An S4 `idle_skip` WAIT is exempt from the repeat guard and from `_idle_exit` for up to `NOEMA_S4_HOLD_TURNS` WAITs in a row in one room. The default is 6.
+  - Past that bound the guards act as before. A value of 2 or less restores the old behaviour.
+  - A value that is not a whole number stops the resident at startup.
+  - The turn line carries `s4_hold`, the WAIT's place in the run.
+  - This extends D-065, which exempted only planner refuel WAITs.
+- **Fix 2, for m03: the loop break without a map.**
+  - When `world_map` is `None`, the loop break takes the exit to the room this session stood in longest ago, or never. The source is the resident's own in-process turn log. Ties go by room id.
+  - No shared state is read or written, so PSR-1:66 isolation holds.
+  - With a map, `least_recent` is unchanged.
+- **Unchanged.** Rule S4 itself, D-044 routing, D-065, the phase-2 and charter paths, and every guard outside idle turns.
+- **Not computable.** The effect on `useful_outcomes`. The binding limits are still on the world side: the RECHARGE cooldown against the cycle rate, out-of-stock HARVEST, missing regional material and an empty treasury (work order §8.7). Deploying to residents is an owner gate.
