@@ -53,6 +53,7 @@ def create_dashboard_server(
     read_token: str | None = None,
     control_token: str | None = None,
     allow_local_kiosk_control: bool = False,
+    operator_hub: Any = None,
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer for the Noema-Orin dashboard."""
     read_tok = (read_token or "").strip()
@@ -169,6 +170,14 @@ def create_dashboard_server(
 
             if path == "/api/snapshot":
                 self._send_json(200, reader.cached_snapshot())
+                return
+
+            if path == "/api/operator":
+                # T-10: link-out targets and the read-only hosted health strip (TELEMETRY).
+                if operator_hub is None:
+                    self._send_json(200, {"operator": {"links": [], "reason": "NOT_CONFIGURED"}, "health": None})
+                else:
+                    self._send_json(200, operator_hub.payload())
                 return
 
             if path == "/api/map":
