@@ -654,3 +654,13 @@ html.kiosk .epistemic-footer { font-size: 11px; }
   padding-left: 8px;
   font-variant-numeric: tabular-nums;
 }
+
+/* T-10 operator hub */
+.op-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 8px; }
+.op-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.op-link a { color: var(--cyan); text-decoration: none; font-weight: 700; }
+.op-link a:hover, .op-link a:focus-visible { text-decoration: underline; }
+.op-href, .op-fields { font-family: var(--font-mono); font-size: 11px; color: var(--machine); word-break: break-all; }
+.op-health { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.op-path { font-family: var(--font-mono); font-weight: 700; }
+@media (max-width: 900px) { .op-grid { grid-template-columns: 1fr; } }
