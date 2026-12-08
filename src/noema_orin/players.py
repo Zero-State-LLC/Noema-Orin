@@ -347,7 +347,14 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
     from .embedder import default_embedder
     from .memory import Memory
 
-    adapter.memory = Memory(mind, embedder=default_embedder())
+    from .inference_scheduler import attach as attach_scheduler
+
+    # T-2 (#395, D-129): with NOEMA_INFERENCE_SCHEDULER=1 every local model call joins one host-wide queue.
+    embedder = attach_scheduler(adapter, member=ns.member, root=ns.root, embedder=default_embedder())
+    if adapter.inference_scheduler is not None:
+        print(json.dumps({"member": ns.member, "inference_scheduler": "on",
+                          "db": str(adapter.inference_scheduler.db_path)}), flush=True)
+    adapter.memory = Memory(mind, embedder=embedder)
     if independent:
         from . import planner
 
