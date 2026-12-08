@@ -22,6 +22,21 @@ from .state import DashboardStateReader
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _MAX_BODY_BYTES = 16_384
 
+# D-127: the dashboard carries a control plane, so it is never framed, never leaks its URL as a
+# Referer, and only runs its own same-origin module script. Inline style attributes stay allowed
+# (index.html and the el() helper use them); no inline or eval'd script is.
+_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+    "base-uri 'none'; form-action 'none'"
+)
+_SECURITY_HEADERS = (
+    ("Content-Security-Policy", _CSP),
+    ("X-Frame-Options", "DENY"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+)
+
 
 def _token_matches(provided: str, expected: str) -> bool:
     if not expected:
@@ -50,6 +65,11 @@ def create_dashboard_server(
         def log_message(self, format: str, *args: Any) -> None:
             return
 
+        def end_headers(self) -> None:
+            for name, value in _SECURITY_HEADERS:
+                self.send_header(name, value)
+            super().end_headers()
+
         def _extract_token(self, query: dict[str, list[str]]) -> str:
             auth = self.headers.get("Authorization") or ""
             if auth.lower().startswith("bearer "):
@@ -59,9 +79,9 @@ def create_dashboard_server(
                 if "=" in part:
                     k, v = part.strip().split("=", 1)
                     if k == "noema_dash_token":
-                        return v.strip()
-            if query.get("token"):
-                return str(query["token"][0]).strip()
+                        return urllib.parse.unquote(v.strip())  # the UI encodeURIComponent()s it
+            # D-127: no `?token=`. A token in a URL lands in history, logs and Referer headers;
+            # the UI sends the same token as a SameSite=Strict cookie, which EventSource carries.
             return ""
 
         def _is_loopback_client(self) -> bool:
