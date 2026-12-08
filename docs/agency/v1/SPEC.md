@@ -33,6 +33,7 @@ Find why m02 and m03 get no role work on most turns. That means finding why the 
 ### R3. One scheduler for every model call (T-2)
 
 - **Routing.** Turn, goal, speech and reflection calls, and the embedding calls, go through one scheduler seam built on `ScheduledInferenceExecutor`. This holds with `--agency-phase2` on or off.
+  - *As built by T-2 (D-129).* `ScheduledInferenceExecutor` needs `TerminalReservationStore`, which D-129 leaves unchanged. So T-2 ships a host-wide SQLite class queue in front of the local llama-server calls, and joining it to the executor is part of T-13 (#411). Cloud calls are not queued, and the test-only phase-2 exec worker is not covered.
 - **Flag.** The seam sits behind `NOEMA_INFERENCE_SCHEDULER=1`, which defaults off. With it off, behaviour is unchanged.
 - **Classes.** These are the priority classes, highest first. The numbers are starting values that the bake-off (R10) re-derives.
 
