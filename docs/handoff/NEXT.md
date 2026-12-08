@@ -66,14 +66,17 @@ Not in this batch:
   - **Pins retired the same morning.** The owner's words: "Yes, retire the pins". All eight units now run `main` from the shared venv with `noema-client` 0.3.6 (D-131).
   - Every unit took a turn after its restart, with no tracebacks.
   - The canary drop-ins are backed up in `~/backups/canary-dropins.20261208/`.
-- Turning on `NOEMA_GROUNDED_SPEECH=1`, `NOEMA_REFLECT_LOCAL_FALLBACK=1` and `NOEMA_GOAL_PLANNER=1` for residents (after the deploy). All three are live changes. The goal planner adds one `goal`-class call at each goal boundary.
-- Turning on `NOEMA_INFERENCE_SCHEDULER=1` for the residents (after the deploy). Check the local turn latency first: the scheduler gives a `turn` call 2 s from queueing, where today it may take up to 15 s. Set `NOEMA_SCHED_TURN_DEADLINE_S` from the measurement.
-- Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
-- Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
-- T-1: approved (D-130). It is deployed to every resident, including m02 and m03, the residents it was written for. Its effect on `useful_outcomes` is `NOT_COMPUTABLE` until sessions close. Open: whether independent residents should get a private per-resident map so D-044 routing works for m03.
-- **T-13 (#411):** before receipts are built, record whether D-125's pause on #337/D-124 is lifted (D-129 deferred this; it was option A of O-3).
-- **T-9 (#402):** approve the bake-off batch above (downloads plus one paused-resident window), or name a different window.
-- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`. The dashboard was restarted with the deploy, because the old server reads static files from disk.
+- **Every open decision is researched, with a recommendation, in [DECISION-BRIEF-2026-12-08.md](DECISION-BRIEF-2026-12-08.md).** In brief:
+  1. **World clock (highest leverage).** The cycle advances only when every present Player has WAITed (RFC-0019 quorum), so the fleet's own non-WAIT turns hold back RECHARGE and HARVEST regen. Spec a once-per-cycle WAIT rule (Controller side), and ask the engine owners about the intended cycle rate and the `player-tempo/1.0` pin.
+  2. **v1 flags.** One at a time: scheduler, then local reflection (it needs the scheduler), then the goal planner, then grounded speech. Set `NOEMA_SCHED_TURN_DEADLINE_S=5` first: the 2 s default covers queue wait plus the whole call, and measured cold turn calls take 2.3–4.5 s.
+  3. **D-125.** Lift the pause for #337/D-124 receipts only (unblocks T-13).
+  4. **O-1.** The hold covers chat calls only.
+  5. **T-11.** Start now (agent work, no gate).
+  6. **T-9.** A reduced, corrected batch. Production already runs a q8_0 KV cache, and `nsys` is installed.
+  7. **`jetson_clocks`.** Measure it in the T-9 window, not as a standing change.
+  8. **Client 0.3.7.** A source-only PR now; install it live with the next deploy.
+  9. **Private map for m03.** Defer.
+  10. **T-12.** Last.
 
 ## Verified production state
 
