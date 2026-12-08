@@ -1,0 +1,395 @@
+"""One host-wide class scheduler for local model calls (T-2, #395; v1 SPEC R3; D-129 option B).
+
+The six residents are separate processes that share one llama-server slot (`--parallel 1`). Behind
+`NOEMA_INFERENCE_SCHEDULER=1`, every local model call a resident makes waits in one SQLite queue on the
+host. One call runs at a time; a queued higher class always starts before a lower one; a running call is
+never cancelled. Each class has a deadline and a token cap. A call that misses its deadline ends and its
+caller abstains (`SchedulerAbstain`). Admission (R4, `admission_signals`) gates which classes may start.
+
+The rows are TELEMETRY, not receipts. D-129 defers the #337 terminal receipts to T-13 (#411), so this module
+never touches `TerminalReservationStore`, and its state names are not the receipt words.
+"""
+from __future__ import annotations
+
+import math
+import os
+import sqlite3
+import time
+import uuid
+from collections import Counter, defaultdict
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from .admission_signals import AMBER, PRIORITY_CLASSES, admits
+
+CLASS_ORDER = PRIORITY_CLASSES  # survival, turn, goal, speech, reflection, batch: highest first
+UNTIMED_CLASSES = ("embed",)  # recorded, never queued (O-1: embeddings run on their own server, :8082)
+DEFAULT_LIMITS = {"survival": (2.0, 60), "turn": (2.0, 60), "goal": (6.0, 400), "speech": (6.0, 200),
+                  "reflection": (30.0, 240), "batch": (120.0, 512)}
+TERMINAL_STATES = ("DONE", "NO_RESULT", "CALL_ERROR", "DEADLINE_MISSED", "ABANDONED")
+DEFAULT_WINDOW_S = 900.0
+_FLAG = "NOEMA_INFERENCE_SCHEDULER"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sched_v1 (
+    id TEXT PRIMARY KEY,
+    member TEXT NOT NULL,
+    cls TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    pid INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    enqueued REAL NOT NULL,
+    deadline REAL NOT NULL,
+    started REAL,
+    finished REAL,
+    reason TEXT,
+    held INTEGER NOT NULL DEFAULT 0,
+    duration_ms REAL
+);
+CREATE INDEX IF NOT EXISTS sched_v1_state ON sched_v1 (state, rank, enqueued);
+CREATE INDEX IF NOT EXISTS sched_v1_enqueued ON sched_v1 (enqueued);
+"""
+
+
+class SchedulerAbstain(RuntimeError):
+    """The call did not finish inside its class deadline. The caller abstains; it never takes a free action."""
+
+    def __init__(self, reason: str, cls: str) -> None:
+        super().__init__(f"{cls}: {reason}")
+        self.reason = reason
+        self.cls = cls
+
+
+@dataclass(frozen=True)
+class ClassLimit:
+    deadline_s: float
+    max_tokens: int
+
+
+def class_limits(env: Mapping[str, str], *, overrides: Mapping[str, tuple[float, int]] | None = None
+                 ) -> dict[str, ClassLimit]:
+    """The class table (R3), with `NOEMA_SCHED_<CLASS>_DEADLINE_S` / `_MAX_TOKENS` overrides. Fails closed."""
+    base = {**DEFAULT_LIMITS, **(overrides or {})}
+    out: dict[str, ClassLimit] = {}
+    for cls in CLASS_ORDER:
+        deadline, cap = base[cls]
+        key = f"NOEMA_SCHED_{cls.upper()}_"
+        raw_deadline = env.get(key + "DEADLINE_S")
+        raw_cap = env.get(key + "MAX_TOKENS")
+        try:
+            deadline = float(raw_deadline) if raw_deadline is not None else float(deadline)
+            cap = int(raw_cap) if raw_cap is not None else int(cap)
+        except ValueError as exc:
+            raise ValueError(f"{key}*: not a number") from exc
+        if not math.isfinite(deadline) or deadline <= 0 or cap <= 0:
+            raise ValueError(f"{key}*: deadline and token cap must be positive")
+        out[cls] = ClassLimit(deadline, cap)
+    return out
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # it exists, under another user
+    except (OSError, ValueError, OverflowError):
+        return False
+    return True
+
+
+def _connect(path: Path) -> sqlite3.Connection:
+    con = sqlite3.connect(str(path), timeout=5.0, isolation_level=None)
+    con.execute("PRAGMA busy_timeout=5000")
+    return con
+
+
+class InferenceScheduler:
+    """A host-wide priority queue over one model slot. Each process holds its own instance; the DB is shared."""
+
+    def __init__(self, db_path: str | os.PathLike, *, member: str,
+                 admission: Callable[[], str] | None = None,
+                 limits: Mapping[str, ClassLimit] | None = None,
+                 poll_s: float = 0.02, grace_s: float = 5.0, retain_s: float = 86400.0,
+                 admission_ttl_s: float = 1.0, clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        self.db_path = Path(db_path)
+        self.member = str(member)
+        self._admission = admission
+        self.limits = dict(limits) if limits is not None else class_limits({})
+        self._poll_s = float(poll_s)
+        self._grace_s = float(grace_s)
+        self._retain_s = float(retain_s)
+        self._admission_ttl_s = float(admission_ttl_s)
+        self._clock = clock
+        self._sleep = sleep
+        self._level_cache: tuple[float, str] | None = None
+        self._ready = False
+
+    # -- storage ---------------------------------------------------------------------------------------------
+    def _open(self) -> sqlite3.Connection:
+        if not self._ready:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self.db_path, os.O_CREAT | os.O_RDWR, 0o600)  # WAL and SHM files inherit this mode
+            os.close(fd)
+            # Six residents can start at once. Switching to WAL needs an exclusive lock and fails at once
+            # ("database is locked") rather than waiting, so the one-time setup retries with a bounded backoff.
+            for attempt in range(50):
+                try:
+                    with closing(_connect(self.db_path)) as con:
+                        if con.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+                            con.execute("PRAGMA journal_mode=WAL")
+                        con.executescript(_SCHEMA)
+                    break
+                except sqlite3.OperationalError as exc:
+                    if "locked" not in str(exc) and "busy" not in str(exc) or attempt == 49:
+                        raise
+                    time.sleep(0.02 + 0.01 * attempt)
+            self._ready = True
+        con = _connect(self.db_path)
+        con.execute("PRAGMA synchronous=NORMAL")
+        return con
+
+    def _level(self) -> str:
+        now = time.monotonic()
+        if self._level_cache is not None and now - self._level_cache[0] < self._admission_ttl_s:
+            return self._level_cache[1]
+        try:
+            level = self._admission() if self._admission is not None else "GREEN"
+            admits(level, "turn")  # validates the level word
+        except Exception:
+            level = AMBER  # unreadable admission holds the optional classes back, never the turn
+        self._level_cache = (now, level)
+        return level
+
+    def _finish(self, con: sqlite3.Connection, row_id: str, state: str, reason: str | None) -> None:
+        con.execute("UPDATE sched_v1 SET state=?, reason=?, finished=?, held=0 WHERE id=?",
+                    (state, reason, self._clock(), row_id))
+
+    def _reap(self, con: sqlite3.Connection, now: float) -> None:
+        live = con.execute("SELECT id, pid, deadline FROM sched_v1 WHERE state IN ('QUEUED', 'RUNNING')").fetchall()
+        dead = [(r[0], "owner_dead") for r in live if not _pid_alive(r[1])]
+        dead += [(r[0], "lease_expired") for r in live if r[2] + self._grace_s < now and _pid_alive(r[1])]
+        if not dead:
+            return
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            for row_id, reason in dead:
+                con.execute("UPDATE sched_v1 SET state='ABANDONED', reason=?, finished=? "
+                            "WHERE id=? AND state IN ('QUEUED', 'RUNNING')", (reason, now, row_id))
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+
+    # -- the queue -------------------------------------------------------------------------------------------
+    def run(self, cls: str, call: Callable[[float, int], Any], *, max_tokens: int) -> Any:
+        """Queue `call(timeout, max_tokens)` in `cls`, run it when it is this call's turn, and return its result.
+
+        Raises `SchedulerAbstain` when the deadline passes first, or when the answer arrives after it.
+        A call that raises is recorded as CALL_ERROR and re-raised. A None result is returned as None.
+        """
+        if cls not in self.limits:
+            raise ValueError(f"unknown inference class: {cls!r}")
+        limit = self.limits[cls]
+        cap = max(1, min(int(max_tokens), limit.max_tokens))
+        rank = CLASS_ORDER.index(cls)
+        row_id = uuid.uuid4().hex
+        with closing(self._open()) as con:
+            now = self._clock()
+            deadline = now + limit.deadline_s
+            con.execute("BEGIN IMMEDIATE")
+            con.execute("DELETE FROM sched_v1 WHERE state IN (%s) AND enqueued < ?"
+                        % ",".join("?" * len(TERMINAL_STATES)), (*TERMINAL_STATES, now - self._retain_s))
+            con.execute("INSERT INTO sched_v1 (id, member, cls, rank, pid, state, enqueued, deadline) "
+                        "VALUES (?, ?, ?, ?, ?, 'QUEUED', ?, ?)",
+                        (row_id, self.member, cls, rank, os.getpid(), now, deadline))
+            con.execute("COMMIT")
+            held = False
+            while True:
+                now = self._clock()
+                if now >= deadline:
+                    self._finish(con, row_id, "DEADLINE_MISSED", "not_admitted" if held else "queued")
+                    raise SchedulerAbstain("deadline_missed", cls)
+                admitted = admits(self._level(), cls)
+                if admitted == held:  # the held flag lets other processes skip a row admission blocks
+                    held = not admitted
+                    con.execute("UPDATE sched_v1 SET held=? WHERE id=?", (int(held), row_id))
+                if admitted and self._try_start(con, row_id, now):
+                    break
+                self._sleep(self._poll_s)
+            remaining = deadline - self._clock()
+            try:
+                result = call(max(0.001, remaining), cap)
+            except BaseException as exc:
+                self._finish(con, row_id, "CALL_ERROR", type(exc).__name__)
+                raise
+            if self._clock() > deadline:
+                self._finish(con, row_id, "DEADLINE_MISSED", "late")
+                raise SchedulerAbstain("deadline_missed", cls)
+            self._finish(con, row_id, "DONE" if result is not None else "NO_RESULT", None)
+            return result
+
+    def _try_start(self, con: sqlite3.Connection, row_id: str, now: float) -> bool:
+        head_sql = ("SELECT id FROM sched_v1 WHERE state='QUEUED' AND held=0 "
+                    "ORDER BY rank, enqueued, id LIMIT 1")
+        running = con.execute("SELECT 1 FROM sched_v1 WHERE state='RUNNING' LIMIT 1").fetchone()
+        head = con.execute(head_sql).fetchone()
+        if running is not None or head is None or head[0] != row_id:
+            self._reap(con, now)
+            return False
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            if con.execute("SELECT 1 FROM sched_v1 WHERE state='RUNNING' LIMIT 1").fetchone() is None \
+                    and (con.execute(head_sql).fetchone() or (None,))[0] == row_id:
+                con.execute("UPDATE sched_v1 SET state='RUNNING', started=? WHERE id=?", (now, row_id))
+                con.execute("COMMIT")
+                return True
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+        return False
+
+    def record_untimed(self, cls: str, *, duration_ms: float, ok: bool) -> None:
+        """Record a call that never takes the slot (embeddings). Never waits on the queue."""
+        if cls not in UNTIMED_CLASSES:
+            raise ValueError(f"not an untimed class: {cls!r}")
+        now = self._clock()
+        with closing(self._open()) as con:
+            con.execute("INSERT INTO sched_v1 (id, member, cls, rank, pid, state, enqueued, deadline, started, "
+                        "finished, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (uuid.uuid4().hex, self.member, cls, len(CLASS_ORDER), os.getpid(),
+                         "DONE" if ok else "CALL_ERROR", now, now, now, now, float(duration_ms)))
+
+
+class ScheduledEmbedder:
+    """Passes embeddings straight through and records each one as an `embed` row."""
+
+    def __init__(self, inner: Any, scheduler: InferenceScheduler) -> None:
+        self._inner = inner
+        self._scheduler = scheduler
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def embed(self, text: str) -> list[float] | None:
+        t0 = time.monotonic()
+        out = None
+        try:
+            out = self._inner.embed(text)
+            return out
+        finally:
+            try:
+                self._scheduler.record_untimed("embed", duration_ms=(time.monotonic() - t0) * 1000.0,
+                                               ok=out is not None)
+            except Exception:
+                pass  # telemetry never breaks memory
+
+
+def _default_admission(env: Mapping[str, str]) -> Callable[[], str]:
+    from .admission_signals import AdmissionSampler, Thresholds
+
+    sampler = AdmissionSampler(thresholds=Thresholds.from_env(env))
+    return lambda: sampler.sample().level
+
+
+def from_env(env: Mapping[str, str], *, member: str, root: str | os.PathLike,
+             admission: Callable[[], str] | None = None) -> InferenceScheduler | None:
+    """The scheduler for this resident, or None when `NOEMA_INFERENCE_SCHEDULER` is not `1`."""
+    if env.get(_FLAG, "0").strip() != "1":
+        return None
+    db = env.get("NOEMA_INFERENCE_SCHEDULER_DB", "").strip() or Path(root) / "shared" / "inference-scheduler.db"
+    return InferenceScheduler(db, member=member, limits=class_limits(env),
+                              admission=admission if admission is not None else _default_admission(env))
+
+
+def attach(adapter: Any, *, member: str, root: str | os.PathLike, embedder: Any,
+           env: Mapping[str, str] | None = None) -> Any:
+    """Give `adapter` its scheduler (or None) and return the embedder to use."""
+    sched = from_env(os.environ if env is None else env, member=member, root=root)
+    adapter.inference_scheduler = sched
+    if sched is None or embedder is None or getattr(embedder, "model_name", None) == "none":
+        return embedder
+    return ScheduledEmbedder(embedder, sched)
+
+
+# -- the operator view -----------------------------------------------------------------------------------------
+def _jain(ratios: list[float]) -> dict:
+    if not ratios or sum(r * r for r in ratios) == 0:
+        return {"status": "NOT_COMPUTABLE", "value": None, "residents": len(ratios)}
+    value = sum(ratios) ** 2 / (len(ratios) * sum(r * r for r in ratios))
+    return {"status": "OBSERVED", "value": round(value, 4), "residents": len(ratios)}
+
+
+def _p95(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return round(ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)], 1)
+
+
+def summarize(db_path: str | os.PathLike, *, window_s: float = DEFAULT_WINDOW_S, now: float | None = None) -> dict:
+    """Queue depth, the running call, state counts, p95 wait and Jain's index over a rolling window."""
+    now = time.time() if now is None else float(now)
+    out: dict[str, Any] = {"label": "TELEMETRY", "window_s": window_s, "running": None, "classes": {},
+                           "residents": {}, "jain_service_ratio": _jain([])}
+    path = Path(db_path)
+    if not path.exists():
+        out["status"] = "NOT_COMPUTABLE"
+        out["reason"] = "no_scheduler_db"
+        return out
+    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)) as con:
+        rows = con.execute("SELECT member, cls, state, enqueued, started, reason FROM sched_v1 "
+                           "WHERE enqueued >= ? OR state IN ('QUEUED', 'RUNNING')", (now - window_s,)).fetchall()
+    out["status"] = "OBSERVED"
+    per_class: dict[str, dict[str, Counter]] = defaultdict(lambda: {"requested": Counter(), "done": Counter()})
+    overall = {"requested": Counter(), "done": Counter()}
+    for cls in CLASS_ORDER + UNTIMED_CLASSES:
+        mine = [r for r in rows if r[1] == cls]
+        finished = [r for r in mine if r[2] in TERMINAL_STATES]
+        for member, _cls, state, *_ in finished:
+            per_class[cls]["requested"][member] += 1
+            per_class[cls]["done"][member] += state == "DONE"
+            if cls in CLASS_ORDER:
+                overall["requested"][member] += 1
+                overall["done"][member] += state == "DONE"
+        stats = per_class[cls]
+        out["classes"][cls] = {
+            "states": dict(Counter(r[2] for r in finished)),
+            "queued": sum(1 for r in mine if r[2] == "QUEUED"),
+            "p95_wait_ms": _p95([(r[4] - r[3]) * 1000.0 for r in mine if r[4] is not None and cls in CLASS_ORDER]),
+            "jain_service_ratio": _jain([stats["done"][m] / n for m, n in stats["requested"].items()]),
+        }
+    for member, n in sorted(overall["requested"].items()):
+        out["residents"][member] = {"requested": n, "done": overall["done"][member]}
+    out["jain_service_ratio"] = _jain([overall["done"][m] / n for m, n in overall["requested"].items()])
+    running = [r for r in rows if r[2] == "RUNNING"]
+    if running:
+        member, cls, _state, enqueued, started, _ = running[0]
+        out["running"] = {"member": member, "class": cls, "running_ms": round((now - (started or enqueued)) * 1000.0)}
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python3 -m noema_orin.inference_scheduler summary [--db PATH] [--window-s N]` prints the summary JSON."""
+    import argparse
+    import json
+
+    ap = argparse.ArgumentParser(prog="noema_orin.inference_scheduler")
+    ap.add_argument("command", choices=["summary"])
+    ap.add_argument("--db", type=Path, default=None)
+    ap.add_argument("--root", type=Path, default=Path.home() / "noema-players")
+    ap.add_argument("--window-s", type=float, default=DEFAULT_WINDOW_S)
+    ns = ap.parse_args(argv)
+    db = ns.db or Path(os.environ.get("NOEMA_INFERENCE_SCHEDULER_DB", "").strip()
+                       or ns.root / "shared" / "inference-scheduler.db")
+    print(json.dumps(summarize(db, window_s=ns.window_s), sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

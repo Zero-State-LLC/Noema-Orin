@@ -9,6 +9,18 @@ import json
 import math
 import os
 import urllib.request
+from contextlib import contextmanager
+
+
+@contextmanager
+def inference_class_scope(adapter, cls: str):
+    """Set `adapter._inference_class` for the block and restore it after (T-2, v1 SPEC R3)."""
+    previous = getattr(adapter, "_inference_class", None)
+    adapter._inference_class = cls
+    try:
+        yield
+    finally:
+        adapter._inference_class = previous
 
 
 class OrinAdapter:
@@ -50,6 +62,8 @@ class OrinAdapter:
         self.role_handles: dict[str, str] = {}
         self.policy_knobs: dict[str, float | int] = {}
         self.persona_traits: dict[str, float] = {}
+        self.inference_scheduler = None  # T-2 (#395): set by players.py only with NOEMA_INFERENCE_SCHEDULER=1
+        self._inference_class: str | None = None
         self.mind_dir = None
         self.restricted_exits: dict[tuple[str, str], int] = {}  # D-104: (room, direction) -> last cycle it stays closed
         self._last_move: tuple[str, str] | None = None
@@ -305,6 +319,17 @@ class OrinAdapter:
         caution = float(traits.get("caution", 0.5))
         return max(1, min(6, base + (1 if caution >= 0.75 else 0)))
 
+    def inference_class_scope(self, cls: str):
+        """Name the R3 class of the model calls made inside this block (T-2)."""
+        return inference_class_scope(self, cls)
+
+    def _turn_class(self, canonical: dict) -> str:
+        """`survival` while the energy reserve floor is active, else `turn` (v1 SPEC R3)."""
+        energy = (canonical.get("resources") or {}).get("energy")
+        if type(energy) in (int, float) and math.isfinite(energy) and energy <= self._effective_energy_floor():
+            return "survival"
+        return "turn"
+
     def _effective_dwell_limit(self) -> int:
         knobs = getattr(self, "policy_knobs", None) or {}
         traits = getattr(self, "persona_traits", None) or {}
@@ -395,6 +420,18 @@ class OrinAdapter:
         now = time.time()
         self._last_local_s1 = False
         self._last_local = False
+
+        sched = getattr(self, "inference_scheduler", None)
+        if sched is not None:
+            # T-2 (D-129): one host-wide queue over the llama-server slot. A deadline miss raises
+            # SchedulerAbstain to the caller; it never falls through to the cloud or the last resort.
+            plain_call = call_llama_server
+            cls = getattr(self, "_inference_class", None) or "turn"
+
+            def call_llama_server(**kw):
+                return sched.run(cls, lambda timeout, max_tokens: plain_call(
+                    **{**kw, "timeout": min(kw["timeout"], timeout), "max_tokens": max_tokens}),
+                    max_tokens=kw["max_tokens"])
 
         self._check_phase2_stop()
         if mode == "local_first":
@@ -628,16 +665,24 @@ class OrinAdapter:
         self._last_tier = tier
         self.stats_tier = getattr(self, "stats_tier", {})
         self.stats_tier[tier] = self.stats_tier.get(tier, 0) + 1
-        if os.environ.get("NOEMA_INFERENCE_MODE", "cloud_first").strip().lower() == "local_first":
-            data = self._chat(
-                instruction,
-                user,
-                num_predict=60,
-                tier=tier,
-                response_format=build_choice_schema(len(menu)),
-            )
-        else:
-            data = self._chat(instruction, user, num_predict=60, tier=tier)
+        from .inference_scheduler import SchedulerAbstain
+
+        try:
+            with self.inference_class_scope(self._turn_class(canonical)):
+                if os.environ.get("NOEMA_INFERENCE_MODE", "cloud_first").strip().lower() == "local_first":
+                    data = self._chat(
+                        instruction,
+                        user,
+                        num_predict=60,
+                        tier=tier,
+                        response_format=build_choice_schema(len(menu)),
+                    )
+                else:
+                    data = self._chat(instruction, user, num_predict=60, tier=tier)
+        except SchedulerAbstain:
+            # R3: the model abstains, exactly as when it gives no usable choice; the turn is not a model turn.
+            self.stats_sched_abstain = getattr(self, "stats_sched_abstain", 0) + 1
+            return None
         idx = data.get("choice")
         if type(idx) is not int or not 0 <= idx < len(menu):
             return None
@@ -2458,9 +2503,10 @@ def reflect(
     if os.environ.get("NOEMA_REFLECT_LOCAL_FALLBACK", "0") != "1":
         return None  # skip this session's drift rather than load the Orin's model (D-015)
     try:
-        return adapter._chat(system, user, num_predict=240)
+        with inference_class_scope(adapter, "reflection"):
+            return adapter._chat(system, user, num_predict=240)
     except Exception:
-        return None
+        return None  # a SchedulerAbstain skips this session's drift, like any other failure
 
 
 # The private Worker passes at most this much of the reflect user message to the model (cloud/memory-sync,
