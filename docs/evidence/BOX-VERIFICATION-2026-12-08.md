@@ -56,29 +56,74 @@ Per-unit cgroup memory, read with `systemctl --user show -p … --value`:
 
 `INFERRED`: the prompt cache already serves about 93% of prompt tokens. Per-role prefix ordering (§4.2) therefore has little headroom on the prompt side. Decode speed and the number of model calls are the levers.
 
-## Who decides turns (`TELEMETRY`, the last ≤4,000 log lines per resident)
+## Who decides turns (`TELEMETRY`, counted about 10:20Z)
 
-Counted from each `logs/noema-player@mXX.log`: turn lines (`turn` plus `source`), aggregate counts only.
+These counts come from each `logs/noema-player@mXX.log`, using the script under Reproduce. They are aggregate counts of JSON turn lines (lines with both `turn` and `source`). Turn lines carry no timestamp, so each log is split at every process start (the line carrying `stagger_offset_s`). "Since the last start" is the code that is running now. For most residents that means the 2026-12-07 16:11 PST restart, about 20 sessions ago.
+
+**Correction (same day).** The first version of this table counted the last ≤4,000 log lines per resident. That window straddled the restart, so it mixed old and current behaviour. Its m02 row (51% `fallback`) described code that is no longer running. The two tables below replace it.
+
+### Since the last process start (current code)
+
+| Resident | Turns | Sessions | model | planner | fallback | idle_skip | loop_break |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| m01 | 482 | 19 | 0 | 481 (99%) | 0 | 0 | 1 |
+| m02 | 478 | 21 | 0 | 179 (37%) | **0** | **170 (35%)** | **129 (26%)** |
+| m03 (independent) | 966 | 19 | 0 | **0** | 0 | **644 (66%)** | **322 (33%)** |
+| m04 | 481 | 21 | 0 | 481 (100%) | 0 | 0 | 0 |
+| m05 | 38 | 1 | 0 | 38 (100%) | 0 | 0 | 0 |
+| m06 | 482 | 19 | **446 (92%)** | 0 | 0 | 0 | 36 (7%) |
+
+m05 restarted recently, so its segment is one session long.
+
+### Whole current log file (since the 2026-12-02 rotation, mixed code)
 
 | Resident | Turns | model | planner | fallback | idle_skip | loop_break | pending_wait | other |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| m01 | 3,721 | 36 (1%) | 3,078 | 37 | 0 | 10 | 560 | 0 |
-| m02 | 3,612 | **0** | 827 | **1,859 (51%)** | 549 | 377 | 0 | 0 |
-| m03 (independent) | 2,906 | 0 | **6** | 0 | **1,932 (66%)** | 968 (33%) | 0 | 0 |
-| m04 | 3,670 | 69 (2%) | 1,711 | 0 | 8 | 165 | 1,717 (47%) | 0 |
-| m05 | 3,707 | 0 | 3,400 (92%) | 33 | 0 | 204 | 70 | 0 |
-| m06 | 3,689 | **2,895 (78%)** | 181 | 129 | 0 | 479 | 0 | 5 claim_wait |
+| m01 | 4,587 | 48 (1%) | 3,460 (75%) | 37 | 0 | 191 (4%) | 851 (18%) | 0 |
+| m02 | 6,786 | 0 | 913 (13%) | 4,936 (72%) | 555 (8%) | 382 (5%) | 0 | 0 |
+| m03 | 2,933 | 0 | 6 | 0 | 1,950 (66%) | 977 (33%) | 0 | 0 |
+| m04 | 4,374 | 69 (1%) | 2,185 (49%) | 0 | 8 | 395 (9%) | 1,717 (39%) | 0 |
+| m05 | 4,399 | 0 | 3,866 (87%) | 33 | 0 | 430 (9%) | 70 (1%) | 0 |
+| m06 | 4,126 | 2,910 (70%) | 413 (10%) | 274 (6%) | 0 | 524 (12%) | 0 | 5 claim_wait |
 
-- Fleet model-decided share: 3,000 of 21,305 turns, **about 14%**, and 97% of those are m06's. This is a re-measurement of the 2026-11-28 figure of about 9%.
-- **m02:** `fallback` follows `_ask` returning nothing on 1,859 turns, and the model decided none. Either every filtered menu is empty after hidden and text verbs are removed, or every model call fails or returns an invalid index. Which one is `NOT_COMPUTABLE` from these counts and needs its own diagnosis.
-- **m03 (the independent-mode canary):** 99.8% `idle_skip` or `loop_break` and 6 planner turns. It is effectively wandering or waiting with no role work on offer.
-- The window length differs per resident, and turn lines carry no timestamp, so these are shares, not rates. They are not canonical outcomes.
+### Findings
+
+- **Fleet model share.** Since the last start, the model decided 446 of 2,927 turns, **about 15%**, and all of them were m06's. m01, m04 and m05 run 99 to 100% on the deterministic planner, so the model is never consulted for them. This is a re-measurement of the 2026-11-28 figure of about 9%.
+- **m02, history.** All 4,936 `fallback` turns in the file fall in sessions 0 to 185 of 257, which is before the last restart. In the sessions that were 100% fallback, the per-process local model call counter (`health.local_s1_calls`) stayed at 0. `INFERRED`: `_ask` ended before any model call. The code that did this is no longer running, so the exact cause is `NOT_COMPUTABLE` from the logs.
+- **m02, now.** m02 has no fallbacks and no model turns. Its turns split planner 37%, idle_skip 35% and loop_break 26%, so on most turns the planner has nothing for it.
+- **m03, the independent-mode canary.** Since its last start, every turn is `idle_skip` or `loop_break`, with no planner turns. It is wandering or waiting with no role work on offer.
+- **What these are.** These are shares of log lines, not rates, and they are not canonical outcomes.
 
 ## Reproduce
 
 ```bash
 ssh -4 -o BatchMode=yes -o ConnectTimeout=8 orin 'nvpmodel -q; tr -d "\0" < /proc/device-tree/model; zcat /proc/config.gz | grep CONFIG_PSI; swapon --show; cat /sys/class/devfreq/17000000.gpu/{cur_freq,min_freq,max_freq,governor}' < /dev/null
 ssh -4 -o BatchMode=yes orin 'curl -s -m 3 http://127.0.0.1:8081/metrics | grep -v "^#"' < /dev/null
+```
+
+The decision-source counts. This is read-only: it parses the logs and prints aggregates only. The logs are live, so a rerun differs by the turns played since.
+
+```bash
+ssh -4 -o BatchMode=yes orin 'python3 -' <<'EOF'
+import json, collections
+for m in ("m01", "m02", "m03", "m04", "m05", "m06"):
+    whole, seg, sessions = collections.Counter(), collections.Counter(), 0
+    for line in open(f"/home/scrimshawlife/noema-players/logs/noema-player@{m}.log", errors="replace"):
+        if not line.startswith("{"):
+            continue
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if "stagger_offset_s" in r:      # a process start
+            seg, sessions = collections.Counter(), 0
+        elif "decisions" in r:           # a session summary
+            sessions += 1
+        elif "turn" in r and "source" in r:
+            whole[r["source"]] += 1
+            seg[r["source"]] += 1
+    print(m, "whole", dict(whole), "| since last start", dict(seg), "sessions", sessions)
+EOF
 ```
 
 `ssh orin` without `-4` failed with "No route to host" at 10:00Z: `linux.local` resolved only to IPv6 addresses (see FACTS.md).
