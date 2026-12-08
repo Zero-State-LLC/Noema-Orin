@@ -164,7 +164,13 @@ class DrafterTests(unittest.TestCase):
         self.assertEqual((call["class"], call["num_predict"]), ("speech", 200))
         self.assertEqual(call["user"]["template"], template)
         self.assertEqual([f["id"] for f in call["user"]["facts"]], [self.fid])
-        self.assertEqual(call["schema"]["properties"]["sentences"]["items"]["properties"]["cites"]["items"]["enum"],
+        # llama-server's OpenAI route takes response_format type "text", "json_object" (schema under "schema") or
+        # "json_schema" (schema under json_schema.schema); any other type is an error, so a bare schema never decodes.
+        fmt = call["schema"]
+        self.assertEqual(fmt["type"], "json_schema")
+        self.assertTrue(fmt["json_schema"]["strict"])
+        schema = fmt["json_schema"]["schema"]
+        self.assertEqual(schema["properties"]["sentences"]["items"]["properties"]["cites"]["items"]["enum"],
                          [self.fid])
         self.assertFalse(ad._last_local)  # the turn's own model flags are restored
         self.assertIsNone(getattr(ad, "_inference_class", None))
