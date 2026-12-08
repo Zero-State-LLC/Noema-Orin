@@ -31,7 +31,7 @@ How the merges were checked:
 
 **A follow-up, merged after the stack.** The owner's words: "Yes, merge both" (#419 and this hand-off, once CI was green). #419 (`995255f`) feeds T-6's replay from the T-7 and T-8 private logs. Its gate ran 1338 OK, then 1338 OK (315 skipped), and its CI passed 17 checks with 1 skipped. T-4 (#397) and T-10 (#403) are closed, with evidence comments.
 
-**Merging is not deploying.** The Orin still runs the pre-v1 code. Every v1 flag defaults off, and the D-130 fixes take effect only after a deploy and a restart.
+**Deployed 2026-12-08, every v1 flag off** ([receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)). With the canary pins retired, all eight units run `main` (D-131).
 
 **Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 to T-8 and T-10 are merged. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-9's batch plan is below; its on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. T-6's harness now reads `proposal_validity()` (T-7) and `citation_survival()` (T-8) from the fleet's private logs (#419, merged as `995255f`). Both rates stay `NOT_COMPUTABLE` until a flag is on for a resident.
 
@@ -62,21 +62,23 @@ Not in this batch:
 **Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
 
 **Owner decisions pending:**
-- **Deploy `main` to the Orin** (FACTS.md: rsync, `pip install --no-deps --force-reinstall .`, `rolling-restart.sh --apply`). Nothing below takes effect without it. With every flag off, the behaviour changes are D-130's two idle-loop fixes, T-4's typed turn choice, the TRT embedder's default port moving from 8082 to 8083 (#392; the llama embed server stays on 8082), and the dashboard's operator hub (#409).
+- **Done: `main` (`da8b032`) deployed to the Orin, 2026-12-08, every v1 flag off.** The owner's words: "Yes, deploy main". The receipt is [DEPLOY-MAIN-2026-12-08.md](../evidence/DEPLOY-MAIN-2026-12-08.md).
+  - **Pins retired the same morning.** The owner's words: "Yes, retire the pins". All eight units now run `main` from the shared venv with `noema-client` 0.3.6 (D-131).
+  - Every unit took a turn after its restart, with no tracebacks.
+  - The canary drop-ins are backed up in `~/backups/canary-dropins.20261208/`.
 - Turning on `NOEMA_GROUNDED_SPEECH=1`, `NOEMA_REFLECT_LOCAL_FALLBACK=1` and `NOEMA_GOAL_PLANNER=1` for residents (after the deploy). All three are live changes. The goal planner adds one `goal`-class call at each goal boundary.
 - Turning on `NOEMA_INFERENCE_SCHEDULER=1` for the residents (after the deploy). Check the local turn latency first: the scheduler gives a `turn` call 2 s from queueing, where today it may take up to 15 s. Set `NOEMA_SCHED_TURN_DEADLINE_S` from the measurement.
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
 - Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
-- T-1: approved (D-130). It reaches residents with the deploy. Open: whether independent residents should get a private per-resident map so D-044 routing works for m03.
+- T-1: approved (D-130). It is deployed to every resident, including m02 and m03, the residents it was written for. Its effect on `useful_outcomes` is `NOT_COMPUTABLE` until sessions close. Open: whether independent residents should get a private per-resident map so D-044 routing works for m03.
 - **T-13 (#411):** before receipts are built, record whether D-125's pause on #337/D-124 is lifted (D-129 deferred this; it was option A of O-3).
 - **T-9 (#402):** approve the bake-off batch above (downloads plus one paused-resident window), or name a different window.
-- Whether to turn on `NOEMA_TRANSITION_LOG=1` for the fleet, so T-6 and T-11 have real D-078 rows (D-080 left it off).
-- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and the dashboard part of the deploy (#392, #409).
+- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`. The dashboard was restarted with the deploy, because the old server reads static files from disk.
 
 ## Verified production state
 
-- m06 Perigee runs approved code `550450e0df1fbddb7506686806d80330ec1e1425` with SDK `a3a43227b983a6ff1dea86c26597741db13959d4`. PID 1148386; zero restarts at the last direct check. First completed session: 27 accepted outcomes, zero failures.
-- m04 Vellum remains on approved route source `04f29a1`; no additional resident activation occurred.
+- **2026-12-08 16:46Z (OBSERVED, D-131).** All eight units (m01 to m06, maint-patrol, dashboard) run `noema_orin` at `da8b032` from the shared venv, with `noema-client` 0.3.6 and no code pin. Every v1 flag is off. `NOEMA_TRANSITION_LOG=1` has been on since 2026-11-27. PIDs and the rollback are in [the deploy receipt](../evidence/DEPLOY-MAIN-2026-12-08.md).
+- Before that, m06 Perigee ran the canary pin `550450e` and m04 Vellum ran `04f29a1`; both commits are in `main`'s history. The canary evidence below is history.
 - Perigee WAIT 126518 committed cycle 24656. Cantor MOVE 126523 reached Transit Ring; Perigee MOVE 126530 reached Relay Quarter. Head 126544 confirmed Perigee's room. A later read found six more MOVE events, head 126570, and no additional contest since 126188.
 - Rivet's independent mode permits model-selected contests. The restrictions were new contest outcomes, not automatic renewal. They expired naturally at cycle 24656. No world access policy was changed.
 - Exact paths, rollback, tests and canonical timestamps: [CLOSED-ROUTE-WAIT-QUALIFICATION.md](../CLOSED-ROUTE-WAIT-QUALIFICATION.md).
