@@ -378,6 +378,34 @@ def iter_outcomes(mind: Path) -> Iterator[tuple[dict, dict, dict | None]]:
             yield row["obs"], row["action"], outcomes.get((row.get("session"), row.get("turn")))
 
 
+def iter_session_turns(mind: Path, newest_segments: int | None = None) -> Iterator[dict]:
+    """Like `iter_labelled`, but one dict per turn that also keeps `session`, `turn` and `source` (T-6).
+
+    Keys: session, turn, source, obs, action, next_obs (None for a session's last turn or across a
+    gap), outcome (None when unknown). The offline replay harness splits by `session`.
+    """
+    outcomes = {}
+    for row in _rows(mind, newest_segments):
+        if row.get("kind") == OUTCOME_KIND:
+            outcomes[(row.get("session"), row.get("turn"))] = {k: row[k] for k in ("ok", "code", "failure") if k in row}
+
+    def _turn(row: dict, next_obs: dict | None) -> dict:
+        return {"session": row.get("session"), "turn": row.get("turn"), "source": row.get("source"),
+                "obs": row["obs"], "action": row["action"], "next_obs": next_obs,
+                "outcome": outcomes.get((row.get("session"), row.get("turn")))}
+
+    prev = None
+    for row in _rows(mind, newest_segments):
+        if row.get("kind") == OUTCOME_KIND:
+            continue
+        if prev is not None:
+            follows = row.get("session") == prev.get("session") and row.get("turn") == prev.get("turn", -2) + 1
+            yield _turn(prev, row["obs"] if follows else None)
+        prev = row
+    if prev is not None:
+        yield _turn(prev, None)
+
+
 def iter_labelled(mind: Path, newest_segments: int | None = None) -> Iterator[tuple[dict, dict, dict | None, dict | None]]:
     """Yield (observation, action, next_observation, outcome) for every logged turn (C2, #197).
 
