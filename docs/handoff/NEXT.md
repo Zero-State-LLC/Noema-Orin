@@ -74,6 +74,7 @@ Not in this batch:
      - Then the 24 h "after" window and its receipt.
      - Do not use the dashboard's inference-mode toggle until #434 (merged, `f943abe`) is deployed. Before that fix, the toggle drops the other overrides. Its deploy waits until the "after" window ends.
      - #426's fix also waits for that deploy. The archivist will INSPECT each target at most once per world cycle; the engine's `creditInspect` makes repeats add no evidence. Deploying it inside a window would change m04's behavior mid-measurement. Still open: posting the cycle-rate question to the engine owners.
+     - #440 (merged, `181818a`) also waits for that deploy. The kiosk banner read `ALERTS (9)` on 2026-12-08, all `rsi_rollback`, all crit. Eight were `fitness_regression`: the ratchet's canary scored worse and the last good persona and knobs came back, as designed (8 rollbacks against 68 promotions that day). After the deploy those are muted and hard-limit rollbacks warn; no rollback is crit. Until then the kiosk keeps showing them as crit, and they are not a fault. Levels: `docs/DASHBOARD.md`.
   2. **v1 flags.** One at a time: scheduler, then local reflection (it needs the scheduler), then the goal planner, then grounded speech. Set `NOEMA_SCHED_TURN_DEADLINE_S=5` first: the 2 s default covers queue wait plus the whole call, and measured cold turn calls take 2.3–4.5 s.
   3. **D-125.** Lift the pause for #337/D-124 receipts only (unblocks T-13).
   4. **O-1.** The hold covers chat calls only.
@@ -97,8 +98,17 @@ Not in this batch:
 ## Verified production state
 
 - **2026-12-08 (OBSERVED, D-133 and D-134).** All eight units run `noema_orin` at `1114be6` from the shared venv, with `noema-client` 0.3.6. Every v1 flag is off and `NOEMA_CYCLE_WAIT` is unset. `NOEMA_TRANSITION_LOG=1` is on for the six residents (since 2026-11-27) and for `maint` (since 2026-12-08T20:30Z, through `maint-overrides.env`). Receipts: [DEPLOY-CYCLE-WAIT-2026-12-08.md](../evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md) and [MAINT-TRANSITION-LOG-2026-12-08.md](../evidence/MAINT-TRANSITION-LOG-2026-12-08.md).
-- `main` has moved past the deployed commit (#434, #436, #437, #438 and later docs). None of it is on the Orin; the next deploy waits until CW-3's "after" window ends.
+- `main` has moved past the deployed commit (#434, #436, #437, #438, #440, #443 and later docs). None of it is on the Orin; the next deploy waits until CW-3's "after" window ends.
 - Earlier: `da8b032` on 2026-12-08 16:46Z (D-131, [receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)); before that the m06 and m04 canary pins, now retired.
+
+## Cross-repo check (2026-12-08 22:15Z)
+
+- **Engine:** `Zero-State-LLC/Noema` `main` is `acfac76`, the commit the cycle-wait spec was checked against. No drift.
+- **Client:** `noema-client` `main` is `v0.3.7` (`7c9cae9e`), CI's pin since #437. The Gateway's `/version` advertises `noema-client==0.3.7`. The Orin runs 0.3.6 until the held install (item 8).
+- **Specs:** `main` is `e42851f6`, 123 commits past the `619d0674` source pin. The vocabulary links in AGENTS.md and GLOSSARY.md now point at `e42851f6` (#441): Tier-3 Operator, Steward and StudyAdmin are new, and the client path moved to `Zero-State-LLC`. The approved specs' source pins stay at `619d0674`. OD-05 is recorded in D-125, ADR-015 / OD-10 is the work order's authority, and the useful-outcomes definition (Specs #492) is in `outcome_memory.py`.
+- **Stale on the Specs side:** Specs' `docs/handoff/NEXT.md` names Noema-Orin `5787cfc` as the pinned Orin. Updating it is a change to another repo, which needs the owner's yes.
+- **A CI flake found on the way, fixed (#443, `aaefa32`).** The inference scheduler checked the deadline before admission, so a slow enqueue recorded `queued` for a call admission held. The scheduler is off in production. This Mac's local review gate could not pass during that work: only the real-process timing tests failed, at load averages of 71 to 187. The same gate passed on GitHub through the manual review-gate dispatch (run 48179468146).
+- **Not adopted yet:** Specs drafted controller enrollment portability and RFC-0151/0152 (device redeem, CONNECT approver provenance). All are Draft; none names the Orin residents.
 
 ## Boundaries
 
