@@ -428,6 +428,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         reasons_at_start = dict(getattr(adapter, "stats_reason_codes", None) or {})  # T-4
         rejected_at_start = dict(getattr(adapter, "stats_choice_rejected", None) or {})
         goals_at_start = dict(getattr(adapter.goal_planner, "counts", None) or {})  # T-7
+        cycle_wait_at_start = dict(getattr(adapter, "stats_cycle_wait", None) or {})  # CW-1 (#423)
         if adapter.transition_log is not None:
             adapter.transition_log.new_session()  # never pair turns across a reconnect or session boundary
         adapter.outcome_journal.begin_session()  # abandoned receipts stay unknown, never replayed
@@ -560,6 +561,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         reasons = reason_counts(getattr(adapter, "stats_reason_codes", None), reasons_at_start)
         rejected = reason_counts(getattr(adapter, "stats_choice_rejected", None), rejected_at_start)
         goals = reason_counts(getattr(adapter.goal_planner, "counts", None), goals_at_start)
+        cycle_waits = reason_counts(getattr(adapter, "stats_cycle_wait", None), cycle_wait_at_start)
         print(json.dumps({"member": ns.member, "role": role, "actions": len(report),
                           "stop_reason": line.get("stop_reason"), "stop_detail": stop_detail(report),
                           "rejections": rej, "decisions": session_decisions(adapter.stats, stats_at_start),
@@ -572,6 +574,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
                           **({"reason_codes": {"version": REASON_CODES_VERSION, **reasons}} if reasons else {}),
                           **({"choice_rejected": rejected} if rejected else {}),
                           **({"goal_planner": goals} if goals else {}),
+                          **({"cycle_wait": cycle_waits} if cycle_waits else {}),
                           "rsi": rsi_verdict,
                           **({"knob_patch": knob_patch} if knob_patch is not None else {}),
                           **({"reflection_fix": reflection_fix} if reflection_fix else {}),

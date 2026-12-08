@@ -8,8 +8,10 @@ still passes the client's own validate_proposal and the role policy.
 import json
 import math
 import os
+import time
 import urllib.request
 from contextlib import contextmanager
+from typing import NamedTuple
 
 
 @contextmanager
@@ -36,6 +38,8 @@ class OrinAdapter:
         self.fallback = FirstValidAffordanceAdapter()
         self.stats = {"model": 0, "planner": 0, "fallback": 0, "loop_break": 0}
         self.s4_hold_turns = s4_hold_turns(os.environ)  # T-1: fails closed at startup on a bad value
+        self.cycle_wait = cycle_wait_config(os.environ)  # CW-1 (#423): fails closed at startup on a bad value
+        self.stats_cycle_wait: dict[str, int] = {}
         self.recent: list[dict] = []
         self.allowed: frozenset = frozenset()
         self.default_args: dict[str, dict] = {}
@@ -338,6 +342,63 @@ class OrinAdapter:
         if welcome:
             self._welcome_proposal = drafted  # the journal still records the greeting
         return drafted, template
+
+    # -- CW-1 (#423, spec #422): at most one forced WAIT per world cycle --------------------------------------
+    def _cw_now(self) -> float:
+        return getattr(self, "_cw_clock", time.monotonic)()
+
+    def _cycle_wait_observe(self, canonical: dict) -> None:
+        """Confirm last turn's WAIT from this observation, and start the count when the cycle changes.
+
+        A WAIT sent at cycle c is confirmed when this observation shows a later cycle, or cycle c with a
+        `last_consequence` that begins "You wait". Only WAIT writes `wait_until_cycle` (engine `acfac76`),
+        so one confirmed WAIT covers the cycle, whatever the resident does next.
+        """
+        sent, self._cw_sent = getattr(self, "_cw_sent", None), None
+        cycle = canonical.get("cycle")
+        if type(cycle) is not int:
+            return
+        if sent is not None:
+            sent_cycle, forced = sent
+            consequence = str(canonical.get("last_consequence") or "")
+            ok = cycle > sent_cycle or (cycle == sent_cycle and consequence.startswith("You wait"))
+            if ok:
+                self._cw_confirmed = sent_cycle
+            if forced:
+                key = "confirmed" if ok else "unconfirmed"
+                self.stats_cycle_wait[key] = self.stats_cycle_wait.get(key, 0) + 1
+        if cycle != getattr(self, "_cw_cycle", None):
+            self._cw_cycle, self._cw_first_seen, self._cw_turns, self._cw_forced = cycle, self._cw_now(), 0, 0
+
+    def _cycle_wait_apply(self, canonical: dict, proposal, source: str):
+        """Return (proposal, replaced verb or None). Replaces the proposal with WAIT when the rule is due."""
+        cycle = canonical.get("cycle")
+        if type(cycle) is not int or cycle != getattr(self, "_cw_cycle", None):
+            return proposal, None
+        turns_before, self._cw_turns = self._cw_turns, self._cw_turns + 1
+        config = getattr(self, "cycle_wait", None)
+        if config is None or not config.enabled or source == "reenter" or proposal is None:
+            return proposal, None
+        action = str(getattr(proposal, "action", "") or "").upper()
+        if (action == "WAIT" or getattr(self, "_cw_confirmed", None) == cycle
+                or self._cw_forced >= CYCLE_WAIT_MAX_FORCED
+                or turns_before < config.after_turns
+                or self._cw_now() - self._cw_first_seen < config.min_seconds
+                or (self.allowed and "WAIT" not in self.allowed)
+                or any(isinstance(o, dict) and str(o.get("action") or o.get("verb") or "").upper() == "WAIT"
+                       and o.get("available") is False for o in canonical.get("affordances") or [])):
+            return proposal, None
+        from noema_client.types import ActionProposal
+
+        self._cw_forced += 1
+        self.stats_cycle_wait["forced"] = self.stats_cycle_wait.get("forced", 0) + 1
+        return ActionProposal(action="WAIT"), action
+
+    def _cycle_wait_sent(self, canonical: dict, proposal, source: str) -> None:
+        """Remember a WAIT sent this turn, so the next observation can confirm it."""
+        cycle = canonical.get("cycle")
+        if type(cycle) is int and str(getattr(proposal, "action", "") or "").upper() == "WAIT":
+            self._cw_sent = (cycle, source == "cycle_wait")
 
     def _turn_class(self, canonical: dict) -> str:
         """`survival` while the energy reserve floor is active, else `turn` (v1 SPEC R3)."""
@@ -1197,6 +1258,7 @@ class OrinAdapter:
                 self.phase2_state = "stopped"
                 return None
         raw_canonical = context.get("canonical") or {}
+        self._cycle_wait_observe(raw_canonical)
         if getattr(self, "phase2_enabled", False) and getattr(self, "_phase2_session_scope", None) is not None:
             from .scope import PersistenceScope
 
@@ -1384,6 +1446,11 @@ class OrinAdapter:
             else:
                 proposal = self._loop_break_move(context) if key[0] != "MOVE" else ActionProposal(
                     action="LOOK" if _can_afford_look(context.get("canonical") or {}) else "WAIT")
+        # CW-1 (#423): the world commits a cycle only once every present Player has WAITed in it. After every
+        # guard above and before the advisory claim, a resident that has not WAITed this cycle WAITs once.
+        proposal, cw_replaced = self._cycle_wait_apply(raw_canonical, proposal, source)
+        if cw_replaced is not None:
+            source = "cycle_wait"
         canonical = context.get("canonical") or {}
         action = str(getattr(proposal, "action", "") or "").upper()
         target = getattr(proposal, "target_id", None)
@@ -1470,6 +1537,9 @@ class OrinAdapter:
             turn_line["s4_hold"] = s4_hold  # T-1: this S4 WAIT's place in the run the repeat guard left alone
         if shadow is not None:
             turn_line["consequence"] = shadow  # C3 (#198): INFERRED estimate for the chosen action; telemetry only
+        if cw_replaced is not None:
+            turn_line["cycle_wait_replaced"] = cw_replaced  # CW-1: the verb the forced WAIT replaced
+        self._cycle_wait_sent(raw_canonical, proposal, source)
         print(json.dumps(turn_line), flush=True)
         self._last_tier = None
         batch_cap = int((getattr(self, "policy_knobs", None) or {}).get("harvest_batch_target", HARVEST_MAX))
@@ -2087,6 +2157,45 @@ def _wait_refuels(res: dict) -> bool:
     if not isinstance(energy, (int, float)) or not isinstance(storage, (int, float)):
         return True
     return energy <= 0 or storage < 16 or energy < 2
+
+
+class CycleWait(NamedTuple):
+    """CW-1 (#423): the once-per-cycle WAIT rule's settings."""
+
+    enabled: bool
+    after_turns: int
+    min_seconds: int
+
+
+CYCLE_WAIT_ENV = "NOEMA_CYCLE_WAIT"
+CYCLE_WAIT_AFTER_TURNS_ENV = "NOEMA_CYCLE_WAIT_AFTER_TURNS"
+CYCLE_WAIT_MIN_SECONDS_ENV = "NOEMA_CYCLE_WAIT_MIN_SECONDS"
+CYCLE_WAIT_AFTER_TURNS = 3  # turns a resident may take in a cycle before the rule may force its WAIT
+CYCLE_WAIT_MIN_SECONDS = 900  # and seconds since it first saw the cycle: a pace floor, not a race (spec #422 R2)
+CYCLE_WAIT_MAX_FORCED = 2  # forced WAITs per cycle; past that the cycle is left alone
+
+
+def _whole_env(env, key: str, default: int, top: int) -> int:
+    raw = env.get(key)
+    if raw is None:
+        return default
+    text = str(raw).strip()
+    if not (text.isascii() and text.isdigit()) or int(text) > top:
+        raise ValueError(f"{key} must be a whole number from 0 to {top}")
+    return int(text)
+
+
+def cycle_wait_config(env) -> CycleWait:
+    """CW-1: the rule's settings from the environment. Off unless NOEMA_CYCLE_WAIT=1; a bad value is a startup error."""
+    raw = env.get(CYCLE_WAIT_ENV)
+    flag = "0" if raw is None else str(raw).strip()
+    if flag not in ("0", "1"):
+        raise ValueError(f"{CYCLE_WAIT_ENV} must be 0 or 1")
+    return CycleWait(
+        flag == "1",
+        _whole_env(env, CYCLE_WAIT_AFTER_TURNS_ENV, CYCLE_WAIT_AFTER_TURNS, 50),
+        _whole_env(env, CYCLE_WAIT_MIN_SECONDS_ENV, CYCLE_WAIT_MIN_SECONDS, 86400),
+    )
 
 
 S4_HOLD_ENV = "NOEMA_S4_HOLD_TURNS"
