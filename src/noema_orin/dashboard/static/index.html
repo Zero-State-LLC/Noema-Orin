@@ -90,6 +90,7 @@
               <span class="rot-step active" data-step="0"><b>01</b> LIVE ACTIVITY</span>
               <span class="rot-step" data-step="1"><b>02</b> ECONOMY &amp; WORK</span>
               <span class="rot-step" data-step="2"><b>03</b> PLANNING DIGEST</span>
+              <span class="rot-step" data-step="3"><b>04</b> OPERATOR HUB</span>
             </div>
             <div class="rot-right">
               <span class="pill pill-mono rot-timer-pill" id="rot-timer">25s</span>
@@ -102,6 +103,7 @@
             <button type="button" class="tab" data-tab="economy" role="tab">ECONOMY &amp; WORK</button>
             <button type="button" class="tab" data-tab="digest" role="tab">PLANNING DIGEST</button>
             <button type="button" class="tab" data-tab="controls" role="tab">CONTROL DECK &amp; AUDIT</button>
+            <button type="button" class="tab" data-tab="operator" role="tab">OPERATOR HUB</button>
             <span class="tab-spacer"></span>
             <label class="mini-toggle" title="Hide idle WAIT/MOVE/INSPECT turns"><input type="checkbox" id="feed-roles-only" /> ROLE ONLY</label>
             <select id="feed-filter" class="mini-select" aria-label="Filter turns by member">
@@ -136,6 +138,21 @@
 
           <div id="tab-digest" class="tab-body">
             <div id="digest-list" class="digest-list"></div>
+          </div>
+
+          <div id="tab-operator" class="tab-body">
+            <div class="op-grid">
+              <div class="ctrl-card">
+                <div class="sub-kicker">HOSTED ADMIN PAGES (LINK-OUT)</div>
+                <div id="operator-links" class="dense-list"></div>
+                <div class="ctrl-hint">Opens in a new tab in your own browser. Admin sign-in stays in that browser; the Orin holds no Admin token and embeds no hosted page.</div>
+              </div>
+              <div class="ctrl-card">
+                <div class="sub-kicker">HOSTED HEALTH · TELEMETRY</div>
+                <div id="hosted-health" class="dense-list"></div>
+                <div class="ctrl-hint" id="hosted-health-meta">Read server-side by the dashboard; not canonical evidence.</div>
+              </div>
+            </div>
           </div>
 
           <div id="tab-controls" class="tab-body">

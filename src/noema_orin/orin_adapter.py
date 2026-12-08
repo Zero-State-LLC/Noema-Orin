@@ -35,6 +35,7 @@ class OrinAdapter:
         self.system = SYSTEM_PROMPT + " Role: " + brief
         self.fallback = FirstValidAffordanceAdapter()
         self.stats = {"model": 0, "planner": 0, "fallback": 0, "loop_break": 0}
+        self.s4_hold_turns = s4_hold_turns(os.environ)  # T-1: fails closed at startup on a bad value
         self.recent: list[dict] = []
         self.allowed: frozenset = frozenset()
         self.default_args: dict[str, dict] = {}
@@ -766,7 +767,13 @@ class OrinAdapter:
         exits = {e.get("to_room_id"): e.get("direction") for e in loc.get("exits") or [] if isinstance(e, dict) and e.get("direction")}
         if not exits:
             return ActionProposal(action="WAIT")
-        goal = self.world_map.least_recent(sorted(r for r in exits if r)) if self.world_map is not None else None
+        rooms = sorted(r for r in exits if r)
+        if self.world_map is not None:
+            goal = self.world_map.least_recent(rooms)
+        else:
+            # T-1: independent mode has no shared map (D-125). Without one every loop break took the alphabetically
+            # first exit, and m03 flipped between two rooms. This session's own turn log is private to the resident.
+            goal = _least_recent_in_log(rooms, getattr(self, "turn_log", []))
         return ActionProposal(action="MOVE", target_id=exits.get(goal) or sorted(exits.values())[0])
 
     def _restricted_exits(self, canonical: dict) -> set[str]:
@@ -1200,6 +1207,7 @@ class OrinAdapter:
             context = {**context, "canonical": _without_exits(raw_canonical, avoided)}
         options = self._menu(context)
         source = "model"
+        s4_wait = False
         reenter = _needs_reentry(context.get("canonical") or {})
         proposal = None
         if not reenter:
@@ -1250,7 +1258,7 @@ class OrinAdapter:
             if _offered_here(canonical, stay, done=self._published_subjects(), hidden=hidden):
                 # S4: the role verb is here, only unaffordable now (filtered from options). WAIT refuels in place;
                 # m03 walked away from relay-quarter REPAIR at energy 3 every time it arrived.
-                pass
+                s4_wait = True
             elif (self.world_map is not None and "ORG_CREATE" not in self.verbs
                     and _can_afford_move(canonical) and (not self.allowed or "MOVE" in self.allowed)
                     and _energy_after_move_ok(canonical, self.explorer)):
@@ -1310,8 +1318,17 @@ class OrinAdapter:
                          and getattr(self, "active_charter", None) is not None
                          and (getattr(self, "phase2_enabled", False) or
                               getattr(self, "last_playbook_state", None) in ("STEWARD_OBSERVE", "STEWARD_BLOCKED")))
+        # T-1: an S4 WAIT stays beside its role work for up to s4_hold_turns turns in one room. Before, only planner
+        # WAITs were exempt, so the repeat guard walked m02 off its work and spent the energy the WAITs restored.
+        room_now = ((context.get("canonical") or {}).get("location") or {}).get("room_id")
+        s4_hold = 0
+        if (s4_wait and source == "idle_skip" and key == ("WAIT", None) and room_now
+                and not getattr(self, "phase2_enabled", False)):
+            held = _s4_held(getattr(self, "turn_log", []), room_now)
+            if held < getattr(self, "s4_hold_turns", S4_HOLD_TURNS):
+                s4_hold = held + 1
         recovery = None
-        if (not getattr(self, "phase2_enabled", False) and not quiet_monitor
+        if (not getattr(self, "phase2_enabled", False) and not quiet_monitor and not s4_hold
                 and not getattr(self, "active_charter", None)
                 and source in ("planner", "model", "fallback", "idle_skip")
                 and not (refuel_wait and (att_now is None or att_now < 8))):
@@ -1320,7 +1337,8 @@ class OrinAdapter:
             source, proposal = "loop_break", recovery
             self.stats["loop_break"] += 1
         elif (not getattr(self, "phase2_enabled", False)
-                and len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and source not in ("reenter", "pending_wait")
+                and len(self.recent) >= 2 and not refuel_wait and not quiet_monitor and not s4_hold
+                and source not in ("reenter", "pending_wait")
                 and all((r["action"], r.get("target")) == key for r in self.recent[-2:])):
             from noema_client.types import ActionProposal
 
@@ -1392,6 +1410,7 @@ class OrinAdapter:
                 "budgets": budgets_snap,
                 "unequipped_broken_tools": count_unequipped_broken_tools(canonical),
                 "consequence": canonical.get("last_consequence"),
+                **({"s4": True} if s4_wait and source == "idle_skip" else {}),
             })
         shadow = self._shadow_consequence(raw_canonical, proposal)
         turn_line = {"turn": sum(self.stats.values()), "source": source,
@@ -1412,6 +1431,8 @@ class OrinAdapter:
             turn_line["step"] = self.last_playbook_state  # D-092: which playbook rule chose a planner turn
         if avoided:
             turn_line["avoided_exits"] = sorted(avoided)  # D-104
+        if s4_hold and source == "idle_skip":
+            turn_line["s4_hold"] = s4_hold  # T-1: this S4 WAIT's place in the run the repeat guard left alone
         if shadow is not None:
             turn_line["consequence"] = shadow  # C3 (#198): INFERRED estimate for the chosen action; telemetry only
         print(json.dumps(turn_line), flush=True)
@@ -2029,6 +2050,39 @@ def _wait_refuels(res: dict) -> bool:
     if not isinstance(energy, (int, float)) or not isinstance(storage, (int, float)):
         return True
     return energy <= 0 or storage < 16 or energy < 2
+
+
+S4_HOLD_ENV = "NOEMA_S4_HOLD_TURNS"
+S4_HOLD_TURNS = 6  # T-1: most S4 WAITs in a row in one room before the repeat guard may walk off. 2 = before T-1.
+
+
+def s4_hold_turns(env) -> int:
+    """T-1: the S4 hold bound from NOEMA_S4_HOLD_TURNS, a whole number of turns. Anything else is a startup error."""
+    raw = env.get(S4_HOLD_ENV)
+    if raw is None:
+        return S4_HOLD_TURNS
+    text = str(raw).strip()
+    if not (text.isascii() and text.isdigit()):
+        raise ValueError(f"{S4_HOLD_ENV} must be a whole number of turns, 0 or more")
+    return int(text)
+
+
+def _s4_held(turn_log: list[dict], room: str) -> int:
+    """T-1: how many S4 WAITs in a row this resident has just sent from this room."""
+    held = 0
+    for turn in reversed(turn_log):
+        if not turn.get("s4") or turn.get("room") != room:
+            break
+        held += 1
+    return held
+
+
+def _least_recent_in_log(rooms: list[str], turn_log: list[dict]) -> str | None:
+    """T-1: the room this session has not stood in, or stood in longest ago; ties by room id. No shared state."""
+    if not rooms:
+        return None
+    last = {turn.get("room"): i for i, turn in enumerate(turn_log)}
+    return min(rooms, key=lambda r: (last.get(r, -1), r))
 
 
 def _can_afford_look(canonical: dict) -> bool:

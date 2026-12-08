@@ -123,3 +123,27 @@ OBSERVED source `b69f24f4eaa04e62d1eb3f089a5c7eac2b84fd3c` addresses finding 473
 - Actual-module evaluator: **48 passed, zero failed**, module digest `004902c3d22f5403467df32da3aa078bdb5583174eac16a5c1c47eab697733c3`.
 
 The six retention tests are full-suite regressions, not new evaluator scenarios. No live package install, state migration, service restart, mutating world action or new inference/resource benchmark was performed. All earlier receipts remain historical.
+
+## Offline replay over D-078 transitions (T-6, #399)
+
+`scripts/benchmark_inference_backends.py --mode offline-replay` scores a policy against transition logs already on disk. It never contacts the world, the Gateway or a model server. The code is in `src/noema_orin/replay_eval.py`.
+
+```bash
+python3 scripts/benchmark_inference_backends.py --mode offline-replay \
+  --minds-root ~/noema-players --policy repeat-previous --heldout-pct 20 --split-salt d078-heldout-v1
+```
+
+- **Split.** Whole sessions are split, by `sha256(salt:session)[:8] mod 100 < heldout_pct`. The salt and share are written into every report, so a later run can reproduce the same held-out set.
+- **Held-out metrics** (`INFERRED`):
+  - `json_schema_validity`: the policy's whole output must parse as one JSON value and validate against the proposal schema.
+  - `agreement_with_accepted`: the proposed `(action, target_id)` equals the logged one. The denominator is only turns the world accepted, never refused or unknown ones.
+  - `goal_proposal_validity` and `speech_citation_survival` stay `NOT_COMPUTABLE` until T-7 and T-8 build what they measure.
+- **Per role, all logged turns** (`TELEMETRY`):
+  - Outcome counts: accepted; refused (a verdict on the action); world-refused (stale head, outage and similar, not about the action); and unknown.
+  - The model-decided share.
+  - `compute_useful_outcomes` from each outcome journal. A per-closed-session count, and blocked and expired counts, are `NOT_COMPUTABLE` because the log and journal do not record them.
+- **Hardware.** With `--hardware-samples` (a JSON list of `{t, mem_available_mib, watts}`), the report adds peak RAM used and INA3221 joules per useful outcome. The `--load` that was running is recorded as stated.
+- **Rubric.** The §4.3 additions are scored in their own `v1_rubric` block, weighted agreement 0.4, schema validity 0.2, GoalProposal validity 0.2 and RAM headroom 0.2. Headroom scores 0 at T-3's 768 MiB RED floor and 1 at its 1,536 MiB AMBER floor. The M3 rubric is unchanged, so the 2026-12-03 receipt stays comparable. Fitness, action counts and tokens are never dimensions.
+- **Reports are aggregates only.** No observation, message, target, room or other Player's identity is copied into a report.
+- **Model-free baselines.** `wait` and `repeat-previous` set the floor a model policy has to beat.
+- **No fleet data yet.** `NOEMA_TRANSITION_LOG=1` is not set on the fleet (D-080), so no D-078 rows exist yet. Turning capture on is an owner decision.

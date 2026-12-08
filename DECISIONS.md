@@ -757,3 +757,48 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - Delegates transient store/rate/session refusal classification in `transitions.py` (`NOT_ABOUT_ACTION`, `store_failure`, `outcome_of`) and `outcome_memory.py` to `noema-client 0.3.2`'s `FailureClass` (`STORE_UNAVAILABLE`, `RATE_LIMITED`, `PLAYER_UNAVAILABLE`, `WORLD_FORBIDDEN`, `COMMAND_RECEIPT_MISSING`, `IDEMPOTENCY_CONFLICT`) and native `#58` `ACT_RESULT` `ok=false` verdict.
   - Removes `D-097` `convert_mode` manual patching and `D-098` `"enter the world first"` prose-scraping in `orin_adapter.py`, replacing `_needs_reentry` with structured `in_world is False` / `error_code == "NOT_IN_WORLD"`, surfacing `office_lines`, `board_lines`, and `contests` alongside `culture_lines`/`inherited_lines`/`rumor_lines` in `_ask`, and simplifying `_cmd_args` fallback where structured `noema-client 0.3.2` arguments are forwarded natively.
 - **Preserved invariants:** Keeps `--agency-phase2` fail-closed guards, all 6 resident identities (`Aphelia`, `Tallow`, `Rivet`, `Vellum`, `Cantor`, `Perigee`), `D-124` (untouched), and `memory_sync.py` (disabled in `--independent-mode`).
+
+## D-127: v1 architecture work order adopted (2026-12-08)
+
+- **Intent.** The owner asked for a work order to get the most out of the Orin before v1. They merged it as #390 (`4bb2dd6`; their words: "Yes, merge it") and then said "continue". [`docs/handoff/V1-ARCHITECTURE-WORK-ORDER.md`](docs/handoff/V1-ARCHITECTURE-WORK-ORDER.md) is therefore the current plan. Its scope rests on Noema-Specs ADR-015 OD-10 (bounded inference optimization, NVIDIA acceleration evaluation, #355, #336, #337, #194 and persistent agency). OD-11's semantic freeze still applies.
+- **Boundaries.** This entry authorizes source, documentation and read-only work only. The work order's §8 gates are unchanged, each needing its own owner approval: live installs and restarts, merges (no standing grant), `--agency-phase2`, the #310 canary, #194 Stage 2, a kernel rebuild or reflash, training on other Players' content, #337 closure, and anything in Noema or Noema-Specs. `G-001`, `G-002` and `G-003` stand.
+- **First evidence.** Read-only box verification: [`docs/evidence/BOX-VERIFICATION-2026-12-08.md`](docs/evidence/BOX-VERIFICATION-2026-12-08.md). It found MAXN_SUPER on the Super board config, `jetson_clocks` not applied, `CONFIG_PSI` not set and no zram. Since the 2026-12-07 restart the model decided about 15% of fleet turns, all of them m06's. m01, m04 and m05 run almost entirely on the deterministic planner. m02 spends 61% of its turns in idle_skip or loop_break, and m03 spends all of them there. These are `TELEMETRY` shares of log lines, not canonical outcomes. A first count mixed windows across the restart and is corrected in the receipt.
+
+## D-128: v1 cognition loops, one inference scheduler and the operator hub (2026-12-08)
+
+- **Intent.** This is slice 2 of the D-127 work order (§3 to §5, §7.2). The owner's "continue" covers writing the target architecture down before any of it is built. The decision lives in [`docs/adr/0002-v1-cognition-and-scheduler.md`](docs/adr/0002-v1-cognition-and-scheduler.md) (an Orin ADR, distinct from the Noema-Specs cognition-boundary ADR-0002), and the behaviour contract in [`docs/agency/v1/SPEC.md`](docs/agency/v1/SPEC.md).
+- **What is decided.**
+  - The model gets three roles beyond the turn choice: picking the next goal at goal boundaries (the GoalPlanner), drafting grounded text for the speech the playbooks already send, and local session reflection.
+  - The model proposes and code disposes. Output that fails validation abstains; it never falls through to free activity.
+  - Every model call goes through one scheduler with priority classes, deadlines, token caps and #337 terminal receipts. Today (`OBSERVED`), production `_chat` reaches llama-server directly outside `--agency-phase2`, and `ScheduledInferenceExecutor` serves only the benchmark harness.
+  - Host admission uses signals the stock kernel has, under their real names. PSI stays `NOT_COMPUTABLE` (#336).
+  - Hosted admin pages are reached from the Orin dashboard by link-out only: no iframe, no proxy, no Admin token on the Orin (`D-010`). `SPEC-DASHBOARD.md` is amended to match.
+- **Boundaries.** Everything new ships source-only, behind config that defaults off, with replay evaluation before any activation. Turning any of it on for residents is a live change and an owner gate (work order §8). There is no new world verb or contract field (OD-11), and nothing changes in Noema or Noema-Specs. D-127's gates and `G-001`, `G-002` and `G-003` stand.
+- **Spec and tickets.** Spec issue #393, with tickets T-1 to T-12 (#394 to #405) as sub-issues and native blocking edges. T-1, T-2, T-3, T-6 and T-10 can start in parallel.
+
+## D-129: T-2 builds the class scheduler first, D-124 receipts later (2026-12-08)
+
+- **Owner decision.** On open question O-3 the owner chose option B. Their words, verbatim: "Option B: receipts later".
+- **What it means.**
+  - T-2 (#395) builds the host-wide class scheduler: priority classes, per-class deadlines and token caps, `reflection` and `batch` gated on an empty queue and green admission (T-3), the caller abstaining on a deadline miss, and Jain's index per resident and class.
+  - All of it ships behind `NOEMA_INFERENCE_SCHEDULER=1`, which defaults off.
+  - It does not change `TerminalReservationStore` and does not make the Orin a D-124 consumer.
+- **Deferred to T-13 (#411).** The #337 terminal receipt for every call and the durable `FAILED` receipt on a deadline miss. T-13 needs the owner to record that D-125's pause on #337/D-124 is lifted (O-3, option A).
+- **Unchanged.** Every D-124 bullet, D-125's pause as recorded, and the rule that turning the scheduler on for residents is an owner gate.
+
+## D-130: T-1 ships two Controller fixes for the idle loop (2026-12-08)
+
+- **Owner decision.** The owner approved the bounded idle-WAIT fix that the T-1 diagnosis (#394, #407) left to them. Their words, verbatim: "Yes, ship T-1 fix".
+- **A correction to the diagnosis.** A second read-only look at the turn lines showed that m03's WAITs are not S4. m03 has an empty hold, so its goal is its supply verb HARVEST, which is out of stock. m03 also runs `--independent-mode`, which has no world map (D-125). So `idle_skip` never routes (D-044 needs the map), and `_loop_break_move` took the alphabetically first exit every time. From room.civic-exchange that is the archive, and the archive's way out leads back. m02's WAITs in room.civic-exchange are S4: CRAFT, CONVERT and RECHARGE are offered but blocked.
+- **Fix 1, for m02: the S4 hold.**
+  - An S4 `idle_skip` WAIT is exempt from the repeat guard and from `_idle_exit` for up to `NOEMA_S4_HOLD_TURNS` WAITs in a row in one room. The default is 6.
+  - Past that bound the guards act as before. A value of 2 or less restores the old behaviour.
+  - A value that is not a whole number stops the resident at startup.
+  - The turn line carries `s4_hold`, the WAIT's place in the run.
+  - This extends D-065, which exempted only planner refuel WAITs.
+- **Fix 2, for m03: the loop break without a map.**
+  - When `world_map` is `None`, the loop break takes the exit to the room this session stood in longest ago, or never. The source is the resident's own in-process turn log. Ties go by room id.
+  - No shared state is read or written, so PSR-1:66 isolation holds.
+  - With a map, `least_recent` is unchanged.
+- **Unchanged.** Rule S4 itself, D-044 routing, D-065, the phase-2 and charter paths, and every guard outside idle turns.
+- **Not computable.** The effect on `useful_outcomes`. The binding limits are still on the world side: the RECHARGE cooldown against the cycle rate, out-of-stock HARVEST, missing regional material and an empty treasury (work order §8.7). Deploying to residents is an owner gate.

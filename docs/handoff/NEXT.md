@@ -2,9 +2,81 @@
 
 Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
-## Queued: v1 architecture work order (2026-12-08)
+## In progress: v1 architecture work order (updated 2026-12-08)
 
-The owner requested [V1-ARCHITECTURE-WORK-ORDER.md](V1-ARCHITECTURE-WORK-ORDER.md) as the next work order. It covers resident agency, one inference scheduler, the dashboard's hosted-admin links, the NVIDIA stack decisions and the `PHYSICAL_HARDWARE_QUALIFICATION` bundle for v1. It authorizes no live change, merge or activation; its §8 gates and `DECISIONS.md` apply. The sections below remain the record of the earlier task.
+[V1-ARCHITECTURE-WORK-ORDER.md](V1-ARCHITECTURE-WORK-ORDER.md) is the current plan. D-127 adopts it and D-128 records its architecture. Nothing in it is live; every §8 gate still needs the owner.
+
+**Open PRs awaiting the owner's merge** (no standing grant):
+- #391: read-only box verification receipt, D-127 and two FACTS notes. Docs only.
+- #392: slice 1 code hygiene. It fixes the TRT port collision (8082 → 8083), adds the `NOEMA_EMBED_URL` alias, and hardens the dashboard (security headers, `?token=` refused). Merging is not deploying; the live dashboard is unchanged until a deploy is approved.
+- #406, slice 2 (stacked on #391): Orin ADR 0002, `docs/agency/v1/SPEC.md`, the `SPEC-DASHBOARD.md` v1 amendment, D-128 and this update.
+- #416, T-4 (#397), stacked on #414: the turn choice is now `{choice, reason_code}` from one closed enum (`reason_codes.py`, version 1). `local_first` enforces it in the schema, `cloud_first` checks it after the call, and an invalid answer takes the existing `_role_fallback` chain. The session line counts `reason_codes` and `choice_rejected`. No flag (R2 has none).
+- #417, T-7 (#400), stacked on #416: the GoalPlanner behind `NOEMA_GOAL_PLANNER=1` (default off).
+  - At a goal boundary the model may propose `{goal_id, target, steps, cites, reason_code}`. The boundary is no active goal (at most once per 10 turns), or a goal that has just ended.
+  - A validator with ten named rules is the authority. Any rejection leaves the deterministic refresh to decide, as before.
+  - The catalog is derived from what `refresh()` already creates and the role allowlist; no charter is written.
+  - `AgendaManager.adopt()` never evicts unfinished work. Completion is unchanged (D-117).
+  - Proposals are logged privately (0600, bounded); the session line counts `goal_planner` decisions. Doc: `docs/agency/GOAL-PLANNER.md`.
+- #407, T-1 (#394): diagnosis of m02 and m03 idle turns, plus the two Controller fixes the owner approved (D-130). m02: an S4 WAIT holds beside its blocked role work for up to `NOEMA_S4_HOLD_TURNS` turns in one room (default 6; 2 restores the old behaviour). m03: without a world map (independent mode), the loop break now explores by its own turn log instead of flipping between two rooms. Closes #394.
+- #409, T-10 (#403), stacked on #392: the dashboard's OPERATOR HUB tab. It links out to the hosted `/admin`, `/admin#agent-watch`, `/connect` and `/watch` pages; nothing is framed and no Admin token reaches the Orin. It also adds a read-only hosted health strip, fetched server-side and labelled `TELEMETRY`, and fixes a SIGTERM deadlock that made every dashboard stop wait out systemd's 90 s timeout. Merging is not deploying.
+- #410, T-6 (#399): the offline replay harness, `--mode offline-replay` in the benchmark script. It splits by a salted hash of the session and reports held-out schema validity and agreement with accepted outcomes, per-role outcome counts and model share, and journal useful outcomes. It adds the §4.3 additions as their own rubric block and leaves M3 unchanged. Reports hold aggregates only. No fleet rows exist yet because `NOEMA_TRANSITION_LOG` is off (D-080).
+- #412, T-2 (#395), stacked on #408: the host-wide class scheduler behind `NOEMA_INFERENCE_SCHEDULER=1` (default off), built as option B (D-129).
+  - Every local llama-server call joins one SQLite queue; one call runs at a time.
+  - A higher class starts first, and a running call is never cancelled.
+  - Each class has a deadline and token cap; a miss makes the caller abstain.
+  - T-3's levels gate the classes. Embeddings are recorded, never queued.
+  - There are no receipts and `TerminalReservationStore` is unchanged. Operator doc: `docs/agency/INFERENCE-SCHEDULER.md`.
+- #413, T-5 (#398), stacked on #412: local reflection runs only with `NOEMA_REFLECT_LOCAL_FALLBACK=1` and the scheduler on, in its `reflection` class (green only, never ahead of a turn). The flag alone no longer reflects on the board (the fleet runs neither). Session lines gain `reflection_route`.
+- #414, T-8 (#401), stacked on #413: grounded speech behind `NOEMA_GROUNDED_SPEECH=1` (default off).
+  - The model may redraft text a playbook already sends (the notice, the founder's welcome, BOARD) as cited sentences.
+  - A validator keeps only sentences tied to fresh facts, naming no unseen Player, within 280 characters. If none survive, the template goes out.
+  - Drafts are logged privately; `citation_survival()` is NOT_COMPUTABLE until a resident runs it. Doc: `docs/agency/GROUNDED-SPEECH.md`.
+- #415, test hygiene against `main`, test-only. It fixes two flakes:
+  - **Receipts** (`test_llama_terminal_receipt`, graceful SIGTERM): it failed CI twice. The child's SIGTERM handler raced a fixed 0.25 s timer.
+  - **Reflection session helper** (`test_reflect_thinking`): it failed #414's CI. On a slow runner the first 1.5 s session ends `not_due`, and the helper expected one full session.
+
+  Merging it first keeps the other PRs' CI from flaking. #417 carries the identical helper hunk.
+- #408, T-3 (#396): `admission_signals.py`, a read-only sampler that admits by MemAvailable, swap-in rate, cgroup `memory.events`/`memory.current` and GPU load and temperature, with no PSI. Source only; nothing calls it until T-2. A read-only run on the Orin gave GREEN with 28 of 28 signals `OBSERVED`.
+
+**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407), T-2 (#412), T-3 (#408), T-5 (#413), T-6 (#410), T-8 (#414) and T-10 (#409) are in review. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-4 is in review as #416, and T-7 as #417. Next is T-9 (#402) preparation: a batch run plan with exact commands, for one owner approval. T-9's on-device runs themselves are live steps. T-9's on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. A small follow-up once #410 and #414 merge: wire T-6's `speech_citation_survival` to `citation_survival()`.
+
+**T-9 gate (#402), one owner approval for a batch:** every bake-off run disrupts residents. The box receipt (#391) shows MemAvailable at about 1,902 MiB with six residents and the kiosk, against the 1,536 MiB admission floor: roughly 370 MiB spare. The smallest candidate, Qwen3-1.7B Q4_K_M, is about 1.1 GB of weights alone (`INFERRED` from published file sizes), so no candidate server fits beside the residents.
+
+Proposed batch (recommended): one window, candidates one at a time, residents paused for its length.
+
+1. **Downloads** (each one needs approval). GGUFs go to `~/models/cand/`: Qwen3-4B-Instruct-2507, Qwen3-1.7B, Llama-3.2-3B and Phi-4-mini, all Q4_K_M. Qwen3.5-4B+MTP only if llama.cpp support has landed. TensorRT Edge-LLM needs an x86 export host, so it is out of this batch.
+2. **Open the window:** `systemctl --user stop noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06 noema-llama-server`. Embeddings (:8082) and the dashboard stay up.
+3. **Run each candidate.** Start the server inside the D-124 receipt wrapper:
+
+   `~/noema-players/.venv/bin/python -m noema_orin.llama_terminal_receipt --candidate-slot cand-bake-<name> --timeout 2400 --receipt-out ~/noema-bakeoff/<name>.receipt.json -- ~/llama.cpp/build/bin/llama-server -m ~/models/cand/<file>.gguf --port 8091 -c 4096 -ngl 99`
+
+   Then measure it against that server:
+
+   `~/noema-players/.venv/bin/python ~/noema-orin-src/scripts/benchmark_inference_backends.py --mode live --llama-url http://127.0.0.1:8091/v1 --llama-model <name> --rounds 2 > ~/noema-bakeoff/<name>.json`
+
+   Run the §4.2 setting experiments (`-fa on`, KV `q8_0`) the same way on the current Qwen2.5-3B.
+4. **Close the window:** `systemctl --user start noema-llama-server noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06`.
+
+Not in this batch:
+- **Peak RAM under the full six-resident load.** It needs the finalist on the resident server, which is a production model swap and its own gate.
+- **GoalProposal validity.** It needs a harness mode that replays goal boundaries (`proposal_validity()` is in #417), after #410 and #417 merge.
+- **The Nsight Systems profile.** Whether `nsys` is installed on the Orin is unverified.
+
+**T-1 result (#407):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. Two Controller causes made it worse, and both are fixed with fixtures (D-130): the repeat guard walked m02 off S4 work, and m03's map-free loop break always took the alphabetically first exit. A correction: m03's WAITs are no-route WAITs, not S4 as first written. Effect on `useful_outcomes` is `NOT_COMPUTABLE` until a resident runs it.
+
+**Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
+
+**Owner decisions pending:**
+- Merge #415 first (CI flake), then #391, #392, #406, #407, #408, #409, #410, #412, #413 and #414 (#391 before #406, #392 before #409, #408 → #412 → #413 → #414 → #416 → #417).
+- Turning on `NOEMA_GROUNDED_SPEECH=1`, `NOEMA_REFLECT_LOCAL_FALLBACK=1` and `NOEMA_GOAL_PLANNER=1` for residents (after #414, #413 and #417). All three are live changes. The goal planner adds one `goal`-class call at each goal boundary.
+- Turning on `NOEMA_INFERENCE_SCHEDULER=1` for the residents (after #412). Check the local turn latency first: the scheduler gives a `turn` call 2 s from queueing, where today it may take up to 15 s. Set `NOEMA_SCHED_TURN_DEADLINE_S` from the measurement.
+- Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
+- Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
+- T-1: approved (D-130). Restarting residents on it after #407 merges is the owner's live step. Open: whether independent residents should get a private per-resident map so D-044 routing works for m03.
+- **T-13 (#411):** before receipts are built, record whether D-125's pause on #337/D-124 is lifted (D-129 deferred this; it was option A of O-3).
+- **T-9 (#402):** approve the bake-off batch above (downloads plus one paused-resident window), or name a different window.
+- Whether to turn on `NOEMA_TRANSITION_LOG=1` for the fleet, so T-6 and T-11 have real D-078 rows (D-080 left it off).
+- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and deploying #392 and #409 (the dashboard).
 
 ## Verified production state
 
