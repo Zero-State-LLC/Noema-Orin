@@ -3,25 +3,47 @@
 Inputs are private host-local telemetry. Only fixed-key aggregate reports may leave
 this module. A scope is (profile, world, genesis, protocol, controller, player),
 verified by the caller, never synthesized from a path or public readiness.
+
+T-11 (#404) adds, for the D-121 report on real rows: `load_observed`, a streaming
+reader that keeps only what the model reads; `free_labels`, the engine's pre-flight
+blocks as labelled refusals; per-verb confusion at the shadow's `REJECT_AT`; and
+`combine_reports` for fleet totals. Production rows written before Phase II carry no
+scope fields, so `load_observed` scopes them by the observed world and Player only and
+marks every other part `UNOBSERVED`. Nothing is read from configuration or a path.
 """
 from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 import gzip
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import re
 
-from .consequence import BUDGETS, ConsequenceModel, DEFAULT_MAX_KEYS, NOT_COMPUTABLE
-from .transitions import SCHEMA_VERSION, OUTCOME_KIND, _rows, about_action, iter_labelled
+from .consequence import (BUDGETS, ConsequenceModel, DEFAULT_MAX_KEYS, NOT_COMPUTABLE, REJECT_AT,
+                          _action_of, _affordance, features)
+from .transitions import (LIVE_NAME, SCHEMA_VERSION, OUTCOME_KIND, _SEGMENT_RE, _rows, about_action,
+                          iter_labelled)
 
 MAX_INPUT_BYTES = 160 * 1024 * 1024
 MAX_ROWS = 100_000
 # Deliberately finite: arbitrary action strings are private input, not report keys.
 REPORT_VERBS = frozenset(('WAIT', 'MOVE', 'INSPECT', 'HARVEST', 'CONVERT', 'REFINE',
                          'REPAIR', 'RESTORE', 'REMEDIATE', 'CRAFT', 'TRADE', 'TRANSFER',
-                         'CONTRACT_POST', 'CONTRACT_ACCEPT', 'RECONSTRUCT', 'SAY'))
+                         'CONTRACT_POST', 'CONTRACT_ACCEPT', 'RECONSTRUCT', 'SAY',
+                         # Engine verbs seen in the fleet's own rows (T-11, 2026-12-08).
+                         'SUPPLY', 'RECHARGE', 'LOOK', 'BUILD', 'CONTEST_DECLARE', 'COMMEMORATE',
+                         'ORG_OFFICE_ACT', 'ORG_CREATE', 'AGREEMENT_FORM'))
+UNOBSERVED = 'UNOBSERVED'
+SCOPE_FIELDS = ('profile', 'world_id', 'genesis_id', 'protocol_version', 'controller_id', 'self')
+PREFLIGHT_FAILURE = 'PREFLIGHT_BLOCK'
+CONFUSION_FIELDS = ('tp', 'fp', 'fn', 'tn', 'refused_known', 'refused_abstained', 'accepted_known')
+_AFFORDANCE_FIELDS = ('action', 'verb', 'operation', 'target_id', 'target', 'available', 'requires')
+_CODE_RE = re.compile(r'^[A-Z][A-Z0-9_]{1,40}$')
+_REASON_RE = re.compile(r'^[a-z_]{1,64}$')
 
 
 @dataclass
@@ -69,13 +91,35 @@ def _scope_valid(scope):
             and all(isinstance(s, str) and 0 < len(s) <= 160 for s in scope))
 
 
-def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_KEYS):
+def _verb(name):
+    raw = str(name or '').upper()
+    return raw if raw in REPORT_VERBS else 'OTHER'
+
+
+def _share(numerator, denominator):
+    return numerator / denominator if denominator else NOT_COMPUTABLE
+
+
+def _rates(counts):
+    """Precision and recall of a veto at `REJECT_AT`, and its reach, from confusion counts."""
+    tp, fp, fn = counts['tp'], counts['fp'], counts['fn']
+    return dict(precision=_share(tp, tp + fp), recall=_share(tp, tp + fn),
+                preventable_share=_share(tp, counts['refused_known']),
+                false_veto_share=_share(fp, counts['accepted_known']))
+
+
+def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_KEYS, free_labels=False):
     """Fit the existing model once on earlier complete sessions, score later ones.
 
     A shared timestamp boundary, interleaved sessions, unknown scope or mixed
     versions fails closed. Duplicate keys have weight one, conflicts weight zero.
     No evaluation row is fed back to fit/observe. Baseline is training rejection
     prevalence, evaluated on precisely the model's scored subset.
+
+    `free_labels=True` also folds each training observation's pre-flight blocks
+    (`free_labels()`) into the fit. They are never scored, never taken from the
+    holdout, and never change the baseline. Confusion counts use the shadow's own
+    `REJECT_AT`; they measure a veto that does not exist and set no threshold.
     """
     if not 0 < holdout_fraction < 1 or not 1 <= min_support <= MAX_ROWS:
         raise ValueError('invalid evaluation limits')
@@ -88,7 +132,8 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
                   known_label_coverage=NOT_COMPUTABLE, brier=NOT_COMPUTABLE,
                   baseline_brier=NOT_COMPUTABLE, room_brier=NOT_COMPUTABLE,
                   budget_mae={}, by_verb={}, calibration=[], support_histogram={},
-                  rollout_metrics=NOT_COMPUTABLE)
+                  rollout_metrics=NOT_COMPUTABLE, confusion=NOT_COMPUTABLE,
+                  free_labels=dict(enabled=bool(free_labels), training_labels=0, by_code={}, by_verb={}))
     unique, conflicts = {}, set()
     for count, row in enumerate(rows, 1):
         if count > MAX_ROWS:
@@ -139,19 +184,36 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
     test = [r for r in test_all if (r.session, r.turn) not in conflicts]
     # Unknown, outage and ambiguous labels teach neither rejection nor deltas.
     usable = [r for r in train if _known(r)]
-    model = ConsequenceModel.fit((r.labelled for r in usable),
-                                 min_support=min_support, max_keys=max_keys)
+    if free_labels:
+        label_codes, label_verbs = Counter(), Counter()
+
+        def with_free_labels():
+            for r in train:  # chronological, as without free labels
+                if _known(r):
+                    yield r.labelled
+                for action, outcome in _preflight_labels(r.labelled[0]):
+                    label_codes[outcome['code']] += 1
+                    label_verbs[_verb(action['action'])] += 1
+                    yield r.labelled[0], action, None, outcome
+
+        model = ConsequenceModel.fit(with_free_labels(), min_support=min_support, max_keys=max_keys)
+        report['free_labels'].update(training_labels=sum(label_codes.values()),
+                                     by_code=dict(sorted(label_codes.items())),
+                                     by_verb=dict(sorted(label_verbs.items())))
+    else:
+        model = ConsequenceModel.fit((r.labelled for r in usable),
+                                     min_support=min_support, max_keys=max_keys)
     baseline = _mean([float(not r.labelled[3]['ok']) for r in usable])
     errors, base_errors, rooms = [], [], []
     budgets = defaultdict(list)
-    verbs = defaultdict(lambda: dict(turns=0, predicted=0, abstained=0, scored=0, unknown=0))
+    verbs = defaultdict(lambda: dict(turns=0, predicted=0, abstained=0, scored=0, unknown=0,
+                                     **dict.fromkeys(CONFUSION_FIELDS, 0)))
     verb_errors, verb_base_errors = defaultdict(float), defaultdict(float)
     scored_sessions = defaultdict(set)
     supports, bins = Counter(), defaultdict(list)
     for row in test:
         obs, action, after, outcome = row.labelled
-        raw_verb = str(action.get('action', '')).upper()
-        verb = raw_verb if raw_verb in REPORT_VERBS else 'OTHER'
+        verb = _verb(action.get('action', ''))
         counts = verbs[verb]
         counts['turns'] += 1
         prediction = model.predict(obs, action)
@@ -162,7 +224,12 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
         if not _known(row):
             counts['unknown'] += 1
             continue
+        refused = not outcome['ok']
+        counts['refused_known' if refused else 'accepted_known'] += 1
+        if not predicted and refused:
+            counts['refused_abstained'] += 1
         if predicted:
+            counts[('tp' if refused else 'fp') if p >= REJECT_AT else ('fn' if refused else 'tn')] += 1
             target = float(not outcome['ok'])
             error = (p - target) ** 2
             errors.append(error)
@@ -218,6 +285,9 @@ def evaluate(rows, *, holdout_fraction=.25, min_support=5, max_keys=DEFAULT_MAX_
         counts['brier'] = verb_errors[verb] / scored if scored else NOT_COMPUTABLE
         counts['baseline_brier'] = (verb_base_errors[verb] / scored
                                     if scored and _number(baseline) else NOT_COMPUTABLE)
+        counts.update(_rates(counts))
+    confusion = {field: sum(v[field] for v in verbs.values()) for field in CONFUSION_FIELDS}
+    report['confusion'] = dict(reject_at=REJECT_AT, **confusion, **_rates(confusion))
     if not errors and not rooms and not budgets:
         report.update(status=NOT_COMPUTABLE, reason='no_scoreable_predictions')
     return report
@@ -287,6 +357,300 @@ def load_local(mind: Path):
     if before != [(p, p.stat().st_size, p.stat().st_mtime_ns) for p in after_paths]:
         raise ValueError('input_changed')
     return result
+
+
+# ---- T-11 (#404): the D-121 report on real rows ----
+
+def _names(aff):
+    return {str(aff.get(k) or '').upper() for k in ('action', 'verb', 'operation')} - {''}
+
+
+def free_labels(obs):
+    """The engine's pre-flight blocks in one observation, as labelled refusals (R12).
+
+    An affordance advertised `available: false` is refused before it reaches the
+    world, so its label is free. The code is `BUDGET_EXCEEDED` when the model's own
+    key reads its stated requirements as unmet, else `INVALID_PROPOSAL`; both are
+    INFERRED and carry `failure: PREFLIGHT_BLOCK`. A block is skipped when the model
+    could not key it to this affordance: a non-string target, or an earlier
+    affordance for the same command that would shadow it.
+    """
+    out = []
+    affordances = obs.get('affordances') if isinstance(obs, dict) else None
+    for aff in affordances if isinstance(affordances, list) else []:
+        if not isinstance(aff, dict) or aff.get('available') is not False:
+            continue
+        name = next((str(aff.get(k)).upper() for k in ('action', 'verb', 'operation') if aff.get(k)), '')
+        target = aff.get('target_id')
+        if not name or (target is None and aff.get('target') is not None):
+            continue
+        if target is not None and not isinstance(target, str):
+            continue
+        if _affordance(obs, name, target) is not aff:
+            continue
+        code = 'BUDGET_EXCEEDED' if features(obs, name, target)[2] == 'unmet' else 'INVALID_PROPOSAL'
+        out.append(({'action': name, 'target_id': target},
+                    {'ok': False, 'code': code, 'failure': PREFLIGHT_FAILURE}))
+    return out
+
+
+_preflight_labels = free_labels  # `evaluate` has a parameter of the same name
+
+
+def model_view(obs, action=None):
+    """Only what the model, the evaluator and `free_labels` read from an observation.
+
+    With `action`, the view keeps every affordance that could key that command or a
+    pre-flight block, and the room's entity ids those commands target. Without it
+    (a next observation), budgets, room and scope only. Predictions, keys and free
+    labels on a view equal those on the full observation; text never enters it.
+    """
+    if not isinstance(obs, dict):
+        return obs
+    view = {k: obs[k] for k in SCOPE_FIELDS + ('world',) if k in obs}
+    if 'resources' in obs:
+        resources = obs['resources']
+        view['resources'] = dict(resources) if isinstance(resources, dict) else resources
+    location = obs.get('location')
+    if 'location' in obs and not isinstance(location, dict):
+        view['location'] = location
+    elif isinstance(location, dict):
+        view['location'] = {k: location[k] for k in ('room_id',) if k in location}
+    if action is None:
+        return view
+    name, target_id = _action_of(action)
+    affordances = obs.get('affordances')
+    affordances = [a for a in affordances if isinstance(a, dict)] if isinstance(affordances, list) else []
+    wanted = {name} | {n for a in affordances if a.get('available') is False for n in _names(a)}
+    kept = [{k: a[k] for k in _AFFORDANCE_FIELDS if k in a} for a in affordances if _names(a) & wanted]
+    if kept:
+        view['affordances'] = kept
+    if isinstance(location, dict):
+        targets = {target_id} | {a.get('target_id') for a in kept if isinstance(a.get('target_id'), str)}
+        entities = location.get('entities')
+        view['location']['entities'] = [
+            {'entity_id': e.get('entity_id')} for e in (entities if isinstance(entities, list) else [])
+            if isinstance(e, dict) and e.get('entity_id') in targets]
+    return view
+
+
+def _observed_scope(obs):
+    if not isinstance(obs, dict):
+        return None
+    if any(k in obs for k in SCOPE_FIELDS[:-1]):
+        return tuple(obs.get(k) for k in SCOPE_FIELDS)
+    world, player = obs.get('world'), obs.get('self')
+    if isinstance(world, str) and world and isinstance(player, str) and player:
+        return (UNOBSERVED, world, UNOBSERVED, UNOBSERVED, UNOBSERVED, player)
+    return None
+
+
+def _snapshot_rows(mind, newest_segments):
+    """Parsed rows from the segments, then the live file up to its size at open.
+
+    Segments are opened before the live file, so a rotation while reading can drop
+    rows but never repeats them; a segment pruned before it is opened is skipped.
+    """
+    mind = Path(mind)
+    names = sorted(p.name for p in mind.iterdir() if _SEGMENT_RE.match(p.name))
+    if newest_segments is not None:
+        names = names[-newest_segments:] if newest_segments > 0 else []
+    streams = []
+    try:
+        for name in names:
+            if (mind / name).is_symlink():
+                raise ValueError('invalid_input')
+            try:
+                streams.append(gzip.open(mind / name, 'rb'))
+            except FileNotFoundError:
+                continue
+        live, limit = mind / LIVE_NAME, None
+        if live.is_symlink():
+            raise ValueError('invalid_input')
+        try:
+            streams.append(live.open('rb'))
+            limit = os.fstat(streams[-1].fileno()).st_size
+        except FileNotFoundError:
+            pass
+        for index, stream in enumerate(streams):
+            budget = limit if limit is not None and index == len(streams) - 1 else None
+            for line in stream:
+                if budget is not None:
+                    budget -= len(line)
+                    if budget < 0:
+                        break
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue  # a torn line
+                if not isinstance(row, dict):
+                    continue
+                if row.get('v') != SCHEMA_VERSION:
+                    raise ValueError('incompatible_version')
+                yield row
+    finally:
+        for stream in streams:
+            stream.close()
+
+
+def load_observed(mind, *, newest_segments=None, max_rows=MAX_ROWS):
+    """Stream one Controller's log into `EvaluationTurn`s whose observations are `model_view`s.
+
+    One pass; memory grows with the number of turns, not their size. Rows with full
+    scope metadata keep it exactly as written. Rows without it are scoped by the
+    observed `world` and `self` only, the other parts `UNOBSERVED`; rows with neither
+    get no scope, so `evaluate` fails closed. Two receipts for one turn make its
+    outcome unknown, as in `load_local`. Identical affordance and entity lists are held
+    once and shared between views; nothing downstream mutates a view.
+    """
+    turns, receipts, outcomes, prev, shared = [], Counter(), {}, None, {}
+
+    def share(value):
+        digest = hashlib.sha256(json.dumps(value, sort_keys=True, default=repr).encode()).digest()
+        return shared.setdefault(digest, value)
+
+    def close(entry, after):
+        session, turn, ts, version, obs, action = entry
+        view = model_view(obs, action) if isinstance(obs, dict) else obs
+        if isinstance(view, dict):
+            if isinstance(view.get('affordances'), list):
+                view['affordances'] = share(view['affordances'])
+            location = view.get('location')
+            if isinstance(location, dict) and isinstance(location.get('entities'), list):
+                location['entities'] = share(location['entities'])
+        turns.append([session, turn, ts, version, _observed_scope(obs), view, action,
+                      model_view(after) if isinstance(after, dict) else None])
+
+    for row in _snapshot_rows(mind, newest_segments):
+        if row.get('kind') == OUTCOME_KIND:
+            key = (row.get('session'), row.get('turn'))
+            receipts[key] += 1
+            outcomes[key] = {k: row[k] for k in ('ok', 'code', 'failure') if k in row}
+            if len(receipts) > max_rows:
+                raise ValueError('input_bound')
+            continue
+        action = row.get('action')
+        action = {k: action.get(k) for k in ('action', 'target_id')} if isinstance(action, dict) else action
+        entry = (row.get('session'), row.get('turn'), row.get('ts'), row.get('v'), row.get('obs'), action)
+        if prev is not None:
+            follows = entry[0] == prev[0] and isinstance(prev[1], int) and entry[1] == prev[1] + 1
+            close(prev, entry[4] if follows else None)
+        prev = entry
+        if len(turns) >= max_rows:
+            raise ValueError('input_bound')
+    if prev is not None:
+        close(prev, None)
+    result = []
+    for session, turn, ts, version, scope, obs, action, after in turns:
+        key = (session, turn)
+        outcome = outcomes.get(key) if receipts[key] == 1 else None
+        result.append(EvaluationTurn(session, turn, ts, scope, version, (obs, action, after, outcome)))
+    return result
+
+
+def log_summary(rows):
+    """Whole-log outcome counts, refusal codes by verb, and the reach of free labels. Aggregates only."""
+    out = dict(turns=0, accepted=0, refused=0, world_failure=0, unknown=0)
+    codes, by_verb, advertised, refused_by = Counter(), defaultdict(Counter), Counter(), Counter()
+    labels = Counter()
+    for row in rows:
+        obs, action, _after, outcome = row.labelled
+        out['turns'] += 1
+        name, target = _action_of(action) if isinstance(action, dict) else ('', None)
+        flag = features(obs, name, target)[1] if isinstance(obs, dict) and name else 'unknown'
+        advertised[flag] += 1
+        for _action, label in free_labels(obs):
+            labels[label['code']] += 1
+        if not isinstance(outcome, dict) or type(outcome.get('ok')) is not bool:
+            out['unknown'] += 1
+        elif outcome['ok']:
+            out['accepted'] += 1
+        elif not about_action(outcome):
+            out['world_failure'] += 1
+        else:
+            out['refused'] += 1
+            code = str(outcome.get('code') or '')
+            code = code if _CODE_RE.match(code) else 'OTHER'
+            codes[code] += 1
+            by_verb[_verb(name)][code] += 1
+            refused_by[flag] += 1
+    out.update(refusal_codes=dict(sorted(codes.items())),
+               refusals_by_verb={v: dict(sorted(c.items())) for v, c in sorted(by_verb.items())},
+               chosen_advertised=dict(sorted(advertised.items())),
+               refused_by_advertised=dict(sorted(refused_by.items())),
+               free_labels_in_observations=dict(sorted(labels.items())))
+    return out
+
+
+_TOTAL_FIELDS = ('train_turns', 'evaluation_turns', 'predicted', 'abstained', 'scored',
+                 'known_outcomes', 'unknown_outcomes', 'quarantined_turns', 'duplicate_turns')
+_VERB_FIELDS = ('turns', 'predicted', 'abstained', 'scored', 'unknown', 'known_outcomes') + CONFUSION_FIELDS
+
+
+def _count(value):
+    return value if type(value) is int and value >= 0 else 0
+
+
+def combine_reports(reports):
+    """Fleet totals from per-member `evaluate` reports: summed counts, scored-weighted Brier scores.
+
+    Each member keeps its own table (#194), so pooling is over reports, never rows.
+    A member that is not SCORED is listed with its reason and contributes nothing.
+    """
+    scored = sorted(m for m, r in reports.items() if isinstance(r, dict) and r.get('status') == 'SCORED')
+    failed = {}
+    for member, report in sorted(reports.items()):
+        if member not in scored:
+            reason = str(report.get('reason') if isinstance(report, dict) else '')
+            failed[member] = reason if _REASON_RE.match(reason) else 'other'
+    totals, confusion = Counter(), Counter()
+    verbs, labels, label_codes, label_verbs = defaultdict(Counter), Counter(), Counter(), Counter()
+    pooled = defaultdict(lambda: [0.0, 0, 0.0, 0])  # brier sum, its weight, baseline sum, its weight
+    enabled = False
+    for member in scored:
+        report = reports[member]
+        for field in _TOTAL_FIELDS:
+            totals[field] += _count(report.get(field))
+        if isinstance(report.get('confusion'), dict):
+            for field in CONFUSION_FIELDS:
+                confusion[field] += _count(report['confusion'].get(field))
+        rows = [(None, report)] + [(_verb(v), c) for v, c in (report.get('by_verb') or {}).items()
+                                   if isinstance(c, dict)]
+        for verb, counts in rows:
+            weight = _count(counts.get('scored'))
+            if verb is not None:
+                for field in _VERB_FIELDS:
+                    verbs[verb][field] += _count(counts.get(field))
+            sums = pooled[verb]
+            if _number(counts.get('brier')) and weight:
+                sums[0] += counts['brier'] * weight
+                sums[1] += weight
+            if _number(counts.get('baseline_brier')) and weight:
+                sums[2] += counts['baseline_brier'] * weight
+                sums[3] += weight
+        free = report.get('free_labels') if isinstance(report.get('free_labels'), dict) else {}
+        enabled = enabled or free.get('enabled') is True
+        labels['training_labels'] += _count(free.get('training_labels'))
+        for code, n in (free.get('by_code') or {}).items():
+            label_codes[code if code in ('BUDGET_EXCEEDED', 'INVALID_PROPOSAL') else 'OTHER'] += _count(n)
+        for verb, n in (free.get('by_verb') or {}).items():
+            label_verbs[_verb(verb)] += _count(n)
+
+    def brier(verb):
+        b, bw, base, basew = pooled[verb]
+        return dict(brier=b / bw if bw else NOT_COMPUTABLE, baseline_brier=base / basew if basew else NOT_COMPUTABLE)
+
+    by_verb = {}
+    for verb, counts in sorted(verbs.items()):
+        by_verb[verb] = dict(counts, **brier(verb), **_rates(counts))
+    confusion = dict.fromkeys(CONFUSION_FIELDS, 0) | dict(confusion)
+    return dict(label='INFERRED', members_scored=scored, members_not_computable=failed,
+                **{f: totals[f] for f in _TOTAL_FIELDS}, **brier(None),
+                confusion=dict(reject_at=REJECT_AT, **confusion, **_rates(confusion)),
+                by_verb=by_verb,
+                free_labels=dict(enabled=enabled, training_labels=labels['training_labels'],
+                                 by_code=dict(sorted(label_codes.items())),
+                                 by_verb=dict(sorted(label_verbs.items()))))
 
 
 # ---- Controlled Controller-local Consequence Ablation Harness (#194 / M3) ----
