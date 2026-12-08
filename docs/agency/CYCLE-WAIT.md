@@ -52,3 +52,5 @@ All of it is `TELEMETRY`, and none of it is sent to the world.
 Turn it on for all seven fleet Controllers at once: m01 to m06 and `maint`. A single holdout gates everyone, so a one-resident canary cannot show an effect on the clock.
 
 Rollout, measurement and the stop rule are in #425. Deploying and turning the flag on are owner gates.
+
+`runtime-overrides.env` reaches the six residents only. The `maint` unit (`deploy/systemd/noema-maint-patrol.service`) loads `maint.env` and `memory-sync.env`, not `runtime-overrides.env`, so a flag set there never reaches `maint`. For the same reason `maint` writes no transition log. `maint` needs its own path for both settings before the rule goes on (D-133).

@@ -1,6 +1,6 @@
 # Spec: once-per-cycle WAIT (cycle quorum)
 
-Status: SPEC (#422). Intent D-132, which takes option A of `docs/handoff/DECISION-BRIEF-2026-12-08.md` §1. Baseline `a9eed30` (main, 2026-12-08).
+Status: CW-1 (#428) and CW-2 (#429) merged on 2026-12-08; CW-3 (#425) is owner-gated. Spec #422, intent D-132, which takes option A of `docs/handoff/DECISION-BRIEF-2026-12-08.md` §1. Baseline `a9eed30` (main, 2026-12-08).
 
 This is Controller-local work. It adds no world verb, contract field or authority: WAIT is an existing verb, used as RFC-0019 intends. The hosted Gateway, Durable Objects and Postgres keep their authority, and nothing here changes Noema or Noema-Specs.
 

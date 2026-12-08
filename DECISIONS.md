@@ -844,3 +844,18 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - Posting the cycle-rate question to the Noema engine owners.
 - **Unchanged.** Engine constants, world verbs and contract fields. This adds no verb, field or authority. WAIT is an existing verb, used as RFC-0019 intends.
 - **Records.** Spec #422 (`docs/agency/cycle-wait/SPEC.md`), tickets #423 (CW-1), #424 (CW-2) and #425 (CW-3, owner-gated rollout), and planner bug #426 (m04's INSPECT loop).
+
+## D-133: `main` with the cycle-wait rule deployed to the Orin, rule off (2026-12-08)
+
+- **Owner decision.** CW-3 (#425) step 1. The owner's words, verbatim: "Yes, deploy main", in answer to "Deploy main to the Orin with NOEMA_CYCLE_WAIT off?".
+- **Deploy.** `1114be6` replaced `da8b032` in the shared venv. The dashboard was restarted first, then all seven Controllers in a rolling restart.
+- **Rule off.** `NOEMA_CYCLE_WAIT` is in no unit's process environment and not in `runtime-overrides.env`, so CW-1's rule does nothing and no turn comes from `cycle_wait`.
+- **Result (OBSERVED).** All eight units run `noema_orin` from the shared venv at `1114be6`, with `noema-client` 0.3.6. Every Controller took a turn after its restart, with no tracebacks, and no turn came from `cycle_wait`. The model servers kept their PIDs.
+- **Unchanged.** Env files, unit files and drop-ins, `noema-client` 0.3.6, every v1 flag, the model servers and the kiosk unit.
+- **Found during the deploy** (`OBSERVED`). The `maint` unit loads `maint.env` and `memory-sync.env` but not `runtime-overrides.env`. The installed unit equals `deploy/systemd/noema-maint-patrol.service`. So #425's plan to turn the rule on "through `runtime-overrides.env`" would reach the six residents and not `maint`, which would run without the rule and could still hold a cycle. This is also why `maint` writes no transition log. Both settings need their own path to `maint`, which OPERATIONS.md requires to stay separate from the residents' settings.
+- **Next** (#425). Two live steps are owner gates:
+  - a transition log for `maint`, which writes none (a restart of `maint` only). Deciding it first lets the "before" window cover all seven Controllers, as the "after" window will;
+  - turning the rule on for all seven Controllers in one rolling restart.
+
+  The 24 h "before" and "after" windows only read logs, with CW-2's `scripts/cycle_rate.py`.
+- **Receipt.** [docs/evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md](docs/evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md).
