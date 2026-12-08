@@ -150,3 +150,32 @@ python3 scripts/benchmark_inference_backends.py --mode offline-replay \
 - **Reports are aggregates only.** No observation, message, target, room or other Player's identity is copied into a report.
 - **Model-free baselines.** `wait` and `repeat-previous` set the floor a model policy has to beat.
 - **Fleet data exists.** `NOEMA_TRANSITION_LOG=1` has been set for all six residents since 2026-11-27, through `~/.config/noema-orin/runtime-overrides.env` (observed 2026-12-08; see [the deploy receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)). Rotation keeps up to 32 gzip segments per member, so a replay covers what is still on disk. An earlier version of this page said capture was off. That was wrong.
+
+## World-clock measures (CW-2, #424; spec #422 R5)
+
+`scripts/cycle_rate.py` reads the fleet's transition logs offline and reports, per wall-time window, the measures that judge the once-per-cycle WAIT rule (CW-1, #423). Every value is `TELEMETRY`.
+
+```bash
+~/noema-players/.venv/bin/python scripts/cycle_rate.py --minds-root ~/noema-players \
+    --window 2026-12-07T19:00Z 2026-12-08T19:00Z --exclude <restart start> <restart end>
+```
+
+- **What is counted where.**
+  - Counts come from turns inside the window.
+  - Cycle starts and WAITs come from the whole log, because a cycle can start before the window, and a WAIT sent then still covers that cycle.
+- **When a WAIT is confirmed.** The same session's next observation shows a later cycle, or the same cycle with a consequence beginning `You wait`. For a session's last turn, the client's accepted outcome confirms it.
+- **The measures.**
+  - **M1:** cycles committed, per 24 h, and the longest hold.
+  - **M2:** WAIT coverage per closed cycle, with:
+    - the holdouts;
+    - who WAITed last, and how long after the cycle began;
+    - cycles still uncommitted 300 s after every acting fleet Controller had WAITed. These are `NOT_COMPUTABLE`: the holdout is outside the fleet, or is a fleet member without a log.
+  - **M3:** accepted, rejected and unknown RECHARGE and HARVEST.
+  - **M4:** forced WAITs, and the share whose replaced verb was role work (a verb outside the planner's shared set).
+  - **M5:** median energy at session end, per resident.
+- **Members without logs are named,** not guessed. `maint` writes no transition log today, so its WAITs are invisible here.
+- **First reading** (2026-12-08 at 18:55Z, window 2026-12-07T19:00Z to 2026-12-08T19:00Z):
+  - 5 cycles committed (24665 to 24670).
+  - Cycle 24665 was held for 130,288 s. m06 WAITed last, 130,221 s after it began.
+  - The open cycle 24670 waits on m04.
+  - All 6 accepted RECHARGEs and all 20 accepted HARVESTs in the window came after 16:30Z, once the clock moved.
