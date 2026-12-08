@@ -802,3 +802,21 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - With a map, `least_recent` is unchanged.
 - **Unchanged.** Rule S4 itself, D-044 routing, D-065, the phase-2 and charter paths, and every guard outside idle turns.
 - **Not computable.** The effect on `useful_outcomes`. The binding limits are still on the world side: the RECHARGE cooldown against the cycle rate, out-of-stock HARVEST, missing regional material and an empty treasury (work order §8.7). Deploying to residents is an owner gate.
+
+## D-131: `main` deployed to the Orin, and the canary pins retired (2026-12-08)
+
+- **Owner decisions.** Two live steps, each approved separately. The owner's words, verbatim:
+  - "Yes, deploy main", to "Deploy main to the Orin, with every v1 flag off?";
+  - "Yes, retire the pins", to "Retire the canary pins so m01, m04, m05 and m06 also run main?".
+- **Deploy.** `da8b032` replaced `8e0726b` in the shared venv. The dashboard was restarted first, then all seven units in a rolling restart. Every v1 flag stayed off.
+- **Pins retired.** Four `90-*canary.conf` drop-ins were removed. Each held only a code pin, and each pinned version is an older commit on `main`'s history:
+  - m01: an overlay equal to `67f5f9f`;
+  - m04: `04f29a1`;
+  - m05: its own venv, equal to `6909e70`, with `noema-client` 0.3.3;
+  - m06: `550450e`.
+
+  Backups are in `~/backups/canary-dropins.20261208/`. m03's `psr1-independent.conf` is not a pin and stays.
+- **Result (OBSERVED).** All eight units run `noema_orin` from the shared venv at `da8b032`, with `noema-client` 0.3.6. m05 moved up from 0.3.3. Every unit took a turn after its restart, with no tracebacks.
+- **Unchanged.** v1 flags, env files, model servers, the kiosk unit and the canary source directories on disk.
+- **Not computable.** The effect on `useful_outcomes`, until sessions close.
+- **Receipt.** [docs/evidence/DEPLOY-MAIN-2026-12-08.md](docs/evidence/DEPLOY-MAIN-2026-12-08.md).

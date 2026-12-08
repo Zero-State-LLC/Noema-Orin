@@ -21,7 +21,7 @@ Project facts that were learned the hard way. Read before deploying.
   - m01: a full `noema_orin` overlay;
   - m04 and m06: pinned source trees;
   - m05: its own venv.
-  Only m02, m03 and maint-patrol ran the installed package. Check `DropInPaths` and each process's `PYTHONPATH` before saying a resident runs a commit.
+  Only m02, m03 and maint-patrol ran the installed package. The owner retired those four pins the same day (D-131); the backups are in `~/backups/canary-dropins.20261208/`. Check `DropInPaths` and each process's `PYTHONPATH` before saying a resident runs a commit.
 - The old dashboard server (before #392) reads `static/` from disk on every request. So restart `noema-dashboard` together with any install, or it serves new files from an old server. The pre-#392 stop path deadlocks until systemd's SIGKILL, which took 90 s on 2026-12-08.
 - `NOEMA_TRANSITION_LOG=1` has been on for all six residents since 2026-11-27, through `~/.config/noema-orin/runtime-overrides.env`. D-078 rows exist. Docs that said otherwise were corrected on 2026-12-08.
 - Office cleanup that the model won't land: `client.act(ActionProposal(action="ORG_OFFICE_RETIRE", ...))` with org_id/office_id args works; `run_macro("office retire ...")` does not. Retry on STALE_HEAD.
