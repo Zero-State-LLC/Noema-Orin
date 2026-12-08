@@ -46,8 +46,8 @@ Find why m02 and m03 get no role work on most turns. That means finding why the 
 | `batch` | Offline evaluation run on the board | 120 s | 512 |
 
 - **Ordering.** A queued higher class always starts before a lower one. A running call is never cancelled to make room, because llama.cpp runs one slot. `reflection` and `batch` start only when the queue is empty and admission (R4) is green.
-- **Deadlines.** A call that misses its deadline ends with a durable terminal receipt under the D-124 rules, and its caller abstains. A deadline miss is never a free action.
-- **Receipts.** Every call ends in a #337 terminal receipt. An HTTP 200 without a committed `COMPLETED` does not count.
+- **Deadlines.** A call that misses its deadline ends and its caller abstains. A deadline miss is never a free action.
+- **Receipts (T-13, #411; D-129).** Every call ends in a #337 terminal receipt, and an HTTP 200 without a committed `COMPLETED` does not count. A deadline miss writes a durable `FAILED` receipt under D-124. This is deferred: T-2 ships without it and leaves `TerminalReservationStore` unchanged.
 - **Fairness.** Jain's index is reported per resident and per class over a rolling window.
 - **Embeddings.** See open question O-1 on how they interact with the single hold.
 
@@ -172,6 +172,7 @@ Assemble `docs/evidence/V1-HARDWARE-QUALIFICATION.md` and a JSON receipt per wor
 | T-10 Operator panel and hosted health strip | #403 | none |
 | T-11 #194 Stage 1 report, Stage 2 packet and stripped training export | #404 | T-6 |
 | T-12 v1 hardware qualification bundle | #405 | T-1 to T-11 |
+| T-13 D-124 terminal receipts for the scheduler (D-129) | #411 | T-2 |
 
 T-1, T-2, T-3, T-6 and T-10 can start in parallel.
 
@@ -192,4 +193,4 @@ T-1, T-2, T-3, T-6 and T-10 can start in parallel.
 
 - **O-1. Embeddings under the single hold.** D-124 allows at most one `RESERVED` or `RUNNING` hold across all keys. Taken literally for the separate embed server, a 25 ms embedding would wait behind a chat call of several seconds. Until the owner rules, the scheduler counts and times embedding calls in an `embed` class but does not take the global hold for them. Chat calls keep the hold exactly as D-124 says.
 - **O-2. Consent for training rows.** D-079 leaves open whether rows containing other Players' content may be used for training. That is Noema-Specs' call. Until it rules, R12 strips that content.
-- **O-3. T-2's receipts against D-124 and D-125.** R3's durable deadline-miss receipt and its "no HTTP 200 without a committed `COMPLETED`" rule would make T-2 the first Orin consumer of D-124. It would also add a `FAILED` state to the normative #333 reservation store. D-124 keeps both rules written-only until such a consumer exists. D-125 paused #337/D-124 until the 0.3.2 upgrade and a canary with non-zero useful outcomes; both look met, but no decision records the lift. Until the owner rules, T-2 is held. The options are on #395: A, R3 as written; or B (recommended), the class scheduler first behind its flag with no change to the store, and the receipts as a follow-up ticket.
+- **O-3. T-2's receipts against D-124 and D-125.** Resolved by D-129: the owner chose option B. T-2 builds the scheduler without receipts, and the receipts move to T-13 (#411). T-13 still needs the owner to record that D-125's pause on #337/D-124 is lifted.

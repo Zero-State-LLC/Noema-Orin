@@ -775,3 +775,13 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - Hosted admin pages are reached from the Orin dashboard by link-out only: no iframe, no proxy, no Admin token on the Orin (`D-010`). `SPEC-DASHBOARD.md` is amended to match.
 - **Boundaries.** Everything new ships source-only, behind config that defaults off, with replay evaluation before any activation. Turning any of it on for residents is a live change and an owner gate (work order §8). There is no new world verb or contract field (OD-11), and nothing changes in Noema or Noema-Specs. D-127's gates and `G-001`, `G-002` and `G-003` stand.
 - **Spec and tickets.** Spec issue #393, with tickets T-1 to T-12 (#394 to #405) as sub-issues and native blocking edges. T-1, T-2, T-3, T-6 and T-10 can start in parallel.
+
+## D-129: T-2 builds the class scheduler first, D-124 receipts later (2026-12-08)
+
+- **Owner decision.** On open question O-3 the owner chose option B. Their words, verbatim: "Option B: receipts later".
+- **What it means.**
+  - T-2 (#395) builds the host-wide class scheduler: priority classes, per-class deadlines and token caps, `reflection` and `batch` gated on an empty queue and green admission (T-3), the caller abstaining on a deadline miss, and Jain's index per resident and class.
+  - All of it ships behind `NOEMA_INFERENCE_SCHEDULER=1`, which defaults off.
+  - It does not change `TerminalReservationStore` and does not make the Orin a D-124 consumer.
+- **Deferred to T-13 (#411).** The #337 terminal receipt for every call and the durable `FAILED` receipt on a deadline miss. T-13 needs the owner to record that D-125's pause on #337/D-124 is lifted (O-3, option A).
+- **Unchanged.** Every D-124 bullet, D-125's pause as recorded, and the rule that turning the scheduler on for residents is an owner gate.
