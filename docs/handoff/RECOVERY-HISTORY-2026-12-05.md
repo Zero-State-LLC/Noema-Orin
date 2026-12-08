@@ -2,6 +2,54 @@
 
 These are superseded snapshots, retained for provenance. Use [NEXT.md](NEXT.md) for current instructions.
 
+## Moved from NEXT.md on 2026-12-08 (snapshot of 2026-12-05)
+
+These sections were current on 2026-12-05. The cleanup-race PR they describe merged as #379 (`7c35614`). Their "no standing grant" line is superseded by D-135.
+
+### Canary-era production notes
+
+- Perigee WAIT 126518 committed cycle 24656. Cantor MOVE 126523 reached Transit Ring; Perigee MOVE 126530 reached Relay Quarter. Head 126544 confirmed Perigee's room. A later read found six more MOVE events, head 126570, and no additional contest since 126188.
+- Rivet's independent mode permits model-selected contests. The restrictions were new contest outcomes, not automatic renewal. They expired naturally at cycle 24656. No world access policy was changed.
+- Exact paths, rollback, tests and canonical timestamps: [CLOSED-ROUTE-WAIT-QUALIFICATION.md](../CLOSED-ROUTE-WAIT-QUALIFICATION.md).
+
+### Current review queue
+
+The approved recovery stack #374 → #376 → #377 → #378 merged normally, without bypasses, to main `37b3d82`. Post-merge route qualification passed; foundation run 47580103171 passed on unchanged retry. No runtime changes accompanied the merges.
+
+Current task: fix the test-only cleanup race observed in that run's ARM Python 3.12 job. A worker can exit between the identity check and cleanup SIGKILL, raising ProcessLookupError and potentially hiding the original assertion. The fixture now suppresses only that exit race. Regression tests cover preservation of the original assertion, matching-worker signalling, missing/changed identity, and propagation of other signal errors. Original host-exclusion, termination, gate-reopen assertions and deadlines remain unchanged. Four deterministic cleanup regressions passed (the injected exit test failed before the fix). Two full 1091-test attempts each failed at listener.accept before HTTP upload: SIGKILL in the first run (173.496s), SIGSTOP in the review-gate run (129.228s). The VERIFY → REVIEW gate correctly blocked. Logs: /private/tmp/noema-cleanup-check.log and /private/tmp/noema-cleanup-review.log. Earlier attempt stopped under the two-failures contract; user subsequently authorized diagnosis. no PR, merge, runtime change, or deadline relaxation. Full verification remains blocked; no claim that earlier independent deadline/pre-upload timing failures are fixed.
+
+No further merge approval is implied. Current AGENTS.md says no standing grant; historical FACTS.md wording must not bypass it.
+
+### Remaining boundaries
+
+- Source review/merge is separate from runtime activation. Live source remains the approved commit despite later documentation commits.
+- No expansion to m02/m03/m05, package publication, access-policy changes, or broad independent acceptance is authorized here.
+- WATCH independent ratings, physical-device/assistive-technology evidence and rights evidence remain separate gates.
+- Computer-use remains unavailable: Cua Driver did not answer its permission probe; Co-Agent has no local endpoint. Jev's unavailable-driver stop applies to that lane. SSH and Supabase are working.
+
+### Pre-upload diagnosis — 2026-12-05
+
+A focused six-test run reproduced the SIGSTOP pre-upload timeout even without concurrent suites (one real-process test failed; four cleanup regressions passed). Instrumented fixture-only workers localized a failed attempt: worker entry at +0.364s, worker imports at +0.407s, adapter imports finished at +0.741s, then no urlopen before the controller's +0.75s cleanup cutoff. Another attempt produced no worker-entry marker before termination. Successful attempts reached TCP in 0.2–0.7s. Imports alone varied 0.1–0.35s. Evidence: /private/tmp/noema-upload-stages.log and /private/tmp/noema-owner-focused.log. Instrumentation exists only in /private/tmp; no production files changed.
+
+This is startup/scheduling exhausting the existing total request budget, not a listener timeout that should be extended. The five-second accept wait outlives the worker that was already killed at the deadline. Raising accept timeout cannot fix it; resetting the clock after import or retrying until green would weaken the qualification. Do not claim the fixture guarantees HTTP upload under arbitrary host scheduling delay. Preserve the 0.8s total deadline, +0.5s assertion allowance, and host-exclusion assertion.
+
+A second environment attempt used local Docker's existing python:3.12-slim-bookworm image, network disabled, tracked source copied to /work (no bind mount), and exact SDK source on PYTHONPATH. Both real-process tests still failed before upload; all four cleanup regressions passed (6 tests, 11.324s). No timeout, assertion, or production source was changed. The temporary container was removed. The local Docker application was started for this qualification; no production host/services were modified. Stop after repeated failure. Next needed: an independently provisioned runner with adequate scheduling capacity, or an explicitly approved redesign of qualification that retains the original end-to-end deadline test. Do not bypass VERIFY to open a PR merely to obtain CI.
+
+### Independent GitHub qualification authorized
+
+The user explicitly requested GitHub Actions verification. Existing CI and route-candidate workflows now accept manual dispatch with a required exact SHA, rejected before checkout if malformed or stale. Existing push/PR triggers and assertions remain intact. A manual-only job runs the unchanged repository state-machine VERIFY → REVIEW gate with exact client a3a4322 and without the client. No production workflow, secret, deployment, or runtime is used. Branch qualification is pending; do not treat local timing failures as passes or infer merge approval.
+
+### Hosted verification passed — 2026-12-05 23:39 UTC
+
+Commit `ab59b1522acea6e49a2ca3e38c9c9abb34425218` passed both independent hosted workflows:
+- Foundation matrix: https://github.com/Zero-State-LLC/Noema-Orin/actions/runs/47583426434
+- Exact candidate x86/ARM plus unchanged repository review gate: https://github.com/Zero-State-LLC/Noema-Orin/actions/runs/47583429038
+- Wrong-SHA negative dispatch rejected before checkout, all downstream jobs skipped: https://github.com/Zero-State-LLC/Noema-Orin/actions/runs/47583237456
+
+The repository gate ran 1091 tests with the exact SDK source, then 1091 without it (287 expected SDK skips), validated the state machine, and transitioned VERIFY → REVIEW. Four cleanup regression tests include deterministic reproduction of the original masked assertion. AST comparison confirmed the entire owner-death exercise outside finally is unchanged; `git diff origin/main -- src` is empty.
+
+The first hosted attempt caught a workflow placement mistake: adding a fourth, candidate-SDK checkout to the production workflow violated its existing pin-parity assertion. The review-gate job was moved to route-candidate.yml; that assertion was not changed. Local startup timeouts remain an environment qualification limitation, not a claimed production defect fix. Independent hosted qualification resolved the verification blocker without changing timing limits or retrying assertions. Next: review the test/CI-only PR; merge needs separate approval under current AGENTS.md. No runtime deployment is authorized.
+
 ## m06 movement also verified — 2026-12-05 22:36 UTC
 
 Perigee MOVE126530 settled at22:35:45.307495Z,cycle24656,north from Civic Exchange to Relay Quarter. This supersedes the immediately prior m06-MOVE-pending note. Both world movement and the approved m06 canary’s own settled movement are now proven. No fleet expansion or broad independent acceptance is implied.
