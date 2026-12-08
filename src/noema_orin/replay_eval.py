@@ -25,6 +25,8 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from .goal_planner import proposal_validity
+from .grounded_speech import citation_survival
 from .outcome_memory import compute_useful_outcomes
 from .transitions import about_action, iter_session_turns
 
@@ -216,8 +218,12 @@ def evaluate_replay(
     salt: str = DEFAULT_SPLIT_SALT,
     heldout_pct: int = DEFAULT_HELDOUT_PCT,
     schema: Mapping[str, Any] = ACTION_SCHEMA,
+    cognition: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Score `policy` on held-out sessions and count outcomes per role. Aggregates only."""
+    """Score `policy` on held-out sessions and count outcomes per role. Aggregates only.
+
+    `cognition` is `cognition_metrics()`'s result. Without it the T-7 and T-8 rates say the logs were not read.
+    """
     check_schema(schema)  # a schema we cannot fully check must fail the run, not every output
     sessions: set[tuple[str, Any]] = set()
     heldout_sessions: set[tuple[str, Any]] = set()
@@ -278,8 +284,7 @@ def evaluate_replay(
         "metrics": {
             "json_schema_validity": _rate(valid, heldout_turns),
             "agreement_with_accepted": _rate(agree, accepted_targets),
-            "goal_proposal_validity": {"status": NOT_COMPUTABLE, "reason": "GoalPlanner (T-7, #400) not built"},
-            "speech_citation_survival": {"status": NOT_COMPUTABLE, "reason": "grounded speech (T-8, #401) not built"},
+            **{key: dict((cognition or {}).get(key) or _NOT_READ) for key in COGNITION_METRICS},
         },
         "by_role": roles_out,
     }
@@ -304,6 +309,52 @@ def useful_outcomes_by_role(minds_root: Path, *, roles: Mapping[str, str]) -> di
                                    "reason": "canonical receipts carry no session id"},
         }
     return out
+
+
+COGNITION_METRICS = ("goal_proposal_validity", "speech_citation_survival")
+_NOT_READ = {"status": NOT_COMPUTABLE, "label": "TELEMETRY", "value": None, "reason": "mind_logs_not_read"}
+
+
+def cognition_metrics(minds_root: Path, *, roles: Mapping[str, str]) -> dict[str, Any]:
+    """T-7's GoalProposal validity and T-8's citation survival, summed over each member's private log.
+
+    Counts only: no goal target, cited id or drafted text leaves the logs. The window is what each bounded
+    log still holds, and a member with no log adds nothing.
+    """
+    goal = {"answers": 0, "valid": 0, "accepted": 0, "no_answer": 0, "members": 0}
+    rejected: dict[str, int] = {}
+    speech = {"sentences": 0, "kept": 0, "drafts": 0, "drafts_used": 0, "members": 0}
+    drops: dict[str, int] = {}
+    for member in roles:
+        mind = Path(minds_root) / member / "mind"
+        g = proposal_validity(mind)
+        goal["no_answer"] += int(g.get("no_answer") or 0)
+        if g.get("status") == OBSERVED:
+            goal["members"] += 1
+            for key in ("answers", "valid", "accepted"):
+                goal[key] += int(g.get(key) or 0)
+            for rule, n in (g.get("rejected") or {}).items():
+                rejected[rule] = rejected.get(rule, 0) + int(n)
+        c = citation_survival(mind)
+        speech["drafts"] += int(c.get("drafts") or 0)
+        if c.get("status") == OBSERVED:
+            speech["members"] += 1
+            for key in ("sentences", "kept", "drafts_used"):
+                speech[key] += int(c.get(key) or 0)
+            for reason, n in (c.get("drops") or {}).items():
+                drops[reason] = drops.get(reason, 0) + int(n)
+    window = "rows each bounded private log still holds"
+    goal_out = {**_rate(goal["valid"], goal["answers"]), "label": "TELEMETRY", "window": window,
+                "accepted": goal["accepted"], "rejected": rejected, "no_answer": goal["no_answer"],
+                "members": goal["members"]}
+    if goal["answers"] == 0:
+        goal_out["reason"] = "no_model_answers"
+    speech_out = {**_rate(speech["kept"], speech["sentences"]), "label": "TELEMETRY", "window": window,
+                  "drafts": speech["drafts"], "drafts_used": speech["drafts_used"], "drops": drops,
+                  "members": speech["members"]}
+    if speech["sentences"] == 0:
+        speech_out["reason"] = "no_drafted_sentences"
+    return {"goal_proposal_validity": goal_out, "speech_citation_survival": speech_out}
 
 
 # -------------------------------------------------------------------------- hardware

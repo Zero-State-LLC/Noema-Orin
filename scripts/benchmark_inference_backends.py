@@ -45,6 +45,7 @@ from noema_orin.replay_eval import (
     DEFAULT_ROLES,
     DEFAULT_SPLIT_SALT,
     POLICIES,
+    cognition_metrics,
     evaluate_replay,
     hardware_summary,
     load_fleet,
@@ -539,7 +540,8 @@ def run_offline_replay(args: argparse.Namespace) -> dict[str, Any]:
     roles = _parse_pairs(args.roles) if args.roles else dict(DEFAULT_ROLES)
     fleet = load_fleet(args.minds_root, roles=roles)
     replay = evaluate_replay(fleet, POLICIES[args.policy], policy_name=args.policy,
-                             salt=args.split_salt, heldout_pct=args.heldout_pct)
+                             salt=args.split_salt, heldout_pct=args.heldout_pct,
+                             cognition=cognition_metrics(args.minds_root, roles=roles))
     useful = useful_outcomes_by_role(args.minds_root, roles=roles)
     useful_total = sum(int(r["journal"].get("numerator") or 0) for r in useful.values())
     samples: list[dict[str, Any]] = []
@@ -553,7 +555,7 @@ def run_offline_replay(args: argparse.Namespace) -> dict[str, Any]:
     rubric = score_v1_additions({
         "offline_replay_agreement": replay["metrics"]["agreement_with_accepted"]["value"],
         "json_schema_validity": replay["metrics"]["json_schema_validity"]["value"],
-        "goal_proposal_validity": None,
+        "goal_proposal_validity": replay["metrics"]["goal_proposal_validity"]["value"],
         "min_available_mib": peak.get("min_available_mib") if peak["status"] == "OBSERVED" else None,
     })
     return {
