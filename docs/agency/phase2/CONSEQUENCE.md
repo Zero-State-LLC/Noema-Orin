@@ -173,3 +173,43 @@ PYTHONPATH=src:tests python3 -m unittest test_consequence test_consequence_evalu
 Independent P2 `4740552156` showed that aggregate journal counters cannot certify every result in a cumulative report. The scoped adapter now supplies `validated_turns` as original proposal-bearing report ordinals, only after exact journal matching, raw scope validation and definitive outcome reconciliation. Explicit `settled=True` plus a validated after-observation is required for accepted training labels. Transport ambiguity, absent commands, journal overflow and unsettled acceptance abstain. A definitive action rejection may be known without a settled after-observation.
 
 Filtering happens after ordinal pairing, never by compressing the report. A missing append or incomplete report causes count-mismatch abstention. Valid rows in mixed reports remain labelable without shifting invalid rows into their places. Strict labels deduplicate after successful writes, leaving a failed write retryable. The legacy `validated_turns=None` writer contract is unchanged. Generic journal compatibility for `settled=None` is not promoted into a terminal training label. These labels remain Controller-local telemetry, not canonical settlement authority or Stage 2 permission.
+
+## T-11 (#404): the report on real rows
+
+The strict reader above abstains on every production row, because no production Controller writes scope metadata yet (that writer runs only under Phase II). T-11 adds a second reader, so that the D-121 report can be run on the fleet's real rows. The strict reader is unchanged.
+
+**`load_observed(mind, *, newest_segments=None, max_rows=100_000)`.** This reader streams one `mind/` directory:
+- It reads the rotated segments first, then the live file up to its size when opened, so a rotation during the read can drop rows but never repeats them.
+- It keeps only what `evaluate` and the model read (`model_view`).
+- It shares identical affordance and entity lists between views. On m04's real log (4,182 turns), peak RSS was 73 MiB, against 604 MiB without sharing.
+- Scope:
+  - Rows that carry scope metadata keep it exactly as written.
+  - Rows without it are scoped by the observed `world` and `self` only, and the other four parts are the literal `UNOBSERVED`. That is less than the six-part scope above. In particular, a world reset with the same world id would not be detected, and one directory is assumed to hold one Controller's rows.
+  - Rows with neither identity get no scope, so `evaluate` fails closed.
+  - The CLI prints this as `scope_basis`.
+
+**Additions to `evaluate`** (existing fields unchanged):
+- **`free_labels=True`.**
+  - Each training observation's pre-flight blocks (`free_labels(obs)`) are folded into the fit as refusals: affordances advertised `available: false`, coded `BUDGET_EXCEEDED` when the model's key reads the stated requirements as unmet, else `INVALID_PROPOSAL`, with `failure: PREFLIGHT_BLOCK`. They are `INFERRED` labels.
+  - They are never scored, never taken from the holdout, and do not change the training prevalence used as the baseline.
+  - Every model key includes the advertised flag, so free labels can only change predictions for a chosen action whose affordance was advertised unavailable.
+- **`confusion` and per-verb counts.** `tp`, `fp`, `fn` and `tn` are counted at the shadow's existing `REJECT_AT` (0.5), together with `refused_known`, `refused_abstained` and `accepted_known`. From these come `precision`, `recall`, `preventable_share` (tp over all known refusals, abstentions included) and `false_veto_share` (fp over known accepted turns). These describe a veto that does not exist. They set no threshold.
+- **Verb allowlist.** It now includes the engine verbs seen in the fleet's rows (`SUPPLY`, `RECHARGE`, `LOOK`, `BUILD` and others), so they are no longer folded into `OTHER`.
+
+**`combine_reports({member: report})`** adds per-member reports into fleet totals. Counts are summed and Brier scores are weighted by `scored`. Each member keeps its own table (#194), so pooling is over reports, never rows.
+
+On the host where the logs are, one Controller at a time:
+
+```bash
+PYTHONPATH=src python3 scripts/consequence-stage1-report.py --mind ~/noema-players/m01/mind --sensitivity-holdout 0.5 > m01.json
+PYTHONPATH=src python3 scripts/consequence-stage1-report.py --combine m01.json m02.json   # fleet totals
+```
+
+The output holds:
+- the canonical 25% holdout, scored twice: on chosen actions only (`chosen_only`) and with free labels in training (`with_free_labels`);
+- an optional second holdout (`sensitivity`);
+- whole-log counts (`log`): outcomes, refusal codes by verb, how often the chosen action was advertised unavailable, and free labels per observation.
+
+It prints no path, identity, session id, room id or text. Tests: `tests/test_t11_consequence_stage1.py`.
+
+The training export is a separate module: [`docs/agency/v1/TRAINING-EXPORT.md`](../v1/TRAINING-EXPORT.md).
