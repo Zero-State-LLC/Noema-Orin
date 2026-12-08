@@ -7,9 +7,11 @@ import json
 import os
 import signal
 import sys
+import threading
 from pathlib import Path
 
 from .controls import DashboardController, LiveSystemdRunner
+from .operator_hub import OperatorHub
 from .server import create_dashboard_server
 from .state import DashboardStateReader
 
@@ -35,10 +37,13 @@ def main(argv: list[str] | None = None) -> int:
         read_token=os.environ.get("NOEMA_DASHBOARD_READ_TOKEN"),
         control_token=os.environ.get("NOEMA_DASHBOARD_CONTROL_TOKEN"),
         allow_local_kiosk_control=allow_kiosk_ctrl,
+        operator_hub=OperatorHub.from_env(os.environ),
     )
 
     def _stop(*_args):
-        srv.shutdown()
+        # shutdown() blocks until serve_forever() returns, and serve_forever() runs on this (the
+        # signal-handling) thread: calling it inline deadlocks until systemd's SIGKILL.
+        threading.Thread(target=srv.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)

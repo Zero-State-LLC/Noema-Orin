@@ -19,7 +19,11 @@ const KIOSK_SLIDES = [
   { tab: "feed", title: "LIVE ACTIVITY · RECENT ROLE ACTIONS" },
   { tab: "economy", title: "ECONOMY, CLAIMS & DAMAGED INFRA" },
   { tab: "digest", title: "PLANNING & AGENCY DIGEST (FLEET ROLLUP)" },
+  { tab: "operator", title: "OPERATOR HUB · HOSTED LINKS & HEALTH" },
 ];
+const OPERATOR_REFRESH_MS = 60000;
+const HEALTH_TONE = { ok: "pill-active", pending: "pill-mono", http_error: "pill-crit", unreachable: "pill-crit",
+  timeout: "pill-warn", too_large: "pill-warn", invalid_json: "pill-warn" };
 
 const state = {
   snapshot: null,
@@ -1056,6 +1060,54 @@ function renderDigest(snap) {
   }
 }
 
+// T-10 operator hub: link-out only. The browser never fetches or frames the hosted origin; the
+// dashboard daemon reads the health endpoints server-side and returns whitelisted fields.
+function renderOperator(payload) {
+  const op = (payload && payload.operator) || { links: [], reason: "NOT_CONFIGURED" };
+  const linkBox = document.getElementById("operator-links");
+  clear(linkBox);
+  const links = (op.links || []).filter((l) => /^https?:\/\//.test(String(l.href || "")));
+  if (!links.length) {
+    linkBox.append(el("div", { class: "list-item" }, `No hosted links (${op.reason || "NONE"}).`));
+  }
+  for (const l of links) {
+    const row = el("div", { class: "list-item op-link" });
+    row.append(el("a", { href: l.href, target: "_blank", rel: "noopener noreferrer" }, l.label));
+    row.append(el("span", { class: "op-href" }, l.href));
+    linkBox.append(row);
+  }
+
+  const health = payload && payload.health;
+  const box = document.getElementById("hosted-health");
+  const meta = document.getElementById("hosted-health-meta");
+  clear(box);
+  if (!health || !(health.checks || []).length) {
+    box.append(el("div", { class: "list-item" }, `Hosted health not read (${(health && health.reason) || "NOT_CONFIGURED"}).`));
+    return;
+  }
+  for (const c of health.checks) {
+    const row = el("div", { class: "list-item op-health" });
+    row.append(el("span", { class: "pill pill-mono " + (HEALTH_TONE[c.status] || "pill-warn") }, String(c.status || "—").toUpperCase()));
+    row.append(el("span", { class: "op-path" }, c.path));
+    const bits = [];
+    if (c.http_status) bits.push(`HTTP ${c.http_status}`);
+    if (c.latency_ms !== null && c.latency_ms !== undefined) bits.push(`${Math.round(c.latency_ms)} ms`);
+    for (const [k, v] of Object.entries(c.fields || {})) bits.push(`${k} ${v}`);
+    row.append(el("span", { class: "op-fields" }, bits.join(" · ")));
+    box.append(row);
+  }
+  const age = health.age_s === null || health.age_s === undefined ? "—" : fmtAge(health.age_s);
+  setText(meta, `${health.label} · ${health.origin} · read server-side ${age} ago; not canonical evidence.`);
+}
+
+async function refreshOperator() {
+  try {
+    renderOperator(await apiGet("/api/operator"));
+  } catch (err) {
+    renderOperator({ operator: { links: [], reason: err.message }, health: null });
+  }
+}
+
 function setKioskSlide(idx) {
   state.rotIdx = idx % KIOSK_SLIDES.length;
   const slide = KIOSK_SLIDES[state.rotIdx];
@@ -1181,10 +1233,20 @@ async function refreshSnapshot() {
   }
 }
 
+function syncTokenCookie(token) {
+  // Same-origin, script-set cookie so the SSE stream authenticates without a ?token= query.
+  if (token) {
+    document.cookie = "noema_dash_token=" + encodeURIComponent(token) + "; Path=/; SameSite=Strict";
+  } else {
+    document.cookie = "noema_dash_token=; Path=/; Max-Age=0; SameSite=Strict";
+  }
+}
+
 function connectSSE() {
   if (state.es) state.es.close();
   const params = new URLSearchParams();
-  if (state.token) params.set("token", state.token);
+  // The token never goes in the URL (D-127): EventSource sends the noema_dash_token cookie.
+  syncTokenCookie(state.token);
   if (KIOSK) params.set("interval", "10");
   const qs = params.toString() ? "?" + params.toString() : "";
   const es = new EventSource("/api/stream" + qs);
@@ -1427,3 +1489,5 @@ startKioskRotation();
 startHeartbeatSweep();
 refreshSnapshot();
 connectSSE();
+refreshOperator();
+setInterval(refreshOperator, OPERATOR_REFRESH_MS);
