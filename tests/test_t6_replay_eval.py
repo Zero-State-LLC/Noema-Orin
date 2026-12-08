@@ -177,10 +177,11 @@ class ReplayTests(unittest.TestCase):
         self.assertGreater(report["split"]["sessions_heldout"], 0)
         self.assertLess(report["split"]["sessions_heldout"], 60)
         m = report["metrics"]
+        # Without cognition_metrics() the private T-7 and T-8 logs were not read, and the report says so.
         self.assertEqual(m["goal_proposal_validity"]["status"], "NOT_COMPUTABLE")
-        self.assertIn("T-7", m["goal_proposal_validity"]["reason"])
+        self.assertEqual(m["goal_proposal_validity"]["reason"], "mind_logs_not_read")
         self.assertEqual(m["speech_citation_survival"]["status"], "NOT_COMPUTABLE")
-        self.assertIn("T-8", m["speech_citation_survival"]["reason"])
+        self.assertEqual(m["speech_citation_survival"]["reason"], "mind_logs_not_read")
 
     def test_agreement_counts_only_held_out_accepted_turns(self):
         from noema_orin.replay_eval import POLICIES, evaluate_replay, load_fleet, split_of
@@ -345,6 +346,62 @@ class RubricTests(unittest.TestCase):
         self.assertEqual(bench.M3_WEIGHTS, recorded["backends"]["llama_cpp_cuda"]["rubric"]["weights"])
 
 
+def _goal_rows(mind: Path, rows: list[dict]) -> None:
+    from noema_orin.goal_planner import GoalPlanner
+
+    planner = GoalPlanner(mind)
+    for row in rows:
+        planner._log(row)
+
+
+def _speech_rows(mind: Path, rows: list[dict]) -> None:
+    from noema_orin.grounded_speech import SpeechDrafter
+
+    drafter = SpeechDrafter(mind)
+    for row in rows:
+        drafter._log(row)
+
+
+class CognitionTests(unittest.TestCase):
+    """T-7 and T-8 rates, summed over the fleet's private logs. Counts only."""
+
+    def test_rates_are_summed_over_members(self):
+        from noema_orin.replay_eval import cognition_metrics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _goal_rows(_mind(root, "m01"), [
+                {"decision": "accepted", "goal_id": "REPAIR_INFRA", "target_id": "infra.secret-1"},
+                {"decision": "rejected", "rule": "stale_cite"}])
+            _goal_rows(_mind(root, "m02"), [
+                {"decision": "no_reply"}, {"decision": "not_adopted"}, {"decision": "rejected", "rule": "unknown_step"}])
+            _speech_rows(_mind(root, "m01"), [
+                {"verb": "BOARD", "used": "draft", "sentences": 3, "kept": 2, "drops": {"uncited": 1},
+                 "text": "The relay infra.secret-1 is down."}])
+            out = cognition_metrics(root, roles={"m01": "custodian", "m02": "quartermaster", "m03": "custodian"})
+        goal, speech = out["goal_proposal_validity"], out["speech_citation_survival"]
+        self.assertEqual((goal["status"], goal["label"], goal["value"]), ("OBSERVED", "TELEMETRY", 0.5))
+        self.assertEqual((goal["numerator"], goal["denominator"], goal["no_answer"]), (2, 4, 1))
+        self.assertEqual(goal["rejected"], {"stale_cite": 1, "unknown_step": 1})
+        self.assertEqual(goal["members"], 2)
+        self.assertEqual((speech["status"], speech["value"], speech["numerator"], speech["denominator"]),
+                         ("OBSERVED", 0.6667, 2, 3))
+        self.assertEqual((speech["drops"], speech["members"]), ({"uncited": 1}, 1))
+        self.assertNotIn("secret", json.dumps(out), "counts only: no goal target or drafted text")
+
+    def test_not_computable_without_answers(self):
+        from noema_orin.replay_eval import cognition_metrics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _goal_rows(_mind(root, "m01"), [{"decision": "abstained"}])
+            out = cognition_metrics(root, roles={"m01": "custodian"})
+        self.assertEqual((out["goal_proposal_validity"]["status"], out["goal_proposal_validity"]["reason"],
+                          out["goal_proposal_validity"]["no_answer"]), ("NOT_COMPUTABLE", "no_model_answers", 1))
+        self.assertEqual((out["speech_citation_survival"]["status"], out["speech_citation_survival"]["reason"]),
+                         ("NOT_COMPUTABLE", "no_drafted_sentences"))
+
+
 class CliTests(unittest.TestCase):
     def test_offline_replay_mode_prints_one_report(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -365,6 +422,25 @@ class CliTests(unittest.TestCase):
         self.assertIn("v1_rubric", report)
         self.assertEqual(report["hardware"]["peak_ram"]["status"], "NOT_COMPUTABLE")
         self.assertNotIn("room.a", proc.stdout)
+
+    def test_offline_replay_reads_the_goal_and_speech_logs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mind = _mind(root, "m01")
+            for _ in range(4):
+                _play(mind, [("MOVE", "room.a", "ok")])
+            _goal_rows(mind, [{"decision": "accepted"}, {"decision": "accepted"}, {"decision": "rejected", "rule": "shape"},
+                              {"decision": "rejected", "rule": "bad_cite"}])
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--mode", "offline-replay", "--minds-root", str(root), "--roles",
+                 "m01=custodian", "--heldout-pct", "50", "--split-salt", "cli-test"],
+                capture_output=True, text=True, timeout=60,
+                env={"PYTHONPATH": str(REPO / "src"), "PATH": "/usr/bin:/bin"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["replay"]["metrics"]["goal_proposal_validity"]["value"], 0.5)
+        self.assertEqual(report["replay"]["metrics"]["speech_citation_survival"]["status"], "NOT_COMPUTABLE")
+        self.assertEqual(report["v1_rubric"]["dimension_scores"]["goal_proposal_validity"], 0.5)
 
 
 if __name__ == "__main__":

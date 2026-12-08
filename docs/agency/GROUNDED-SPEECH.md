@@ -56,7 +56,7 @@ Every draft is logged to `mind/speech_drafts.jsonl` (mode 0600, private). Each r
 the template was used, sentence and survival counts, drop reasons by rule, and the draft itself.
 
 `grounded_speech.citation_survival(mind)` gives the share of drafted sentences that survived (TELEMETRY), or
-NOT_COMPUTABLE with no drafts. T-6's `speech_citation_survival` reads from here once both have merged.
+NOT_COMPUTABLE with no drafts. T-6's `--mode offline-replay` sums it over the fleet as `speech_citation_survival`.
 
 ## Turning it on (owner gate)
 
