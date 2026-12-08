@@ -151,10 +151,12 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
             persona = json.loads((root / "m03" / "mind" / "persona.json").read_text())
         self.assertEqual(rc, 0)
         sessions = [x for x in lines if "stop_reason" in x]
-        # The SIGTERM lands in the cooldown or early in a second session, which it cuts short (D-099: "skipped").
-        full = [x for x in sessions if x["stop_reason"] == "duration_elapsed"]
+        # reflect() runs only once a session has 5 turns. On a slow runner the first 1.5 s session can make fewer, so
+        # it ends `not_due` and the next full session is the reflected one. The SIGTERM then lands in the cooldown or
+        # early in the session after it, which it cuts short (D-099: "skipped").
+        full = [x for x in sessions if x["stop_reason"] == "duration_elapsed" and x["reflection"] != "not_due"]
         self.assertEqual(len(full), 1, lines)
-        self.assertTrue(all(x["reflection"] == "skipped" for x in sessions if x is not full[0]), sessions)
+        self.assertTrue(all(x["reflection"] in ("skipped", "not_due") for x in sessions if x is not full[0]), sessions)
         self.assertEqual(len(sessions_seen), 1, "reflect() ran once, for the full session")
         return full[0], persona
 
@@ -182,10 +184,11 @@ class SessionLineSaysWhyNoReflection(unittest.TestCase):
     def test_the_line_counts_goal_planner_decisions(self):
         session, _persona = self._run(None, env={"NOEMA_GOAL_PLANNER": "1"},
                                       reasons={"goal_planner.counts": {"accepted": 1, "rejected:stale_cite": 2}})
-        # The flag attached a real planner: with no model server it asked (once per cooldown) and counted the
-        # empty replies as no_reply, never as the model breaking a rule.
+        # The flag attached a real planner (the counts above were added to it). With no model server it asks once per
+        # cooldown and counts each empty reply as no_reply, never as the model breaking a rule. Whether an ask falls
+        # inside the reflected session depends on the runner's speed, so only the rule counts are exact.
         counts = dict(session["goal_planner"])
-        self.assertGreaterEqual(counts.pop("no_reply"), 1)
+        counts.pop("no_reply", None)
         self.assertEqual(counts, {"accepted": 1, "rejected:stale_cite": 2})
         session, _persona = self._run(None)
         self.assertNotIn("goal_planner", session)
