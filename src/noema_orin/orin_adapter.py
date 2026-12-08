@@ -668,12 +668,16 @@ class OrinAdapter:
             if canonical.get(key):
                 payload[key] = list(canonical[key])[:8]
         user = json.dumps(payload, sort_keys=True, default=str)[:5000]
+        from .llm_client import build_choice_schema
+        from .model_tier import tier_for
+        from .reason_codes import instruction as reason_instruction
+        from .reason_codes import parse_choice
+
+        # T-4 (SPEC R2): a typed {choice, reason_code} from the closed enum, instead of six free words.
         instruction = (self.system + " Choose exactly ONE option by its index from `options`. Prefer actions unique to your role "
                        "over LOOK, INSPECT and WAIT. Use `memories` (facts you observed earlier). "
                        "Vary your actions; never pick the same option three times in a row. "
-                       "Reply ONLY with JSON {\"choice\": <index>, \"why\": \"<6 words>\"}. Do not echo the input.")
-        from .llm_client import build_choice_schema
-        from .model_tier import tier_for
+                       + reason_instruction())
 
         tier = tier_for(menu)
         self._last_tier = tier
@@ -697,10 +701,15 @@ class OrinAdapter:
             # R3: the model abstains, exactly as when it gives no usable choice; the turn is not a model turn.
             self.stats_sched_abstain = getattr(self, "stats_sched_abstain", 0) + 1
             return None
-        idx = data.get("choice")
-        if type(idx) is not int or not 0 <= idx < len(menu):
+        # local_first: the schema already enforced the enum. cloud_first: free text, so check it here.
+        # Either way an invalid answer returns None, and decide() takes the existing _role_fallback chain.
+        checked = parse_choice(data, len(menu))
+        if not checked.ok:
+            self.stats_choice_rejected = _bump(getattr(self, "stats_choice_rejected", None), checked.rejected)
             return None
-        return _proposal(options[idx], self.default_args, self.memory)
+        # Private cognition (R8): counted for the session line, never put on the proposal or the turn line.
+        self.stats_reason_codes = _bump(getattr(self, "stats_reason_codes", None), checked.reason_code)
+        return _proposal(options[checked.index], self.default_args, self.memory)
 
     def _idle_exit(self, canonical, action, target=None):
         """Recover only from a stationary, non-productive observation cycle."""
@@ -2046,6 +2055,13 @@ def _wait_refuels(res: dict) -> bool:
     if not isinstance(energy, (int, float)) or not isinstance(storage, (int, float)):
         return True
     return energy <= 0 or storage < 16 or energy < 2
+
+
+def _bump(counts: dict | None, key: str) -> dict:
+    """T-4: a per-resident count, kept as a plain dict so the session line can diff it."""
+    out = dict(counts or {})
+    out[key] = out.get(key, 0) + 1
+    return out
 
 
 def _can_afford_look(canonical: dict) -> bool:

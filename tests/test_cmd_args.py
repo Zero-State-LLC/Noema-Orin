@@ -87,7 +87,7 @@ class StructuredObservationAndArgumentsTests(unittest.TestCase):
 
         def _fake_chat(_sys, user_json, **_kw):
             captured.update(__import__("json").loads(user_json))
-            return {"choice": 0, "why": "check"}
+            return {"choice": 0, "reason_code": "role_work"}
 
         options = [{"action": "HARVEST", "label": "Harvest", "raw": {"action": "HARVEST", "available": True}}]
         with patch.object(adapter, "_chat", side_effect=_fake_chat):

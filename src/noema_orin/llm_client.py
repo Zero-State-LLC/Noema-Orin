@@ -13,7 +13,10 @@ from typing import Any
 
 
 def build_choice_schema(num_options: int) -> dict[str, Any]:
-    """Build a strict JSON schema constraining `choice` to valid menu indices `0..N-1`."""
+    """Build a strict JSON schema constraining `choice` to valid menu indices `0..N-1` and `reason_code` to the
+    closed enum in `reason_codes` (T-4, SPEC R2). No free text."""
+    from .reason_codes import REASON_CODES
+
     count = max(1, int(num_options))
     return {
         "type": "json_schema",
@@ -24,9 +27,9 @@ def build_choice_schema(num_options: int) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "choice": {"type": "integer", "enum": list(range(count))},
-                    "why": {"type": "string", "maxLength": 80},
+                    "reason_code": {"type": "string", "enum": list(REASON_CODES)},
                 },
-                "required": ["choice", "why"],
+                "required": ["choice", "reason_code"],
                 "additionalProperties": False,
             },
         },

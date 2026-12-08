@@ -461,7 +461,7 @@ class SupplyProposalTests(unittest.TestCase):
 
         def chat(instruction, user, **kw):
             seen["user"] = user
-            return {"choice": 0}
+            return {"choice": 0, "reason_code": "role_work"}
         a._chat, a.memory, a.default_args = chat, None, {}
         a._ask({"canonical": {}}, [{"i": 0, "action": "SUPPLY", "label": "Supply", "raw": {}},
                                     {"i": 1, "action": "HARVEST", "label": "Harvest", "raw": {}}])
@@ -476,7 +476,7 @@ class SupplyProposalTests(unittest.TestCase):
 
         def chat(instruction, user, **kw):
             seen["user"] = user
-            return {"choice": 0}
+            return {"choice": 0, "reason_code": "role_work"}
         a._chat, a.memory, a.default_args = chat, None, {}
         a._last_social_turn, a.stats = -999, {}
         a._ask({"canonical": {}}, [{"i": 0, "action": "MESSAGE", "label": "Message tester", "raw": {}},
