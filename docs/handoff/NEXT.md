@@ -11,20 +11,21 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 - #392: slice 1 code hygiene. It fixes the TRT port collision (8082 → 8083), adds the `NOEMA_EMBED_URL` alias, and hardens the dashboard (security headers, `?token=` refused). Merging is not deploying; the live dashboard is unchanged until a deploy is approved.
 - #406, slice 2 (stacked on #391): Orin ADR 0002, `docs/agency/v1/SPEC.md`, the `SPEC-DASHBOARD.md` v1 amendment, D-128 and this update.
 - #407, T-1 (#394): diagnosis of m02 and m03 idle turns. Docs only.
+- #409, T-10 (#403), stacked on #392: the dashboard's OPERATOR HUB tab. It links out to the hosted `/admin`, `/admin#agent-watch`, `/connect` and `/watch` pages; nothing is framed and no Admin token reaches the Orin. It also adds a read-only hosted health strip, fetched server-side and labelled `TELEMETRY`, and fixes a SIGTERM deadlock that made every dashboard stop wait out systemd's 90 s timeout. Merging is not deploying.
 - #408, T-3 (#396): `admission_signals.py`, a read-only sampler that admits by MemAvailable, swap-in rate, cgroup `memory.events`/`memory.current` and GPU load and temperature, with no PSI. Source only; nothing calls it until T-2. A read-only run on the Orin gave GREEN with 28 of 28 signals `OBSERVED`.
 
-**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407) and T-3 (#408) are in review. The next startable tickets are T-2 (#395, the scheduler seam, which consumes T-3), T-6 (#399, the replay harness) and T-10 (#403, the operator panel).
+**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407), T-3 (#408) and T-10 (#409) are in review. The next startable tickets are T-2 (#395, the scheduler seam, which consumes T-3) and T-6 (#399, the replay harness).
 
 **T-1 result (#407, docs only):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. m03 runs WAIT, WAIT, MOVE on every turn. No Controller change was shipped; the candidate fix is in the note.
 
 **Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
 
 **Owner decisions pending:**
-- Merge #391, #392, #406, #407 and #408 (#391 before #406).
+- Merge #391, #392, #406, #407, #408 and #409 (#391 before #406, #392 before #409).
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
 - Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
 - T-1: accept the diagnosis without a fixture, and choose whether to ship the bounded Controller fix (exempt S4 idle WAITs from the repeat guard).
-- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and deploying #392.
+- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and deploying #392 and #409 (the dashboard).
 
 ## Verified production state
 
