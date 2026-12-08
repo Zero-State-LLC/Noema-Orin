@@ -17,6 +17,8 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 
 **T-1 result (#407, docs only):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. m03 runs WAIT, WAIT, MOVE on every turn. No Controller change was shipped; the candidate fix is in the note.
 
+**Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
+
 **Owner decisions pending:**
 - Merge #391, #392, #406, #407 and #408 (#391 before #406).
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
