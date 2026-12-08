@@ -40,6 +40,28 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 
 **Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407), T-2 (#412), T-3 (#408), T-5 (#413), T-6 (#410), T-8 (#414) and T-10 (#409) are in review. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-4 is in review as #416, and T-7 as #417. Next is T-9 (#402) preparation: a batch run plan with exact commands, for one owner approval. T-9's on-device runs themselves are live steps. T-9's on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. A small follow-up once #410 and #414 merge: wire T-6's `speech_citation_survival` to `citation_survival()`.
 
+**T-9 gate (#402), one owner approval for a batch:** every bake-off run disrupts residents. The box receipt (#391) shows MemAvailable at about 1,902 MiB with six residents and the kiosk, against the 1,536 MiB admission floor: roughly 370 MiB spare. The smallest candidate, Qwen3-1.7B Q4_K_M, is about 1.1 GB of weights alone (`INFERRED` from published file sizes), so no candidate server fits beside the residents.
+
+Proposed batch (recommended): one window, candidates one at a time, residents paused for its length.
+
+1. **Downloads** (each one needs approval). GGUFs go to `~/models/cand/`: Qwen3-4B-Instruct-2507, Qwen3-1.7B, Llama-3.2-3B and Phi-4-mini, all Q4_K_M. Qwen3.5-4B+MTP only if llama.cpp support has landed. TensorRT Edge-LLM needs an x86 export host, so it is out of this batch.
+2. **Open the window:** `systemctl --user stop noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06 noema-llama-server`. Embeddings (:8082) and the dashboard stay up.
+3. **Run each candidate.** Start the server inside the D-124 receipt wrapper:
+
+   `~/noema-players/.venv/bin/python -m noema_orin.llama_terminal_receipt --candidate-slot cand-bake-<name> --timeout 2400 --receipt-out ~/noema-bakeoff/<name>.receipt.json -- ~/llama.cpp/build/bin/llama-server -m ~/models/cand/<file>.gguf --port 8091 -c 4096 -ngl 99`
+
+   Then measure it against that server:
+
+   `~/noema-players/.venv/bin/python ~/noema-orin-src/scripts/benchmark_inference_backends.py --mode live --llama-url http://127.0.0.1:8091/v1 --llama-model <name> --rounds 2 > ~/noema-bakeoff/<name>.json`
+
+   Run the §4.2 setting experiments (`-fa on`, KV `q8_0`) the same way on the current Qwen2.5-3B.
+4. **Close the window:** `systemctl --user start noema-llama-server noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06`.
+
+Not in this batch:
+- **Peak RAM under the full six-resident load.** It needs the finalist on the resident server, which is a production model swap and its own gate.
+- **GoalProposal validity.** It needs a harness mode that replays goal boundaries (`proposal_validity()` is in #417), after #410 and #417 merge.
+- **The Nsight Systems profile.** Whether `nsys` is installed on the Orin is unverified.
+
 **T-1 result (#407):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. Two Controller causes made it worse, and both are fixed with fixtures (D-130): the repeat guard walked m02 off S4 work, and m03's map-free loop break always took the alphabetically first exit. A correction: m03's WAITs are no-route WAITs, not S4 as first written. Effect on `useful_outcomes` is `NOT_COMPUTABLE` until a resident runs it.
 
 **Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
@@ -52,6 +74,7 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 - Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
 - T-1: approved (D-130). Restarting residents on it after #407 merges is the owner's live step. Open: whether independent residents should get a private per-resident map so D-044 routing works for m03.
 - **T-13 (#411):** before receipts are built, record whether D-125's pause on #337/D-124 is lifted (D-129 deferred this; it was option A of O-3).
+- **T-9 (#402):** approve the bake-off batch above (downloads plus one paused-resident window), or name a different window.
 - Whether to turn on `NOEMA_TRANSITION_LOG=1` for the fleet, so T-6 and T-11 have real D-078 rows (D-080 left it off).
 - Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and deploying #392 and #409 (the dashboard).
 
