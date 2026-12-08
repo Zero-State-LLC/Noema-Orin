@@ -63,6 +63,7 @@ class OrinAdapter:
         self.policy_knobs: dict[str, float | int] = {}
         self.persona_traits: dict[str, float] = {}
         self.inference_scheduler = None  # T-2 (#395): set by players.py only with NOEMA_INFERENCE_SCHEDULER=1
+        self.speech_drafter = None  # T-8 (#401): set by players.py only with NOEMA_GROUNDED_SPEECH=1
         self._inference_class: str | None = None
         self.mind_dir = None
         self.restricted_exits: dict[tuple[str, str], int] = {}  # D-104: (room, direction) -> last cycle it stays closed
@@ -322,6 +323,20 @@ class OrinAdapter:
     def inference_class_scope(self, cls: str):
         """Name the R3 class of the model calls made inside this block (T-2)."""
         return inference_class_scope(self, cls)
+
+    def _ground_speech(self, proposal, canonical: dict):
+        """T-8 (R7): let the drafter redraft the text this proposal already carries. Returns (proposal, template)."""
+        drafter = getattr(self, "speech_drafter", None)
+        if drafter is None or proposal is None:
+            return proposal, None
+        welcome = proposal is getattr(self, "_welcome_proposal", None)
+        try:
+            drafted, template = drafter.speak(self, proposal, canonical)
+        except Exception:
+            return proposal, None  # a drafting fault never changes what the playbook sends
+        if welcome:
+            self._welcome_proposal = drafted  # the journal still records the greeting
+        return drafted, template
 
     def _turn_class(self, canonical: dict) -> str:
         """`survival` while the energy reserve floor is active, else `turn` (v1 SPEC R3)."""
@@ -1442,6 +1457,7 @@ class OrinAdapter:
             self._vault_seen = {}
         _remember_vaults(self._vault_seen, canonical)
         proposal = _harvest_amount(proposal, canonical, max_batch=batch_cap, known_vaults=self._vault_seen)
+        proposal, speech_template = self._ground_speech(proposal, raw_canonical)
         transition_log = getattr(self, "transition_log", None)
         if transition_log is not None:
             # D-078: opt-in, Controller-local. Logs the proposal as returned; must never stall a turn.
@@ -1457,6 +1473,7 @@ class OrinAdapter:
             receipt_id = journal.note(raw_canonical, proposal, metadata={
                 "welcome": proposal is getattr(self, "_welcome_proposal", None),
                 "goal_id": getattr(step, "step_id", None),
+                **({"speech_template": speech_template} if speech_template else {}),
             })
             if (receipt_id is not None and step is not None
                     and hasattr(manager, "retain_for_receipt")
