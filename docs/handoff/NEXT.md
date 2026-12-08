@@ -31,7 +31,7 @@ How the merges were checked:
 
 **Merging is not deploying.** The Orin still runs the pre-v1 code. Every v1 flag defaults off, and the D-130 fixes take effect only after a deploy and a restart.
 
-**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 to T-8 and T-10 are merged. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-9's batch plan is below; its on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. Next agent work, now that T-6, T-7 and T-8 are on `main`: feed T-6's harness from `citation_survival()` (T-8) and `proposal_validity()` (T-7).
+**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 to T-8 and T-10 are merged. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-9's batch plan is below; its on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. T-6's harness now reads `proposal_validity()` (T-7) and `citation_survival()` (T-8) from the fleet's private logs (#419, in review, gate 1338 OK twice). Both rates stay `NOT_COMPUTABLE` until a flag is on for a resident.
 
 **T-9 gate (#402), one owner approval for a batch:** every bake-off run disrupts residents. The box receipt (#391) shows MemAvailable at about 1,902 MiB with six residents and the kiosk, against the 1,536 MiB admission floor: roughly 370 MiB spare. The smallest candidate, Qwen3-1.7B Q4_K_M, is about 1.1 GB of weights alone (`INFERRED` from published file sizes), so no candidate server fits beside the residents.
 
@@ -52,7 +52,7 @@ Proposed batch (recommended): one window, candidates one at a time, residents pa
 
 Not in this batch:
 - **Peak RAM under the full six-resident load.** It needs the finalist on the resident server, which is a production model swap and its own gate.
-- **GoalProposal validity.** It needs a harness mode that replays goal boundaries. `proposal_validity()` is on `main` (#417).
+- **GoalProposal validity for a candidate model.** `--mode offline-replay` reports the fleet's own rate once the planner is on (#419). Scoring a candidate needs a harness mode that replays goal boundaries.
 - **The Nsight Systems profile.** Whether `nsys` is installed on the Orin is unverified.
 
 **T-1 result (#407):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. Two Controller causes made it worse, and both are fixed with fixtures (D-130): the repeat guard walked m02 off S4 work, and m03's map-free loop break always took the alphabetically first exit. A correction: m03's WAITs are no-route WAITs, not S4 as first written. Effect on `useful_outcomes` is `NOT_COMPUTABLE` until a resident runs it.
