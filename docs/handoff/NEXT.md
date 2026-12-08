@@ -31,7 +31,7 @@ How the merges were checked:
 
 **A follow-up, merged after the stack.** The owner's words: "Yes, merge both" (#419 and this hand-off, once CI was green). #419 (`995255f`) feeds T-6's replay from the T-7 and T-8 private logs. Its gate ran 1338 OK, then 1338 OK (315 skipped), and its CI passed 17 checks with 1 skipped. T-4 (#397) and T-10 (#403) are closed, with evidence comments.
 
-**Merging is not deploying.** The Orin still runs the pre-v1 code. Every v1 flag defaults off, and the D-130 fixes take effect only after a deploy and a restart.
+**Deployed 2026-12-08, every v1 flag off** ([receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)). m02, m03, maint-patrol and the dashboard run `main`. m01, m04, m05 and m06 stay on their canary pins.
 
 **Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 to T-8 and T-10 are merged. T-2 follows D-129 (option B: no receipts yet); the receipts, and joining the queue to `ScheduledInferenceExecutor`, are T-13 (#411). T-9's batch plan is below; its on-device runs are live steps. T-11 is under D-125's pause on #194, and T-13 needs that pause lifted. T-12 comes last. T-6's harness now reads `proposal_validity()` (T-7) and `citation_survival()` (T-8) from the fleet's private logs (#419, merged as `995255f`). Both rates stay `NOT_COMPUTABLE` until a flag is on for a resident.
 
@@ -62,16 +62,19 @@ Not in this batch:
 **Observed 2026-12-08 (`TELEMETRY`, public `/version`):** the hosted Gateway now advertises `official_client: noema-client==0.3.7`, deployed 2026-12-08T08:51Z. The Orin venv runs 0.3.6, and `SUPPORTED_CLIENT_VERSIONS` in `official_client.py` and `official_isolated.py` stops at 0.3.6. The fleet was not changed. Qualifying 0.3.7 under D-126 is separate work.
 
 **Owner decisions pending:**
-- **Deploy `main` to the Orin** (FACTS.md: rsync, `pip install --no-deps --force-reinstall .`, `rolling-restart.sh --apply`). Nothing below takes effect without it. With every flag off, the behaviour changes are D-130's two idle-loop fixes, T-4's typed turn choice, the TRT embedder's default port moving from 8082 to 8083 (#392; the llama embed server stays on 8082), and the dashboard's operator hub (#409).
+- **Done: `main` (`da8b032`) deployed to the Orin, 2026-12-08, every v1 flag off.** The owner's words: "Yes, deploy main". The receipt is [DEPLOY-MAIN-2026-12-08.md](../evidence/DEPLOY-MAIN-2026-12-08.md).
+  - **On `main`:** m02, m03, maint-patrol and the dashboard, so D-130's fixes reach m02 and m03.
+  - **Still pinned to earlier canary code by their drop-ins:** m01 (overlay), m04 (`04f29a1`), m05 (its own venv) and m06 (`550450e`).
+  - All seven units took a turn after the restart, with no tracebacks.
+- **Owner decision: retire the canary pins?** That would move m01, m04, m05 and m06 onto `main`. Each pin came from an earlier approved qualification, so it is a live change per resident: remove the drop-in, `daemon-reload`, then restart that unit.
 - Turning on `NOEMA_GROUNDED_SPEECH=1`, `NOEMA_REFLECT_LOCAL_FALLBACK=1` and `NOEMA_GOAL_PLANNER=1` for residents (after the deploy). All three are live changes. The goal planner adds one `goal`-class call at each goal boundary.
 - Turning on `NOEMA_INFERENCE_SCHEDULER=1` for the residents (after the deploy). Check the local turn latency first: the scheduler gives a `turn` call 2 s from queueing, where today it may take up to 15 s. Set `NOEMA_SCHED_TURN_DEADLINE_S` from the measurement.
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
 - Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
-- T-1: approved (D-130). It reaches residents with the deploy. Open: whether independent residents should get a private per-resident map so D-044 routing works for m03.
+- T-1: approved (D-130). It is deployed, and it reaches m02 and m03, the residents it was written for. Its effect on `useful_outcomes` is `NOT_COMPUTABLE` until sessions close. Open: whether independent residents should get a private per-resident map so D-044 routing works for m03.
 - **T-13 (#411):** before receipts are built, record whether D-125's pause on #337/D-124 is lifted (D-129 deferred this; it was option A of O-3).
 - **T-9 (#402):** approve the bake-off batch above (downloads plus one paused-resident window), or name a different window.
-- Whether to turn on `NOEMA_TRANSITION_LOG=1` for the fleet, so T-6 and T-11 have real D-078 rows (D-080 left it off).
-- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and the dashboard part of the deploy (#392, #409).
+- Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`. The dashboard was restarted with the deploy, because the old server reads static files from disk.
 
 ## Verified production state
 

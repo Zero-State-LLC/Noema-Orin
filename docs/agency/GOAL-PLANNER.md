@@ -88,5 +88,5 @@ Completion is unchanged (D-117). A planned goal completes through `mark_progress
 ## Evidence
 
 - **Validity rate.** `proposal_validity(mind_dir)` reads the private log and gives the R9 rubric's GoalProposal validity rate, labelled `TELEMETRY`. Only model answers count: accepted, `not_adopted` and rejected. An abstain, empty reply or error is reported apart and never lowers the rate. It is NOT_COMPUTABLE until a resident has answered. T-6's `--mode offline-replay` sums it over the fleet as `goal_proposal_validity` and scores it in the `v1_rubric` block.
-- **Replay.** T-6's replay of D-078 transitions is NOT_COMPUTABLE for T-7. `NOEMA_TRANSITION_LOG` is off in the fleet, so there are no real rows to replay.
+- **Replay.** T-6 replays D-078 transitions, which the fleet has logged since 2026-11-27, but those rows hold no goal boundaries. So a replayed GoalProposal validity for a candidate model stays NOT_COMPUTABLE until a harness mode replays goal boundaries.
 - **Live effect.** The effect on `useful_outcomes` is NOT_COMPUTABLE until the flag is on for a resident. Turning it on is an owner decision.
