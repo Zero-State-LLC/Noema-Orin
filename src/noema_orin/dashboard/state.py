@@ -35,6 +35,10 @@ RESIDENT_MEMBERS = ("m01", "m02", "m03", "m04", "m05", "m06")
 _SAFE_OVERRIDE_KEYS = ("NOEMA_INFERENCE_MODE",)
 # Alerts that are expected for energy-limited roles: shown muted, never in the banner.
 _EXPECTED_ALERT_MARKERS = ("idle_rate",)
+# A canary rolled back for fitness regression is the RSI ratchet working (rsi.py): muted. A rollback forced by a hard
+# limit (energy-0 streak, broken tool, rejection rate) or with no reason recorded warns. No rollback is crit.
+_RSI_ROLLBACK = "rsi_rollback ("
+_RSI_ROUTINE_ROLLBACK = "rsi_rollback (fitness_regression("
 RAM_WARN_MIB = 1024
 SNAPSHOT_TTL_S = 2.0
 ROLE_SPARK_WINDOW = 50
@@ -346,8 +350,10 @@ def classify_alerts(raw: list[str], *, hw: dict[str, Any], units: dict[str, dict
     out: list[dict[str, str]] = []
     for text in raw:
         t = str(text)
-        if any(mk in t for mk in _EXPECTED_ALERT_MARKERS):
+        if any(mk in t for mk in _EXPECTED_ALERT_MARKERS) or _RSI_ROUTINE_ROLLBACK in t:
             level = "expected"
+        elif _RSI_ROLLBACK in t:
+            level = "warn"
         elif "rollback" in t or "energy 0" in t or "traceback" in t.lower() or "INCIDENT" in t:
             level = "crit"
         else:

@@ -388,7 +388,7 @@ class DashboardEndToEndTests(unittest.TestCase):
         )
         levels = {i["text"]: i["level"] for i in items}
         self.assertEqual(levels["m01: idle_rate 0.9"], "expected")
-        self.assertEqual(levels["m02: rsi_rollback (regression)"], "crit")
+        self.assertEqual(levels["m02: rsi_rollback (regression)"], "warn")  # no rollback is crit (test_dashboard_rsi_alert_levels)
         self.assertEqual(levels["m03: 2/5 sessions ended early"], "warn")
         self.assertEqual(levels["RAM available 700 MiB (< 1024)"], "warn")
         self.assertEqual(levels["noema-embed-server failed"], "crit")
