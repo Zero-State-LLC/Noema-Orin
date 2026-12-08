@@ -34,3 +34,23 @@ Deliver a native, pure-Python stdlib HTTP + SSE dashboard daemon (`python3 -m no
 - Manual in-world `ActionProposal` injection or bypassing `ClientPolicy` / `DENY_ALWAYS` / `_hidden_verbs()`.
 - Viewing, editing, or minting controller tokens or Admin JWTs.
 - Enabling or toggling `offline-spark` (`G-001`) or coupling private cognition (`ADR-0002`) to public `/watch`.
+
+## v1 amendment: the operator hub (`D-128`)
+
+The facts below were `OBSERVED` in Noema `workers/noema/src`. Every hosted HTML page, including `/admin`, `/connect` and `/watch`, is served with `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`. Production `/admin` sits behind Cloudflare Access and a same-origin `Origin` check, and its admin JWT lives in the operator browser's `sessionStorage`. The dashboard therefore reaches the admin pages by **link-out only**.
+
+- **Operator panel.** It links to `/admin`, `/admin#agent-watch`, `/connect` and `/watch`, plus `/admin/studies`, shown only when `/version` or config says it is enabled.
+  - Every link is built from the hosted origin configured for the active profile, and uses `target="_blank" rel="noopener noreferrer"`.
+  - No link is shown for the offline profile.
+  - The Orin never holds, proxies or embeds an Admin token or page (`D-010`).
+- **Kiosk.** The kiosk is non-interactive. It shows the same links as text, with an optional QR code as SVG, generated with the stdlib, for opening on a phone. Interactive use runs on the Mac through `ssh -N -L 8787:127.0.0.1:8787 orin`.
+- **Hosted health strip.** The strip is read-only. The daemon fetches `/health`, `/ready`, `/version` and `/v1/watch/live` server-side. Each fetch has a timeout, a cache and a byte limit, and its result is labelled `TELEMETRY`. The daemon stays within `MemoryMax=96M`.
+- **Architecture views.** These are aggregates only, each added by the ticket that builds the loop it shows (`docs/agency/v1/SPEC.md` R11):
+  - the scheduler queue and classes
+  - #337 receipt states
+  - GoalPlanner status and validator rejections
+  - the memory budget against the floor
+  - joules per useful outcome
+  - the model and runtime in use
+- **Hardening (#392).** Every response carries a CSP, `X-Frame-Options: DENY`, `nosniff` and `Referrer-Policy: no-referrer`. `?token=` is refused; Bearer and the `SameSite=Strict` cookie remain. The audit log stays secret-free.
+- **Still out of scope.** Admin writes stay on the operator Mac (`admin_login.py`, `remint-tokens.py`). An admin call that starts on the Orin would need a new Noema-Specs RFC on provenance (RFC-0152 line).

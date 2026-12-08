@@ -40,6 +40,17 @@ from noema_orin.inference_backend import (
 from noema_orin.jetson_telemetry import collect_jetson_telemetry
 from noema_orin.llm_client import build_choice_schema
 from noema_orin.preflight import _MODELS, run_preflight
+from noema_orin.replay_eval import (
+    DEFAULT_HELDOUT_PCT,
+    DEFAULT_ROLES,
+    DEFAULT_SPLIT_SALT,
+    POLICIES,
+    evaluate_replay,
+    hardware_summary,
+    load_fleet,
+    score_v1_additions,
+    useful_outcomes_by_role,
+)
 from noema_orin.terminal_reservation import TerminalReservationStore
 
 NOT_COMPUTABLE = "NOT_COMPUTABLE"
@@ -513,16 +524,77 @@ def run_live_qualification(
     }
 
 
+def _parse_pairs(text: str) -> dict[str, str]:
+    pairs = {}
+    for item in filter(None, (part.strip() for part in text.split(","))):
+        key, sep, value = item.partition("=")
+        if not sep or not key.strip() or not value.strip():
+            raise SystemExit(f"bad pair {item!r}: expected key=value")
+        pairs[key.strip()] = value.strip()
+    return pairs
+
+
+def run_offline_replay(args: argparse.Namespace) -> dict[str, Any]:
+    """T-6: score a baseline policy on held-out D-078 sessions and summarise outcomes per role."""
+    roles = _parse_pairs(args.roles) if args.roles else dict(DEFAULT_ROLES)
+    fleet = load_fleet(args.minds_root, roles=roles)
+    replay = evaluate_replay(fleet, POLICIES[args.policy], policy_name=args.policy,
+                             salt=args.split_salt, heldout_pct=args.heldout_pct)
+    useful = useful_outcomes_by_role(args.minds_root, roles=roles)
+    useful_total = sum(int(r["journal"].get("numerator") or 0) for r in useful.values())
+    samples: list[dict[str, Any]] = []
+    if args.hardware_samples is not None:
+        loaded = json.loads(args.hardware_samples.read_text(encoding="utf-8"))
+        samples = [s for s in loaded if isinstance(s, dict)] if isinstance(loaded, list) else []
+    load = {k: (int(v) if v.isdigit() else v) for k, v in _parse_pairs(args.load).items()}
+    hardware = hardware_summary(samples, mem_total_mib=args.mem_total_mib, useful_outcomes=useful_total,
+                                load=load if samples else None)
+    peak = hardware["peak_ram"]
+    rubric = score_v1_additions({
+        "offline_replay_agreement": replay["metrics"]["agreement_with_accepted"]["value"],
+        "json_schema_validity": replay["metrics"]["json_schema_validity"]["value"],
+        "goal_proposal_validity": None,
+        "min_available_mib": peak.get("min_available_mib") if peak["status"] == "OBSERVED" else None,
+    })
+    return {
+        "schema_version": 1,
+        "mode": "offline-replay",
+        "evidence_scope": "OFFLINE_REPLAY_D078",
+        "claim_label": "INFERRED",
+        "replay": replay,
+        "useful_outcomes": useful,
+        "hardware": hardware,
+        "v1_rubric": rubric,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("live", "offline-rehearsal"), default="offline-rehearsal")
+    parser.add_argument("--mode", choices=("live", "offline-rehearsal", "offline-replay"), default="offline-rehearsal")
     parser.add_argument("--rounds", type=int, default=2, help="rounds per resident agent (m01-m06)")
     parser.add_argument("--llama-url", default="http://127.0.0.1:8081/v1")
     parser.add_argument("--llama-model", default="qwen2.5-3b-instruct-q4_k_m")
     parser.add_argument("--trt-url", default=None, help="TensorRT Edge-LLM endpoint URL for --mode live")
     parser.add_argument("--trt-model", default="Qwen3-4B-Instruct-AWQ")
     parser.add_argument("--trt-precision", default="INT4_AWQ")
+    replay = parser.add_argument_group("offline-replay (T-6): D-078 transitions already on disk; no network")
+    replay.add_argument("--minds-root", type=Path, default=Path.home() / "noema-players",
+                        help="directory holding <member>/mind/ (transitions and outcome journal)")
+    replay.add_argument("--roles", default=None, help="member=role pairs, comma-separated (default: m01-m06 roster)")
+    replay.add_argument("--policy", choices=sorted(POLICIES), default="repeat-previous",
+                        help="model-free baseline policy to score")
+    replay.add_argument("--heldout-pct", type=int, default=DEFAULT_HELDOUT_PCT)
+    replay.add_argument("--split-salt", default=DEFAULT_SPLIT_SALT)
+    replay.add_argument("--hardware-samples", type=Path, default=None,
+                        help="JSON list of {t, mem_available_mib, watts} sampled under the stated load")
+    replay.add_argument("--mem-total-mib", type=float, default=7620.0)
+    replay.add_argument("--load", default="residents=6,kiosk=1", help="what ran while sampling, recorded as stated")
     args = parser.parse_args(argv)
+
+    if args.mode == "offline-replay":
+        report = run_offline_replay(args)
+        print(json.dumps(report, sort_keys=True, allow_nan=False))
+        return 0
 
     if args.mode == "offline-rehearsal":
         report = run_offline_rehearsal(rounds_per_agent=max(1, args.rounds))
