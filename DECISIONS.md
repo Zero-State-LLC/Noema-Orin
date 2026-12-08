@@ -859,3 +859,18 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 
   The 24 h "before" and "after" windows only read logs, with CW-2's `scripts/cycle_rate.py`.
 - **Receipt.** [docs/evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md](docs/evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md).
+
+## D-134: Transition log on for `maint` (2026-12-08)
+
+- **Owner decision.** A CW-3 (#425) live step. The owner's words, verbatim: "Yes, turn it on", in answer to "Turn on maint's transition log on the Orin?".
+- **Change.** The Orin's `noema-maint-patrol.service` now equals `1164267`'s, which loads an optional `maint-overrides.env` last (#431). That file holds only `NOEMA_TRANSITION_LOG=1`. Only `maint` was restarted.
+- **Result (OBSERVED).**
+  - `maint`'s environment has `NOEMA_TRANSITION_LOG=1`, and no `NOEMA_CYCLE_WAIT` or `NOEMA_CONSEQUENCE_SHADOW`.
+  - `~/noema-players/maint/mind/transitions.jsonl` is written. Its first row is from 20:32:18Z.
+  - CW-2's script now lists all seven Controllers and none without logs.
+  - The six residents, the dashboard and the model servers kept their PIDs.
+- **Unchanged.** The residents' settings and `runtime-overrides.env`, `maint.env`, the installed Python package, and the cycle-wait rule, which stays off everywhere.
+- **Next.**
+  - The 24 h "before" window, 2026-12-08T20:32Z to 2026-12-09T20:32Z. Reading it is not a gate.
+  - Then the owner gate to turn the rule on: add `NOEMA_CYCLE_WAIT=1` to both override files, with one rolling restart of all seven.
+- **Receipt.** [docs/evidence/MAINT-TRANSITION-LOG-2026-12-08.md](docs/evidence/MAINT-TRANSITION-LOG-2026-12-08.md).
