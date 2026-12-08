@@ -15,7 +15,7 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 - #410, T-6 (#399): the offline replay harness, `--mode offline-replay` in the benchmark script. It splits by a salted hash of the session and reports held-out schema validity and agreement with accepted outcomes, per-role outcome counts and model share, and journal useful outcomes. It adds the §4.3 additions as their own rubric block and leaves M3 unchanged. Reports hold aggregates only. No fleet rows exist yet because `NOEMA_TRANSITION_LOG` is off (D-080).
 - #408, T-3 (#396): `admission_signals.py`, a read-only sampler that admits by MemAvailable, swap-in rate, cgroup `memory.events`/`memory.current` and GPU load and temperature, with no PSI. Source only; nothing calls it until T-2. A read-only run on the Orin gave GREEN with 28 of 28 signals `OBSERVED`.
 
-**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407), T-3 (#408), T-6 (#410) and T-10 (#409) are in review. T-2 (#395, the scheduler seam, which consumes T-3) is the only ticket left with no blocker. T-4, T-5, T-7, T-8, T-9 and T-11 wait on the PRs in review.
+**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407), T-3 (#408), T-6 (#410) and T-10 (#409) are in review. T-2 (#395, the scheduler seam) is held for an owner decision: see O-3 below. T-4, T-5, T-7, T-8, T-9 and T-11 wait on the PRs in review.
 
 **T-1 result (#407, docs only):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. m03 runs WAIT, WAIT, MOVE on every turn. No Controller change was shipped; the candidate fix is in the note.
 
@@ -26,6 +26,7 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
 - Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
 - T-1: accept the diagnosis without a fixture, and choose whether to ship the bounded Controller fix (exempt S4 idle WAITs from the repeat guard).
+- **O-3, T-2 (#395):** whether the D-125 pause on #337/D-124 is lifted, so that T-2 can add a durable `FAILED` receipt to the normative reservation store (option A). The alternative, recommended, is option B: build the class scheduler first behind `NOEMA_INFERENCE_SCHEDULER`, leave the store unchanged, and add the receipts later. Every other open ticket is waiting on a PR in review.
 - Whether to turn on `NOEMA_TRANSITION_LOG=1` for the fleet, so T-6 and T-11 have real D-078 rows (D-080 left it off).
 - Live steps already identified, not yet requested: applying `jetson_clocks` or installing `noema-power-profile.service`, and deploying #392 and #409 (the dashboard).
 
