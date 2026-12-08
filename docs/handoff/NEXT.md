@@ -10,13 +10,15 @@ Updated 2026-12-05. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 - #391: read-only box verification receipt, D-127 and two FACTS notes. Docs only.
 - #392: slice 1 code hygiene. It fixes the TRT port collision (8082 → 8083), adds the `NOEMA_EMBED_URL` alias, and hardens the dashboard (security headers, `?token=` refused). Merging is not deploying; the live dashboard is unchanged until a deploy is approved.
 - #406, slice 2 (stacked on #391): Orin ADR 0002, `docs/agency/v1/SPEC.md`, the `SPEC-DASHBOARD.md` v1 amendment, D-128 and this update.
+- #407, T-1 (#394): diagnosis of m02 and m03 idle turns. Docs only.
+- #408, T-3 (#396): `admission_signals.py`, a read-only sampler that admits by MemAvailable, swap-in rate, cgroup `memory.events`/`memory.current` and GPU load and temperature, with no PSI. Source only; nothing calls it until T-2. A read-only run on the Orin gave GREEN with 28 of 28 signals `OBSERVED`.
 
-**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. The next startable tickets are T-1 (#394, why m02 and m03 get no role work), T-2 (#395, the scheduler seam), T-3 (#396, real admission signals), T-6 (#399, the replay harness) and T-10 (#403, the operator panel).
+**Ticket graph:** Spec #393, tickets T-1 to T-12 (#394 to #405), with native blocking edges. T-1 (#407) and T-3 (#408) are in review. The next startable tickets are T-2 (#395, the scheduler seam, which consumes T-3), T-6 (#399, the replay harness) and T-10 (#403, the operator panel).
 
 **T-1 result (#407, docs only):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. m03 runs WAIT, WAIT, MOVE on every turn. No Controller change was shipped; the candidate fix is in the note.
 
 **Owner decisions pending:**
-- Merge #391, #392, #406 and #407 (#391 before #406).
+- Merge #391, #392, #406, #407 and #408 (#391 before #406).
 - Open question O-1 in the v1 SPEC: whether D-124's global single hold covers the separate embed server.
 - Noema (different repo, §8.7): is `RECHARGE_COOLDOWN_CYCLES = 3` intended at the current cycle rate, and why do HARVEST stock and the treasury stay empty?
 - T-1: accept the diagnosis without a fixture, and choose whether to ship the bounded Controller fix (exempt S4 idle WAITs from the repeat guard).
