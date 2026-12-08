@@ -820,3 +820,27 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Unchanged.** v1 flags, env files, model servers, the kiosk unit and the canary source directories on disk.
 - **Not computable.** The effect on `useful_outcomes`, until sessions close.
 - **Receipt.** [docs/evidence/DEPLOY-MAIN-2026-12-08.md](docs/evidence/DEPLOY-MAIN-2026-12-08.md).
+
+## D-132: Spec a once-per-cycle WAIT Controller rule (2026-12-08)
+
+- **Owner decision.** The owner approved writing the spec for option A of the decision brief (`docs/handoff/DECISION-BRIEF-2026-12-08.md` §1). Their words, verbatim: "Yes, write the spec", in answer to "Start the once-per-cycle WAIT spec next?".
+- **What it authorizes.**
+  - `INTENT` → `SPEC` → tickets for a Controller-side rule: each fleet Controller makes sure it has WAITed at least once in every world cycle.
+  - The rule sits behind a flag that defaults off.
+  - Tickets may be implemented and opened as PRs the usual way.
+- **Why** (`OBSERVED` in engine source at `acfac76`):
+  - `World.cycle` advances only through `commitCycleIfReady` (`world-time.ts`), and only when every present Player has `wait_until_cycle > cycle`.
+  - Only WAIT writes `wait_until_cycle`, and only the WAIT handler calls `commitCycleIfReady` (`world-actions.ts:3075-3084`). So one accepted WAIT per cycle is enough for a Player, and a later non-WAIT action does not undo it.
+  - Any action refreshes presence (`ensurePlayer`, `world-actions.ts:972-999`). So a Controller that keeps acting but never WAITs holds the cycle for every present Player.
+- **The gate today** (`TELEMETRY`, fleet transition logs):
+  - At cycle 24670 (17:21Z to at least 18:26Z), m04 took 56 turns: 55 INSPECT and 1 REPAIR, all from the planner, and no WAIT.
+  - m01, m02, m03, m05 and m06 all WAITed in that cycle, and so did the maintenance patrol.
+  - Since 14Z, every acting resident WAITed in 5 of 6 cycles.
+- **Not computable from this side.** Whether Players outside the fleet are present and not WAITing.
+- **Still owner gates.**
+  - Merging each PR.
+  - Deploying the code.
+  - Turning the flag on fleet-wide.
+  - Posting the cycle-rate question to the Noema engine owners.
+- **Unchanged.** Engine constants, world verbs and contract fields. This adds no verb, field or authority. WAIT is an existing verb, used as RFC-0019 intends.
+- **Records.** Spec #422 (`docs/agency/cycle-wait/SPEC.md`), tickets #423 (CW-1), #424 (CW-2) and #425 (CW-3, owner-gated rollout), and planner bug #426 (m04's INSPECT loop).
