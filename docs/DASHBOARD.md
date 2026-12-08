@@ -41,6 +41,18 @@ The **OPERATOR HUB** tab (kiosk slide 04) has two read-only cards, served from `
 
 The dashboard exits promptly on SIGTERM. Before T-10 the signal handler deadlocked in `shutdown()`, and systemd had to wait out `TimeoutStopSec`.
 
+## Alert banner levels
+
+The banner reads `ALERTS (n)` and counts every alert that is not `expected`. It turns red when one of them is `crit`. The kiosk shows only the banner; the desktop view also lists the `expected` ones, muted. The 24 h digest (`metrics.py`) writes the alert lines and `dashboard/state.py` `classify_alerts` sets their levels:
+
+| Level | Alerts |
+|---|---|
+| `crit` | `energy 0` streaks, tracebacks, a world `INCIDENT`, a failed or inactive infrastructure unit, RAM under 512 MiB |
+| `warn` | sessions ended early, cost alarms, RAM under 1024 MiB, an `rsi_rollback` forced by a hard limit (`rejection_rate`, `zero_energy_streak`, `unequipped_broken_tool_turns`) or with no reason |
+| `expected` | `idle_rate`, and an `rsi_rollback` for `fitness_regression` |
+
+A `fitness_regression` rollback is the RSI ratchet working as designed: the candidate scored worse over its 3-session canary window, and the last good persona and knobs came back (`rsi.py`). On 2026-12-08 the fleet had 8 rollbacks and 68 promotions. No rollback is `crit`.
+
 ## Constitutional Guardrails
 
 - All observation SQLite opens use `?mode=ro` so the dashboard never stalls an agent turn.
