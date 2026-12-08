@@ -874,3 +874,25 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The 24 h "before" window, 2026-12-08T20:32Z to 2026-12-09T20:32Z. Reading it is not a gate.
   - Then the owner gate to turn the rule on: add `NOEMA_CYCLE_WAIT=1` to both override files, with one rolling restart of all seven.
 - **Receipt.** [docs/evidence/MAINT-TRANSITION-LOG-2026-12-08.md](docs/evidence/MAINT-TRANSITION-LOG-2026-12-08.md).
+
+## D-135: Standing grant for this repo (2026-12-08)
+
+- **Owner decision.** The owner's words, verbatim: "yesses are granted". They came after a run of single approvals the same day: "Yes, deploy main", "Yes, merge both", "Yes, turn it on", "Yes, merge #432" and "Yes, schedule it".
+- **What it replaces.** "No standing grant in this repo" in AGENTS.md. Before this, every merge and every live Orin step needed its own yes.
+- **How it is read.** It covers the kinds of step the owner had just been approving one by one, and nothing beyond them. The tiers live in `.agents/machine.json` (`repo.actions`, `repo.grant`), and `machine.py render` writes them into AGENTS.md's "Standing grant" section.
+  - **Pre-authorized:**
+    - repo work;
+    - merging my own PRs by squash, once every required check is green;
+    - read-only Orin checks;
+    - deploying merged `main` with every new flag off;
+    - CW-3's rollout and stop rule (#425).
+  - **Still once per occurrence:**
+    - any other runtime flag or override, such as the v1 flags, `NOEMA_SCHED_*` or lifting D-125;
+    - posting outside this repo;
+    - downloads (T-9);
+    - a live attach or anything that needs a credential;
+    - repository settings, secrets, deletion, paid services, and admin bypass.
+  - **Never:** printing a secret, force-pushing `main`, turning off a check, or moving the Admin JWT off the Mac (D-010).
+- **Sequencing rule.** Live Orin changes stay one at a time, and none starts inside a measurement window that its plan does not cover. So a deploy of new behavior waits until CW-3's "after" window ends.
+- **Attended only.** Live Orin changes happen in a session someone can watch, not in an unattended scheduled run. When asked on 2026-12-08 to let a scheduled run turn CW-3's rule on, the Claude Code auto-mode classifier refused. Scheduled runs may read, measure and open PRs.
+- **Unchanged.** The stop states (`STOPPED`, `ESCALATED`), the evidence labels, and AGENTS.md's limits on authority, credentials and offline-spark.
