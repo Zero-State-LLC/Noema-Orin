@@ -72,7 +72,8 @@ Not in this batch:
      - A one-time scheduled task (`noema-cycle-wait-before-reading`, on this Mac, 2026-12-09 20:40Z) writes the before reading as a PR and does not merge it.
      - The next attended session merges that PR, then turns the rule on: `NOEMA_CYCLE_WAIT=1` in both `runtime-overrides.env` and `maint-overrides.env`, with one rolling restart of all seven. D-135 pre-authorizes both steps, but they are not done from a scheduled run, because the auto-mode classifier refused that.
      - Then the 24 h "after" window and its receipt.
-     - Do not use the dashboard's inference-mode toggle until #434 (merged, `f943abe`) is deployed. Before that fix, the toggle drops the other overrides. Its deploy waits until the "after" window ends. Still open: posting the cycle-rate question to the engine owners.
+     - Do not use the dashboard's inference-mode toggle until #434 (merged, `f943abe`) is deployed. Before that fix, the toggle drops the other overrides. Its deploy waits until the "after" window ends.
+     - #426's fix also waits for that deploy. The archivist will INSPECT each target at most once per world cycle; the engine's `creditInspect` makes repeats add no evidence. Deploying it inside a window would change m04's behavior mid-measurement. Still open: posting the cycle-rate question to the engine owners.
   2. **v1 flags.** One at a time: scheduler, then local reflection (it needs the scheduler), then the goal planner, then grounded speech. Set `NOEMA_SCHED_TURN_DEADLINE_S=5` first: the 2 s default covers queue wait plus the whole call, and measured cold turn calls take 2.3–4.5 s.
   3. **D-125.** Lift the pause for #337/D-124 receipts only (unblocks T-13).
   4. **O-1.** The hold covers chat calls only.

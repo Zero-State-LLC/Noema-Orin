@@ -150,6 +150,9 @@ def run_archivist_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     if isinstance(att, (int, float)) and att >= 4 and not has_work_here:
         seen = {r.get("target") for r in ad.recent[-ad._inspect_novelty_window():] if r["action"] == "INSPECT"}
         seen |= published
+        inspected = getattr(ad, "_inspected_this_cycle", None)
+        if callable(inspected):
+            seen |= inspected(canonical)  # #426: at most one INSPECT per target per world cycle
         insp = next((o for o in options if o["action"] == "INSPECT" and o.get("target_id") not in seen), None)
         if insp is not None:
             ad.dwell = 0

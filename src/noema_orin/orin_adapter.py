@@ -419,6 +419,24 @@ class OrinAdapter:
         thrift = max(0.0, min(1.0, float(traits.get("thrift", 0.5))))
         return TREASURY_BUILD_FLOOR + int(round(max(0.0, thrift - 0.5) * 8))
 
+    def _inspected_this_cycle(self, canonical: dict) -> set[str]:
+        """#426: targets whose INSPECT was sent in this world cycle. Re-inspecting an unchanged entity in the same
+        cycle adds no evidence (engine `acfac76`: `creditInspect` only sets `inspects[subject]`)."""
+        held = getattr(self, "_cycle_inspects", None)
+        cycle = canonical.get("cycle")
+        return set(held[1]) if held and cycle is not None and held[0] == cycle else set()
+
+    def _note_inspected(self, canonical: dict, proposal) -> None:
+        """Record the final proposal's INSPECT target for this cycle (a replaced INSPECT is not recorded)."""
+        cycle = canonical.get("cycle")
+        target = getattr(proposal, "target_id", None)
+        if cycle is None or getattr(proposal, "action", None) != "INSPECT" or not target:
+            return
+        held = getattr(self, "_cycle_inspects", None)
+        if not held or held[0] != cycle:
+            held = self._cycle_inspects = (cycle, set())
+        held[1].add(str(target))
+
     def _inspect_novelty_window(self) -> int:
         knobs = getattr(self, "policy_knobs", None) or {}
         traits = getattr(self, "persona_traits", None) or {}
@@ -1477,6 +1495,7 @@ class OrinAdapter:
         if prop_args.get("phase"):
             rec_entry["phase"] = str(prop_args["phase"])
         self.recent = (self.recent + [rec_entry])[-40:]
+        self._note_inspected(raw_canonical, proposal)
         self._last_move = _move_origin(raw_canonical, proposal)
         # D-117: selection records no publication, agreement, greeting or focus success.
         # The final proposal is journalled below and reconciled with actual client results.
