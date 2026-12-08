@@ -894,4 +894,5 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
     - repository settings, secrets, deletion, paid services, and admin bypass.
   - **Never:** printing a secret, force-pushing `main`, turning off a check, or moving the Admin JWT off the Mac (D-010).
 - **Sequencing rule.** Live Orin changes stay one at a time, and none starts inside a measurement window that its plan does not cover. So a deploy of new behavior waits until CW-3's "after" window ends.
+- **Attended only.** Live Orin changes happen in a session someone can watch, not in an unattended scheduled run. When asked on 2026-12-08 to let a scheduled run turn CW-3's rule on, the Claude Code auto-mode classifier refused. Scheduled runs may read, measure and open PRs.
 - **Unchanged.** The stop states (`STOPPED`, `ESCALATED`), the evidence labels, and AGENTS.md's limits on authority, credentials and offline-spark.
