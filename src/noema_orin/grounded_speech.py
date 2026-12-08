@@ -219,8 +219,10 @@ class SpeechDrafter:
         # The draft is not the turn's decision: put the turn's model flags back so health and stats stay honest.
         saved = {k: getattr(adapter, k, False) for k in ("_last_local", "_last_local_s1", "_last_remote")}
         try:
+            # llama-server takes response_format type text, json_object or json_schema; a bare schema is refused.
+            fmt = {"type": "json_schema", "json_schema": {"name": "noema_speech_draft", "strict": True, "schema": schema}}
             with inference_class_scope(adapter, "speech"):
-                return adapter._chat(system, user, num_predict=SPEECH_TOKENS, response_format=schema), None
+                return adapter._chat(system, user, num_predict=SPEECH_TOKENS, response_format=fmt), None
         except SchedulerAbstain:
             return None, "abstain"
         except Exception as exc:
