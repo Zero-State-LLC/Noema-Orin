@@ -1,6 +1,6 @@
 # NOEMA Orin Controller foundation
 
-Local terminology for the synthetic Controller-host foundation. Canonical NOEMA identity and world terms remain defined by [Noema-Specs GLOSSARY](https://github.com/Zero-State-LLC/Noema-Specs/blob/619d0674518761aa08462d3f5d5966a917259aa1/GLOSSARY.md); this glossary does not redefine them.
+Local terminology for the synthetic Controller-host foundation. Canonical NOEMA identity and world terms remain defined by [Noema-Specs GLOSSARY](https://github.com/Zero-State-LLC/Noema-Specs/blob/e42851f6b3061fdb26bc0ba18b98f0998d9e2b9c/GLOSSARY.md); this glossary does not redefine them.
 
 ## Language
 
