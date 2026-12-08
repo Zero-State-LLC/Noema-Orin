@@ -265,6 +265,38 @@ class AdmissionTests(unittest.TestCase):
                     self.assertEqual(ctx.exception.reason, "deadline_missed")
         self.assertTrue(all(r[3] == "not_admitted" for r in _rows(self.db)))
 
+    def test_a_slow_enqueue_still_records_not_admitted(self):
+        """The enqueue commit can outlast a short deadline on a loaded host (CI run 48175827065, 2026-12-08).
+
+        The first look at the row must still ask admission, so an AMBER reflection records `not_admitted`, not
+        `queued`: it was never waiting behind another call.
+        """
+        from noema_orin.inference_scheduler import SchedulerAbstain
+
+        ticks = iter([1000.0])  # the first read sets the deadline; every later read is past it
+
+        def clock():
+            return next(ticks, 1001.0)
+
+        sched = _sched(self.db, "m01", level="AMBER", limits={**FAST, "reflection": (0.15, 60)}, clock=clock)
+        with self.assertRaises(SchedulerAbstain) as ctx:
+            sched.run("reflection", lambda timeout, max_tokens: {}, max_tokens=10)
+        self.assertEqual(ctx.exception.reason, "deadline_missed")
+        self.assertEqual([r[3] for r in _rows(self.db)], ["not_admitted"])
+
+    def test_an_admitted_call_past_its_deadline_records_queued(self):
+        from noema_orin.inference_scheduler import SchedulerAbstain
+
+        ticks = iter([1000.0])
+
+        def clock():
+            return next(ticks, 1001.0)
+
+        sched = _sched(self.db, "m01", level="GREEN", limits={**FAST, "turn": (0.15, 60)}, clock=clock)
+        with self.assertRaises(SchedulerAbstain):
+            sched.run("turn", lambda timeout, max_tokens: {}, max_tokens=10)
+        self.assertEqual([r[2:] for r in _rows(self.db)], [("DEADLINE_MISSED", "queued")])
+
     def test_red_admits_only_survival_and_turn(self):
         from noema_orin.inference_scheduler import SchedulerAbstain
 
