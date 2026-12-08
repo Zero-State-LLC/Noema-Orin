@@ -63,6 +63,7 @@ class OrinAdapter:
         self.persona_traits: dict[str, float] = {}
         self.inference_scheduler = None  # T-2 (#395): set by players.py only with NOEMA_INFERENCE_SCHEDULER=1
         self.speech_drafter = None  # T-8 (#401): set by players.py only with NOEMA_GROUNDED_SPEECH=1
+        self.goal_planner = None  # T-7 (#400): set by players.py only with NOEMA_GOAL_PLANNER=1
         self._inference_class: str | None = None
         self.mind_dir = None
         self.restricted_exits: dict[tuple[str, str], int] = {}  # D-104: (room, direction) -> last cycle it stays closed
@@ -1104,6 +1105,16 @@ class OrinAdapter:
             # Legacy agendas remain usable with the current SDK, which has no genesis.
             # Explicitly activated or previously bound goals require fresh identity.
             mgr.bind(canonical)
+        planner = getattr(self, "goal_planner", None)
+        if planner is not None and mgr is not None and seq is not None and not getattr(self, "phase2_enabled", False):
+            # T-7 (R6): at a goal boundary the model may propose the next goal. A rejected or failed proposal
+            # leaves the agenda alone, so the deterministic refresh below decides exactly as before.
+            try:
+                planner.maybe_plan(self, canonical, mgr, role=role_name, seq=int(seq), turn=sum(self.stats.values()))
+            except Exception:
+                counts = getattr(planner, "counts", None)
+                if isinstance(counts, dict):
+                    counts["error"] = counts.get("error", 0) + 1
         refreshed = mgr is not None and seq is not None and mgr.needs_refresh(
             sum(self.stats.values()), int(seq), observed_budgets=canonical.get("resources"))
         if refreshed:

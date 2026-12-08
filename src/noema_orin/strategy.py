@@ -70,6 +70,16 @@ _OBJECTIVE_NEEDS = {
     "route_survey": ("route_observation",), "map_revision": (),
 }
 
+# The observed needs each agenda goal kind serves. apply_strategy and the T-7 goal catalog both read it.
+GOAL_NEEDS = {"REPAIR_INFRA": ("infrastructure_repair",),
+              "CRAFT_FOR_FLEET": ("capacity_relief",),
+              "RESTOCK_STALL": ("capacity_relief", "resource_recovery"),
+              "SUPPLY_PEER": ("capacity_relief",),
+              "POST_CONTRACT": ("infrastructure_repair", "evidence_review"),
+              "INSPECT_SCAR": ("evidence_review",),
+              "HERALD_DIGEST": ("office_continuity", "evidence_review", "infrastructure_repair"),
+              "SURVEY_FRONTIER": ("route_observation",)}
+
 
 def evaluate_strategy(canonical: dict, charter: Any, traits: dict | None = None) -> dict:
     """Evaluate enduring objectives conservatively, without proposing new verbs.
@@ -129,14 +139,7 @@ def apply_strategy(manager: Any, summary: dict, canonical: dict) -> list:
     priorities = {p["need"]: p["priority"] / 100 for p in summary.get("priorities", [])
                   if isinstance(p, dict) and p.get("need") in observed
                   and _number(p.get("priority")) is not None and 0 <= p["priority"] <= 100}
-    goal_needs = {"REPAIR_INFRA": ("infrastructure_repair",),
-                  "CRAFT_FOR_FLEET": ("capacity_relief",),
-                  "RESTOCK_STALL": ("capacity_relief", "resource_recovery"),
-                  "SUPPLY_PEER": ("capacity_relief",),
-                  "POST_CONTRACT": ("infrastructure_repair", "evidence_review"),
-                  "INSPECT_SCAR": ("evidence_review",),
-                  "HERALD_DIGEST": ("office_continuity", "evidence_review", "infrastructure_repair"),
-                  "SURVEY_FRONTIER": ("route_observation",)}
+    goal_needs = GOAL_NEEDS
     steps = []
     for step in manager.steps:
         if step.status not in ("pending", "active"):

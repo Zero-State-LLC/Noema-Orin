@@ -1,0 +1,91 @@
+# GoalPlanner (T-7)
+
+T-7 (#400) implements the v1 SPEC's R6. At a goal boundary, the model may propose the resident's next goal. A validator decides whether the proposal enters the agenda. When it is rejected, the deterministic `AgendaManager.refresh()` decides, exactly as before T-7.
+
+It is behind `NOEMA_GOAL_PLANNER=1`, and off by default. `players.py` attaches a planner only when the flag is set.
+
+## When it asks
+
+`_plan()` asks the planner before the deterministic refresh, on every turn outside Phase 2. The planner calls the model only at a goal boundary:
+
+- **No active goal** (an empty agenda, or nothing eligible). It asks at most once per 10 turns, the agenda refresh period.
+- **A goal just ended**: a step newly `done` or `blocked`, expiry included. It asks at once, even inside the cooldown.
+
+It never asks while the agenda's world binding is unverified. Phase 2 never asks.
+
+## What the model sees
+
+One call, in the R3 `goal` class (400 tokens, the scheduler's 6-second deadline):
+
+- **The catalog** for the role (see below), with each goal's target kind, default room, charter objectives and needs.
+- **The agenda**: unfinished goals, and the outcomes of finished or blocked ones.
+- **Eligible facts**, with ID and age in sequences. These are the same facts grounded speech uses (T-8), less any older than 160 sequences.
+- **The observation**: its cite ID `o<sequence>`, the room, the world IDs it names, and the budgets.
+- **The step IDs**: the role's playbook states.
+
+`local_first` sends a JSON schema whose goals, steps, cites and reason codes are pinned enums. `cloud_first` replies are checked after the call. Extra keys are ignored and never kept.
+
+## The proposal
+
+```json
+{"goal_id": "REPAIR_INFRA", "target": {"id": "infra.relay-7", "room": "room.archive"},
+ "steps": ["EQUIPMENT_UPKEEP"], "cites": ["f11"], "reason_code": "role_work"}
+```
+
+## The catalog
+
+The catalog is derived, not authored (catalog version 1). It holds the goal kinds each role's `refresh()` already creates (`agenda.ROLE_GOAL_KINDS`), kept only where the role allowlist holds one of the goal's completion verbs. Each goal is annotated with the charter objectives it serves (`strategy.GOAL_NEEDS` against `strategy._OBJECTIVE_NEEDS`).
+
+| Role | Goals |
+|---|---|
+| custodian | `REPAIR_INFRA` (entity), `CRAFT_FOR_FLEET` |
+| quartermaster | `RESTOCK_STALL` (the storefront room, D-092), `SUPPLY_PEER` |
+| founder | `POST_CONTRACT` |
+| archivist | `INSPECT_SCAR` (room) |
+| speaker | `HERALD_DIGEST` |
+| surveyor | `SURVEY_FRONTIER` |
+
+Maintenance has no catalog, so it never calls the model. An explicit catalog would be a versioned charter change through `charter_migration` (dry run by default). T-7 does not write one.
+
+Two tests keep the catalog honest. One checks that `ROLE_GOAL_KINDS` equals what `refresh()` emits for each role. The other checks that every step ID is a state in that role's playbook sources.
+
+## The validator
+
+A proposal is rejected by the first rule it breaks. Each rejection is counted as `rejected:<rule>`.
+
+| Rule | Rejects |
+|---|---|
+| `shape` | not an object; `steps` (1 to 6) or `cites` (1 to 4) not a list of strings; `target` not an object |
+| `unknown_goal` | a goal kind outside the agenda's completion table |
+| `role_not_allowed` | a goal outside this role's catalog |
+| `unknown_step` | a step that is not one of the role's playbook states |
+| `bad_cite` | a cite that is neither an offered fact nor this observation |
+| `stale_cite` | a fact older than 160 sequences, or with no sequence |
+| `missing_target` | an entity goal without an entity, or without a room for an entity seen only in a fact; a room goal without a room |
+| `unknown_target` | a target or room that is not a world ID named by the cited observation or the text of a cited fact |
+| `reason_code` | a reason code outside the closed T-4 enum |
+| `duplicate_pending` | the same goal and target unfinished in the agenda, or one of its completion verbs on that target still an unsettled one-shot in the outcome journal |
+
+Goals with a fixed or derived room take it from the catalog, whatever the target says.
+
+## What an accepted proposal does
+
+It becomes an `AgendaStep`:
+
+- **Fields.** Priority 1.0, the usual 40-sequence TTL, the steps as `milestones`, and evidence `INFERRED`, `goal_planner:<reason_code>`, with the cites as `basis`.
+- **Placement.** `AgendaManager.adopt()` puts it first.
+- **What adopt() never does.** It never evicts unfinished work, or a prerequisite record of it. It returns False, and changes nothing, for a duplicate or a full agenda; that outcome is counted as `not_adopted`.
+- **Selection.** Selection stays with `active_step()`. The planned goal wins only on priority and position; fairness and dependencies still apply.
+
+Completion is unchanged (D-117). A planned goal completes through `mark_progress` exactly as a refreshed one does.
+
+## What leaves the mind
+
+- **The proposal log.** `mind/goal_proposals.jsonl`, mode 0600. Each row holds the decision, rule, goal, target, steps, cites and reason code, and the proposal's own keys. It never holds the prompt. Past 256 KiB, it keeps the newest half.
+- **The session line.** It gets `goal_planner`: counts of `accepted`, `rejected:<rule>`, `not_adopted`, `abstained` (scheduler deadline), `no_reply` (every backend failed) and `error`.
+- **Never the world.** Nothing reaches the world but the actions the playbooks already take.
+
+## Evidence
+
+- **Replay.** T-6's replay of D-078 transitions is NOT_COMPUTABLE for T-7. `NOEMA_TRANSITION_LOG` is off in the fleet, so there are no real rows to replay.
+- **Live effect.** The effect on `useful_outcomes` is NOT_COMPUTABLE until the flag is on for a resident. Turning it on is an owner decision.
