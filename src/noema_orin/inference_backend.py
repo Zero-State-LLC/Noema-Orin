@@ -286,7 +286,7 @@ class TensorRTEdgeLLMBackend:
     def __init__(
         self,
         *,
-        base_url: str = "http://127.0.0.1:8082/v1",
+        base_url: str = "http://127.0.0.1:8083/v1",  # 8081 chat llama-server, 8082 embed server (D-127)
         model: str = "Qwen3-4B-Instruct-AWQ",
         precision: str = "INT4_AWQ",
         engine_dir: str | None = None,

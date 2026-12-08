@@ -2,8 +2,9 @@
 
 On Jetson Orin Nano, all 6 agents share a single local GGUF ``bge-small-en-v1.5`` embedding
 daemon served by ``llama-server --embedding`` (typically exposing ``/v1/embeddings`` on
-loopback) rather than a TensorRT engine. ``NOEMA_TRT_EMBED_URL`` (and ``HttpTrtEmbedder``)
-keep their original names strictly for env-var and import backward compatibility. On
+loopback) rather than a TensorRT engine. Configure it with ``NOEMA_EMBED_URL``; the legacy
+``NOEMA_TRT_EMBED_URL`` (and ``HttpTrtEmbedder``) keep working for env-var and import backward
+compatibility, and ``NOEMA_EMBED_URL`` wins when both are set (D-127). On
 non-Jetson CI hosts, ``NullEmbedder`` preserves pure FTS5 retrieval with zero extra deps.
 """
 
@@ -85,7 +86,9 @@ class HttpTrtEmbedder:
 
 
 def default_embedder() -> Embedder:
-    url = os.environ.get("NOEMA_TRT_EMBED_URL", "").strip()
+    # D-127: NOEMA_EMBED_URL is the accurate name; NOEMA_TRT_EMBED_URL stays as a legacy alias.
+    url = (os.environ.get("NOEMA_EMBED_URL", "").strip()
+           or os.environ.get("NOEMA_TRT_EMBED_URL", "").strip())
     if url:
         return HttpTrtEmbedder(base_url=url)
     return NullEmbedder()
