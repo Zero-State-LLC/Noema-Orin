@@ -355,6 +355,9 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         print(json.dumps({"member": ns.member, "inference_scheduler": "on",
                           "db": str(adapter.inference_scheduler.db_path)}), flush=True)
     adapter.memory = Memory(mind, embedder=embedder)
+    from .grounded_speech import from_env as speech_from_env
+
+    adapter.speech_drafter = speech_from_env(os.environ, mind)  # T-8 (#401): None unless NOEMA_GROUNDED_SPEECH=1
     if independent:
         from . import planner
 

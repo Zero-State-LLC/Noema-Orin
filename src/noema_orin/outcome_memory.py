@@ -425,11 +425,16 @@ def _markers(canonical: dict, proposal: Any, metadata: dict) -> list[list]:
     def add(text, kind, where=None):
         if text:
             rows.append([text, kind, where])
+    # T-8: a drafted text also records its playbook template's key, so the fact it came from is not announced again.
+    template = metadata.get("speech_template")
+    template_key = communication_key(template) if isinstance(template, str) and template else None
     if action == "BOARD" and isinstance(args.get("text"), str) and args["text"]:
         add(communication_key(args["text"]), "noticed")
+        add(template_key, "noticed")
     elif action == "ORG_OFFICE_ACT":
         if isinstance(args.get("notice"), str) and args["notice"]:
             add(communication_key(args["notice"]), "noticed")
+            add(template_key, "noticed")
         gov = args.get("governance_rule")
         org = _identifier(args.get("org_id")) or target
         if org and isinstance(gov, dict) and gov.get("admission_mode") == "OPEN_CHARTER":
