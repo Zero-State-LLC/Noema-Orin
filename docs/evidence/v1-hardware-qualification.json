@@ -47,7 +47,7 @@
       "evidence": [
         "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"
       ],
-      "next": "Approved (D-140, steps 1 and 6): D-125 is lifted for #337/D-124 receipts only, so T-13 (#411) builds them source first; #337 closes once the native run has durable COMPLETED receipts and one ADVERSARY pass. The 2026-12-06 receipt holds the non-resident harness checks only."
+      "next": "Approved (D-140, steps 1 and 6). T-13 is done in source (D-141), behind NOEMA_SCHED_RECEIPTS, which is off. The native run needs the store provisioned on the Orin and a store limit (and, before a standing flag, a pruning rule). #337 closes after that run and one ADVERSARY pass. The 2026-12-06 receipt holds the non-resident harness checks only."
     },
     {
       "id": "194-stage1-and-packet",

@@ -31,7 +31,10 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Owner decisions this phase needs: all answered 2026-12-09 (D-140).** The owner's words: "Yes, approve all seven".
 1. **Each v1 flag, scheduler first (step 4).** Approved, one at a time, each after the previous one's 24 h window.
-2. **D-125's pause, lifted for the #337/D-124 receipts only (step 5).** T-13 is now agent work.
+2. **D-125's pause, lifted for the #337/D-124 receipts only (step 5).** T-13 is done in source (D-141): `NOEMA_SCHED_RECEIPTS`, off by default.
+   - **Before it goes live.** The store must be provisioned, and the store limit and a pruning rule decided. D-124 left pruning undecided, and a full store fails closed, so every chat call abstains.
+   - **Recommendation for #337's native run.** Run it for 24 h at most, with `NOEMA_SCHED_RECEIPTS_LIMIT=100000` and no pruning. About 8,600 calls a day fit. Then turn it off.
+   - **Before it becomes standing.** Decide the pruning rule.
 3. **The T-9 batch (step 5).** Approved: Qwen3-4B-Instruct-2507 and Qwen3-1.7B, both Q4_K_M from Hugging Face. Each exact file and size goes in its receipt. One window with residents paused, in a gap between flag windows.
 4. **The cycle-rate questions.** Posted to the engine owners as Zero-State-LLC/Noema#1160 on 2026-12-09.
 5. **Also decided:**
