@@ -944,3 +944,15 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - Replayed verdicts equal the live validator's on nine proposals, including a target pending in the journal.
   - The ID enumeration covers every substring the validator could ground (brute force).
 - **Live effect.** None until the next deploy (NEXT.md step 2). From then, each resident with a catalog writes a few KB per boundary. The bake-off itself stays a live step: each T-9 download, and the window that stops residents, needs the owner's yes.
+
+## D-139: Require noema-client 0.3.6, the first that carries a MOVE refusal to D-104 (2026-12-09)
+
+- **Finding.** This is the read-only diagnosis of the 12-03 to 12-05 `MOVE_REJECTED` burst ([evidence](docs/evidence/MOVE-REJECTED-BURST-2026-12-09.md)): 3,869 refused MOVEs in the retained logs.
+  - **Repeats.** 94% repeated a refusal of the same exit, in the same room, session and world cycle, up to 19 times.
+  - **The refusal never reached the observation.** After 99.7% of them, the next observation's `last_consequence` was still "You take in `<room>`.", not the refusal. noema-client 0.3.4 and 0.3.5 dropped a `MOVE_REJECTED`'s text. So D-104, which closes an exit when `last_consequence` says the route is restricted, never fired.
+  - **The client fix.** The copy (#91, `122deafd`) first shipped in 0.3.6, released 12-07.
+  - **The other amplifiers.** The Worker advertised restricted offers as available until `1318f1d2`, and on 12-05 the Controller ignored explicit unavailable offers until `04f29a1`. Both are fixed.
+  - **Since 12-06.** No `MOVE_REJECTED` at all.
+- **Change.** `pyproject.toml` requires `noema-client>=0.3.6`, up from 0.3.2. With an older client, D-104 is silently dead. `tests/test_restricted_exit.py` and `tests/test_ci_workflow.py` hold the floor. CI already tests against 0.3.7, and the Orin runs 0.3.6.
+- **What does not change.** D-104 itself, the Worker's marking, `04f29a1`, and the contests Rivet's independent mode permits.
+- **Live effect.** None. The Orin's client is already 0.3.6, and step 2 installs 0.3.7.

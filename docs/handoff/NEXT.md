@@ -21,7 +21,12 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 1. **Done in source (D-136): refused outcome rows keep the world's message.** m02's SUPPLY race (#355) was `INFERRED` only because the message was missing. The message is in the private transition log only, not the turn line, which stays codes only. It reaches the Orin with step 2's deploy. After that, count refusals by verb, code and message on the Orin.
 2. **Done (D-137): why residents submit actions the observation already marks unavailable.** With the scoring fixed, the only cases in the retained logs are 328 restricted-route `MOVE`s on 2026-12-05, already handled by `04f29a1`; none since. m02's 172 `SUPPLY storage` turns had been scored against the energy offer. The fix to the consequence model's matcher reaches the Orin with step 2. It also corrects the T-11 reports (see T-11 below).
 3. **Done in source (D-138): a T-9 harness mode that replays goal boundaries.** Each resident now writes the GoalPlanner's input at every boundary to a private `mind/goal_boundaries.jsonl`, even with the planner off, and never asks a model to do it. `--mode goal-replay` scores a candidate's GoalProposal validity on the held-out cases with the live validator. Capture starts with step 2's deploy. Read the first counts after a day.
-4. **Diagnose the `MOVE_REJECTED` burst of 12-03 to 12-05,** read-only.
+4. **Done (D-139): the `MOVE_REJECTED` burst of 12-03 to 12-05.** Restrictions from model-selected access contests met three amplifiers:
+   - **The offer said available.** The Worker advertised restricted exits as available until `1318f1d2`.
+   - **D-104 never saw the refusal.** Clients before 0.3.6 dropped the refusal text, so D-104 never fired. 94% of the 3,869 refusals repeated one exit in one cycle, up to 19 times.
+   - **The Controller ignored unavailable offers.** On 12-05 it still chose exits marked unavailable, until `04f29a1`.
+
+   All three are closed, and there has been no `MOVE_REJECTED` since 12-06. The client floor is now 0.3.6. Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](../evidence/MOVE-REJECTED-BURST-2026-12-09.md).
 5. **Draft the T-12 bundle skeleton** with today's statuses.
 
 **Owner decisions this phase needs.** Each is asked once, when its step comes up:

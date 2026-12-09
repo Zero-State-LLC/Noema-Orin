@@ -25,9 +25,10 @@ class WorkflowShell(unittest.TestCase):
 
 
 class ClientPinParity(unittest.TestCase):
-    def test_pyproject_declares_noema_client_032_with_py311_marker(self):
+    def test_pyproject_declares_noema_client_036_with_py311_marker(self):
+        # D-139: 0.3.6 is the first client that carries a MOVE refusal into the next observation (D-104).
         text = PYPROJECT.read_text()
-        self.assertIn("noema-client>=0.3.2; python_version >= '3.11'", text)
+        self.assertIn("noema-client>=0.3.6; python_version >= '3.11'", text)
 
     def test_ci_unifies_all_client_jobs_on_v037_sha(self):
         text = CI.read_text()

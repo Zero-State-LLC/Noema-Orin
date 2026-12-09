@@ -215,5 +215,18 @@ class RestrictedExitDecide(unittest.TestCase):
         self.assertEqual(len(rows[-1]["location"]["exits"]), 3)
 
 
+class ClientFloorTests(unittest.TestCase):
+    def test_the_client_floor_carries_the_move_refusal(self):
+        """D-104 sees "That route is restricted." only because the client copies a MOVE_REJECTED's text into the next
+        observation's last_consequence (noema-client #91, first released in 0.3.6). With 0.3.4 and 0.3.5 it never did,
+        so the rule could not fire during the 12-03 to 12-05 burst (D-139). The dependency floor must keep that copy."""
+        import re
+
+        text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+        floor = re.search(r'"noema-client>=(\d+)\.(\d+)\.(\d+)', text)
+        self.assertIsNotNone(floor)
+        self.assertGreaterEqual(tuple(int(x) for x in floor.groups()), (0, 3, 6))
+
+
 if __name__ == "__main__":
     unittest.main()
