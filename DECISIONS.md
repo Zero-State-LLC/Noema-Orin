@@ -954,5 +954,6 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **The other amplifiers.** The Worker advertised restricted offers as available until `1318f1d2`, and on 12-05 the Controller ignored explicit unavailable offers until `04f29a1`. Both are fixed.
   - **Since 12-06.** No `MOVE_REJECTED` at all.
 - **Change.** `pyproject.toml` requires `noema-client>=0.3.6`, up from 0.3.2. With an older client, D-104 is silently dead. `tests/test_restricted_exit.py` and `tests/test_ci_workflow.py` hold the floor. CI already tests against 0.3.7, and the Orin runs 0.3.6.
+- **The route-candidate gate moves to the release.** `route-candidate.yml` pinned `a3a43227`, the pre-release candidate of #91, which is stamped 0.3.5, so the new floor rejects it. It now pins the v0.3.6 release `f211ef04`. That release shipped the candidate as `122deafd` and added an end-to-end regression (#95), and `tests_optional/test_move_refusal_handoff.py` passes against it. The gate now covers the floor version, and `ci.yml` covers 0.3.7.
 - **What does not change.** D-104 itself, the Worker's marking, `04f29a1`, and the contests Rivet's independent mode permits.
 - **Live effect.** None. The Orin's client is already 0.3.6, and step 2 installs 0.3.7.
