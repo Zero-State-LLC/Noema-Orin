@@ -68,7 +68,7 @@ class OrinAdapter:
         self.persona_traits: dict[str, float] = {}
         self.inference_scheduler = None  # T-2 (#395): set by players.py only with NOEMA_INFERENCE_SCHEDULER=1
         self.speech_drafter = None  # T-8 (#401): set by players.py only with NOEMA_GROUNDED_SPEECH=1
-        self.goal_planner = None  # T-7 (#400): set by players.py only with NOEMA_GOAL_PLANNER=1
+        self.goal_planner = None  # T-7 (#400): set by players.py; it asks a model only with NOEMA_GOAL_PLANNER=1 (D-138)
         self._inference_class: str | None = None
         self.mind_dir = None
         self.restricted_exits: dict[tuple[str, str], int] = {}  # D-104: (room, direction) -> last cycle it stays closed

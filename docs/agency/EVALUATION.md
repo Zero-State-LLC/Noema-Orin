@@ -149,7 +149,27 @@ python3 scripts/benchmark_inference_backends.py --mode offline-replay \
 - **Rubric.** The §4.3 additions are scored in their own `v1_rubric` block, weighted agreement 0.4, schema validity 0.2, GoalProposal validity 0.2 and RAM headroom 0.2. GoalProposal validity is the fleet rate above. Headroom scores 0 at T-3's 768 MiB RED floor and 1 at its 1,536 MiB AMBER floor. The M3 rubric is unchanged, so the 2026-12-03 receipt stays comparable. Fitness, action counts and tokens are never dimensions.
 - **Reports are aggregates only.** No observation, message, target, room or other Player's identity is copied into a report.
 - **Model-free baselines.** `wait` and `repeat-previous` set the floor a model policy has to beat.
+- **A candidate's GoalProposal validity** comes from `--mode goal-replay`, below. The private-log rate above counts only what a resident's own model answered.
 - **Fleet data exists.** `NOEMA_TRANSITION_LOG=1` has been set for all six residents since 2026-11-27, through `~/.config/noema-orin/runtime-overrides.env` (observed 2026-12-08; see [the deploy receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)). Rotation keeps up to 32 gzip segments per member, so a replay covers what is still on disk. An earlier version of this page said capture was off. That was wrong.
+
+## Goal-boundary replay (T-9, #402; D-138)
+
+`--mode goal-replay` scores a policy's GoalProposal validity on the goal boundaries the residents captured. It never contacts the world or the Gateway. The code is in `src/noema_orin/goal_replay.py`.
+
+```bash
+# the model-free floor
+python3 scripts/benchmark_inference_backends.py --mode goal-replay --minds-root ~/noema-players
+# a candidate, on a cand-* slot (R10); the residents' :8081 is refused
+python3 scripts/benchmark_inference_backends.py --mode goal-replay --minds-root ~/noema-players \
+  --goal-policy endpoint --goal-url http://127.0.0.1:<cand port>/v1 --goal-model <candidate>
+```
+
+- **Cases.** At every goal boundary, the GoalPlanner writes its input to `mind/goal_boundaries.jsonl` (0600, at most 1 MiB, keeping the newest half). It does this whether or not `NOEMA_GOAL_PLANNER` is on: with the flag off, it captures and never asks. A case holds the eligible facts with their text, the observation's IDs and budgets, the agenda, and the journal's pending one-shots for every ID a proposal could ground. `NOEMA_GOAL_BOUNDARY_LOG=0` turns capture off. Cases exist only from the deploy that carries D-138 onwards.
+- **Faithful replay** (tested): `planner_prompt(case)` is the live system text, user text and `response_format`, byte for byte, and `validate_case(raw, case)` gives the live validator's verdict.
+- **Split.** Only held-out sessions are scored, by the same `sha256(salt:session)` split as above, keyed by the transition log's session. Cases from another catalog version, or without a session, are skipped and counted.
+- **Metric** (`INFERRED`). `goal_proposal_validity` is valid answers out of answers, with rejections counted by rule. A non-JSON reply, or a failed call, is `no_answer`, as `no_reply` and `error` are for the live planner. The report also gives the same per role, and the call latency p50 and p95.
+- **Floor.** `first-untargeted` proposes the role's first goal that needs no target, citing the observation. Validity alone is cheap: a candidate has to beat this floor, and the grounded targets it proposes matter more than the rate.
+- **Reports are aggregates only.** No fact text, ID, target or prompt is in a report. The cases are private cognition (R8): read them on the box, never into model context (OPERATIONS.md §4).
 
 ## World-clock measures (CW-2, #424; spec #422 R5)
 

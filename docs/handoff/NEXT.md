@@ -20,7 +20,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 1. **Done in source (D-136): refused outcome rows keep the world's message.** m02's SUPPLY race (#355) was `INFERRED` only because the message was missing. The message is in the private transition log only, not the turn line, which stays codes only. It reaches the Orin with step 2's deploy. After that, count refusals by verb, code and message on the Orin.
 2. **Done (D-137): why residents submit actions the observation already marks unavailable.** With the scoring fixed, the only cases in the retained logs are 328 restricted-route `MOVE`s on 2026-12-05, already handled by `04f29a1`; none since. m02's 172 `SUPPLY storage` turns had been scored against the energy offer. The fix to the consequence model's matcher reaches the Orin with step 2. It also corrects the T-11 reports (see T-11 below).
-3. **Add a T-9 harness mode that replays goal boundaries,** so a candidate model's GoalProposal validity can be scored offline.
+3. **Done in source (D-138): a T-9 harness mode that replays goal boundaries.** Each resident now writes the GoalPlanner's input at every boundary to a private `mind/goal_boundaries.jsonl`, even with the planner off, and never asks a model to do it. `--mode goal-replay` scores a candidate's GoalProposal validity on the held-out cases with the live validator. Capture starts with step 2's deploy. Read the first counts after a day.
 4. **Diagnose the `MOVE_REJECTED` burst of 12-03 to 12-05,** read-only.
 5. **Draft the T-12 bundle skeleton** with today's statuses.
 
@@ -87,7 +87,7 @@ Proposed batch (recommended): one window, candidates one at a time, residents pa
 
 Not in this batch:
 - **Peak RAM under the full six-resident load.** It needs the finalist on the resident server, which is a production model swap and its own gate.
-- **GoalProposal validity for a candidate model.** `--mode offline-replay` reports the fleet's own rate once the planner is on (#419). Scoring a candidate needs a harness mode that replays goal boundaries.
+- **GoalProposal validity for a candidate model.** `--mode goal-replay` scores it on captured goal boundaries (D-138). Cases accrue from step 2's deploy.
 - **The Nsight Systems profile.** Whether `nsys` is installed on the Orin is unverified.
 
 **T-1 result (#407):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. Two Controller causes made it worse, and both are fixed with fixtures (D-130): the repeat guard walked m02 off S4 work, and m03's map-free loop break always took the alphabetically first exit. A correction: m03's WAITs are no-route WAITs, not S4 as first written. Effect on `useful_outcomes` is `NOT_COMPUTABLE` until a resident runs it.

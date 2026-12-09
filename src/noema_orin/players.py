@@ -367,7 +367,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
     adapter.speech_drafter = speech_from_env(os.environ, mind)  # T-8 (#401): None unless NOEMA_GROUNDED_SPEECH=1
     from .goal_planner import from_env as goal_from_env
 
-    adapter.goal_planner = goal_from_env(os.environ, mind)  # T-7 (#400): None unless NOEMA_GOAL_PLANNER=1
+    adapter.goal_planner = goal_from_env(os.environ, mind)  # T-7 (#400): asks only with NOEMA_GOAL_PLANNER=1; captures boundaries unless NOEMA_GOAL_BOUNDARY_LOG=0 (D-138)
     if independent:
         from . import planner
 

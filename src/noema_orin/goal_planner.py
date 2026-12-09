@@ -25,6 +25,14 @@ exactly as a refreshed one does.
 
 **Flag and privacy.** Behind `NOEMA_GOAL_PLANNER=1`, default off. Proposals are logged privately under `mind/`:
 mode 0600, size-bounded, no prompt. Only counts leave the mind.
+
+**Boundary capture (T-9, D-138).** At every boundary, asked or not, the planner's input is written to
+`mind/goal_boundaries.jsonl` (0600, bounded), so a candidate model's GoalProposal validity can be scored offline
+(`goal_replay`). On by default, `NOEMA_GOAL_BOUNDARY_LOG=0` turns it off. Capturing never asks a model and never
+changes the agenda: with the planner off, the capture-only planner's one extra `active_step` poll runs just before
+the `needs_refresh` poll at the same sequence, and polling is pure. A case holds what the live planner reads: the
+fresh facts with their text, the observation's IDs and budgets, the agenda, and the journal's pending one-shots.
+It is private cognition (R8): never synced, never in telemetry, never read into model context off the box.
 """
 from __future__ import annotations
 
@@ -51,6 +59,10 @@ COOLDOWN_TURNS = 10  # AGENDA_REFRESH_TURNS: an empty agenda asks at most once p
 PLANNED_PRIORITY = 1.0
 LOG_NAME = "goal_proposals.jsonl"
 LOG_MAX_BYTES = 256 * 1024
+BOUNDARY_FLAG = "NOEMA_GOAL_BOUNDARY_LOG"
+BOUNDARY_LOG = "goal_boundaries.jsonl"
+BOUNDARY_LOG_MAX_BYTES = 1024 * 1024
+CASE_VERSION = 1
 RULES = ("shape", "unknown_goal", "role_not_allowed", "missing_target", "unknown_target", "unknown_step",
          "bad_cite", "stale_cite", "reason_code", "duplicate_pending")
 
@@ -265,11 +277,160 @@ def validate(
                         raw["reason_code"]), None
 
 
-class GoalPlanner:
-    """Asks the model for the next goal at a goal boundary, and adopts it only if the validator accepts it."""
+SYSTEM = (
+    "You choose the next goal for a NOEMA resident. Pick ONE goal from the catalog. Ground it: every target "
+    "must be named in the current observation or in a fact you cite, and you must cite each source by id. "
+    "List the playbook steps you expect, in order. Give a reason code: "
+    + "; ".join(f"{c} = {MEANINGS[c]}" for c in REASON_CODES)
+    + ". Reply ONLY with JSON {\"goal_id\", \"target\": {\"id\", \"room\"}, \"steps\", \"cites\", "
+      "\"reason_code\"}."
+)
+_ID_RUN = re.compile(r"(?<![A-Za-z0-9._:-])[A-Za-z0-9._:-]+")
+_ASCII_ALNUM = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
 
-    def __init__(self, mind_dir: str | os.PathLike) -> None:
+
+def grounding_candidates(text: str) -> set[str]:
+    """Every value `validate` could ground in `text`: a run of ID characters, or the run cut before a `.` that no
+    letter or digit follows. The validator's own pattern still decides; this only has to miss nothing."""
+    out = set()
+    for match in _ID_RUN.finditer(text or ""):
+        run = match.group(0)
+        ends = [len(run)] + [i for i, ch in enumerate(run)
+                             if ch == "." and (i + 1 == len(run) or run[i + 1] not in _ASCII_ALNUM)]
+        out.update(run[:i] for i in ends if _WORLD_ID.fullmatch(run[:i]))
+    return out
+
+
+def _plain(value: Any) -> Any:
+    """`value` as it reads back from a JSON log, so a replayed prompt dumps to the same text."""
+    return json.loads(json.dumps(value, sort_keys=True, default=str))
+
+
+def boundary_case(adapter: Any, canonical: Mapping, manager: Any, *, role: str, seq: int,
+                  pending: bool = True) -> dict | None:
+    """Everything the planner reads at one boundary, as plain data. None when the role has no catalog.
+
+    `planner_prompt(case)` rebuilds the live prompt and `validate_case(raw, case)` the live verdict. With `pending`,
+    the journal's unsettled one-shots are resolved now for each entity goal and each ID a proposal could ground,
+    since the journal itself is not kept.
+    """
+    from .grounded_speech import eligible_facts
+    from .shop_planner import storefront_room
+
+    cat = catalog(role)
+    if not cat:
+        return None
+    seq = int(seq)
+    facts = [f for f in eligible_facts(getattr(adapter, "memory", None), limit=MAX_FACTS)
+             if isinstance(f.seq, int) and seq - f.seq <= FACT_MAX_AGE_SEQS]
+    loc = (canonical or {}).get("location") or {}
+    ids = sorted(observed_ids(canonical))
+    held: list[list[str]] = []
+    check = _journal_check(getattr(adapter, "outcome_journal", None), canonical, cat) if pending else None
+    if check is not None:
+        candidates = sorted(set(ids).union(*(grounding_candidates(f.text) for f in facts)))
+        held = [[goal, target] for goal, spec in sorted(cat.items()) if spec.target == "entity"
+                for target in candidates if check(goal, target)]
+    log = getattr(adapter, "transition_log", None)
+    session = getattr(log, "session", None) if log is not None else None
+    return {
+        "v": CASE_VERSION,
+        "role": role,
+        "seq": seq,
+        "catalog_version": CATALOG_VERSION,
+        "session": session if isinstance(session, str) else None,
+        "facts": [{"id": f.id, "seq": f.seq, "text": f.text} for f in facts],
+        "observation": {"id": observation_cite(canonical), "room": loc.get("room_id"), "ids": ids,
+                        "resources": _plain((canonical or {}).get("resources") or {})},
+        "agenda": [{"goal_id": s.goal_kind, "room": s.target_room, "target": s.target_id, "status": s.status}
+                   for s in manager.steps if s.status in _UNFINISHED],
+        "outcomes": [{"goal_id": s.goal_kind, "status": s.status, "reason": s.blocked_reason}
+                     for s in manager.steps if s.status in _TERMINAL],
+        "default_rooms": {**FIXED_ROOMS, "RESTOCK_STALL": storefront_room(getattr(adapter, "world_map", None))},
+        "pending": held,
+    }
+
+
+def planner_prompt(case: Mapping[str, Any]) -> tuple[str, str, dict]:
+    """(system, user, response_format): what the planner sends the model for this case."""
+    role, seq = case["role"], int(case["seq"])
+    cat = catalog(role)
+    steps = ROLE_STEPS.get(role, ())
+    default_rooms = case.get("default_rooms") or {}
+    obs = case.get("observation") or {}
+    facts = case.get("facts") or []
+    cite_ids = [f["id"] for f in facts] + ([obs["id"]] if obs.get("id") else [])
+    user = json.dumps({
+        "role": role,
+        "catalog_version": CATALOG_VERSION,
+        "catalog": [{"goal_id": s.goal_id, "target": s.target, "default_room": default_rooms.get(s.goal_id),
+                     "objectives": list(s.objectives), "needs": list(s.needs)} for s in cat.values()],
+        "agenda": list(case.get("agenda") or []),
+        "outcomes": list(case.get("outcomes") or []),
+        "facts": [{"id": f["id"], "text": f["text"], "age": seq - f["seq"]} for f in facts],
+        "observation": {"id": obs.get("id"), "room": obs.get("room"), "ids": list(obs.get("ids") or []),
+                        "resources": obs.get("resources") or {}},
+        "steps": list(steps),
+    }, sort_keys=True, default=str)
+    return SYSTEM, user, goal_schema(list(cat), steps, cite_ids)
+
+
+def validate_case(raw: object, case: Mapping[str, Any]) -> tuple[GoalProposal | None, str | None]:
+    """`validate` on a captured case: the same verdict the live planner gave or would have given."""
+    obs = case.get("observation") or {}
+    cite = re.fullmatch(r"o(\d+)", str(obs.get("id") or ""))
+    canonical = {"sequence": int(cite.group(1)) if cite else None,
+                 "location": {"room_id": obs.get("room"),
+                              "entities": [{"entity_id": i} for i in obs.get("ids") or []]}}
+    facts = [types.SimpleNamespace(id=f.get("id"), seq=f.get("seq"), text=str(f.get("text") or ""))
+             for f in case.get("facts") or []]
+    agenda = [types.SimpleNamespace(status=s.get("status"), goal_kind=s.get("goal_id"), target_room=s.get("room"),
+                                    target_id=s.get("target")) for s in case.get("agenda") or []]
+    held = {(g, t) for g, t in case.get("pending") or []}
+    return validate(raw, role=case["role"], facts=facts, current_seq=int(case["seq"]), canonical=canonical,
+                    agenda_steps=agenda, is_pending=lambda goal, target: (goal, target) in held,
+                    default_rooms=case.get("default_rooms") or {})
+
+
+def _append_bounded(path: Path, row: dict, max_bytes: int) -> None:
+    """Append one private row (0600). Past `max_bytes`, keep only the newest half first. Never raises OSError."""
+    line = json.dumps(row, sort_keys=True, default=str) + "\n"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            size = 0
+        if size + len(line.encode()) > max_bytes:
+            kept, total = [], 0
+            for old in reversed(path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)):
+                total += len(old.encode())
+                if total > max_bytes // 2:
+                    break
+                kept.append(old)
+            tmp = path.with_name(path.name + ".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.writelines(reversed(kept))
+            os.replace(tmp, path)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            fh.write(line)
+    except OSError:
+        pass  # a private log never blocks a turn
+
+
+class GoalPlanner:
+    """Asks the model for the next goal at a goal boundary, and adopts it only if the validator accepts it.
+
+    `ask=False` only captures boundaries (T-9, D-138): it never calls a model and never touches the agenda.
+    """
+
+    def __init__(self, mind_dir: str | os.PathLike, *, ask: bool = True, capture: bool = False) -> None:
         self.mind_dir = Path(mind_dir)
+        self.ask = bool(ask)
+        self.capture = bool(capture)
         self.counts: dict[str, int] = {}
         self._seen_terminal: set[str] | None = None
         self._last_turn: int | None = None
@@ -280,6 +441,16 @@ class GoalPlanner:
     def maybe_plan(self, adapter: Any, canonical: Mapping, manager: Any, *, role: str, seq: int,
                    turn: int) -> AgendaStep | None:
         """Plan at a boundary: no active goal (at most once per cooldown), or a goal newly completed or blocked."""
+        if not self.ask:
+            try:
+                self._boundary(adapter, canonical, manager, role=role, seq=seq, turn=turn)
+            except Exception:
+                pass  # capture only: nothing it does may count against, or change, the turn
+            return None
+        return self._boundary(adapter, canonical, manager, role=role, seq=seq, turn=turn)
+
+    def _boundary(self, adapter: Any, canonical: Mapping, manager: Any, *, role: str, seq: int,
+                  turn: int) -> AgendaStep | None:
         if getattr(manager, "_binding_required", False) and not getattr(manager, "_binding_verified", False):
             return None  # an unverified world binding never gets new goals
         active = manager.active_step(int(seq), observed_budgets=(canonical or {}).get("resources"))
@@ -293,52 +464,39 @@ class GoalPlanner:
         if not ended and (active is not None or cooling):
             return None
         self._last_turn = turn
+        case = None
+        if self.capture:
+            try:
+                case = boundary_case(adapter, canonical, manager, role=role, seq=int(seq))
+                if case is not None:
+                    _append_bounded(self.mind_dir / BOUNDARY_LOG, {"ts": round(time.time(), 3), **case},
+                                    BOUNDARY_LOG_MAX_BYTES)
+            except Exception:
+                case = None  # a failed capture never changes the turn
+        if not self.ask:
+            return None
         try:
-            return self.propose(adapter, canonical, manager, role=role, seq=int(seq))
+            return self.propose(adapter, canonical, manager, role=role, seq=int(seq), case=case)
         except Exception as exc:
             self._bump("error")
             self._log({"ts": round(time.time(), 3), "role": role, "seq": int(seq), "decision": "error",
                        "error": type(exc).__name__})
             return None
 
-    def propose(self, adapter: Any, canonical: Mapping, manager: Any, *, role: str, seq: int) -> AgendaStep | None:
+    def propose(self, adapter: Any, canonical: Mapping, manager: Any, *, role: str, seq: int,
+                case: Mapping[str, Any] | None = None) -> AgendaStep | None:
         """One model call. Returns the adopted step, or None when nothing changed."""
-        from .grounded_speech import eligible_facts
-        from .shop_planner import storefront_room
+        from .grounded_speech import Fact
 
         cat = catalog(role)
         if not cat:
             return None
-        facts = [f for f in eligible_facts(getattr(adapter, "memory", None), limit=MAX_FACTS)
-                 if isinstance(f.seq, int) and seq - f.seq <= FACT_MAX_AGE_SEQS]
-        obs = observation_cite(canonical)
-        cite_ids = [f.id for f in facts] + ([obs] if obs else [])
-        steps = ROLE_STEPS.get(role, ())
-        default_rooms = {**FIXED_ROOMS, "RESTOCK_STALL": storefront_room(getattr(adapter, "world_map", None))}
-        system = (
-            "You choose the next goal for a NOEMA resident. Pick ONE goal from the catalog. Ground it: every target "
-            "must be named in the current observation or in a fact you cite, and you must cite each source by id. "
-            "List the playbook steps you expect, in order. Give a reason code: "
-            + "; ".join(f"{c} = {MEANINGS[c]}" for c in REASON_CODES)
-            + ". Reply ONLY with JSON {\"goal_id\", \"target\": {\"id\", \"room\"}, \"steps\", \"cites\", "
-              "\"reason_code\"}."
-        )
-        loc = (canonical or {}).get("location") or {}
-        user = json.dumps({
-            "role": role,
-            "catalog_version": CATALOG_VERSION,
-            "catalog": [{"goal_id": s.goal_id, "target": s.target, "default_room": default_rooms.get(s.goal_id),
-                         "objectives": list(s.objectives), "needs": list(s.needs)} for s in cat.values()],
-            "agenda": [{"goal_id": s.goal_kind, "room": s.target_room, "target": s.target_id, "status": s.status}
-                       for s in manager.steps if s.status in _UNFINISHED],
-            "outcomes": [{"goal_id": s.goal_kind, "status": s.status, "reason": s.blocked_reason}
-                         for s in manager.steps if s.status in _TERMINAL],
-            "facts": [{"id": f.id, "text": f.text, "age": seq - f.seq} for f in facts],
-            "observation": {"id": obs, "room": loc.get("room_id"), "ids": sorted(observed_ids(canonical)),
-                            "resources": (canonical or {}).get("resources") or {}},
-            "steps": list(steps),
-        }, sort_keys=True, default=str)
-        raw, error = self._ask(adapter, system, user, goal_schema(list(cat), steps, cite_ids))
+        if case is None:
+            case = boundary_case(adapter, canonical, manager, role=role, seq=seq, pending=False)
+        facts = [Fact(f["id"], f["text"], f["seq"]) for f in case["facts"]]
+        default_rooms = case["default_rooms"]
+        system, user, fmt = planner_prompt(case)
+        raw, error = self._ask(adapter, system, user, fmt)
         row: dict[str, Any] = {"ts": round(time.time(), 3), "role": role, "seq": seq,
                                "catalog_version": CATALOG_VERSION}
         if error is None and not raw:
@@ -400,32 +558,7 @@ class GoalPlanner:
 
     def _log(self, row: dict) -> None:
         """Append one private row (0600). Past `LOG_MAX_BYTES`, keep only the newest half first."""
-        line = json.dumps(row, sort_keys=True, default=str) + "\n"
-        path = self.mind_dir / LOG_NAME
-        try:
-            self.mind_dir.mkdir(parents=True, exist_ok=True)
-            try:
-                size = path.stat().st_size
-            except FileNotFoundError:
-                size = 0
-            if size + len(line.encode()) > LOG_MAX_BYTES:
-                kept, total = [], 0
-                for old in reversed(path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)):
-                    total += len(old.encode())
-                    if total > LOG_MAX_BYTES // 2:
-                        break
-                    kept.append(old)
-                tmp = path.with_name(path.name + ".tmp")
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fh.writelines(reversed(kept))
-                os.replace(tmp, path)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as fh:
-                fh.write(line)
-        except OSError:
-            pass  # the log never blocks a turn
+        _append_bounded(self.mind_dir / LOG_NAME, row, LOG_MAX_BYTES)
 
 
 def _journal_check(journal: Any, canonical: Mapping, cat: Mapping[str, GoalSpec]):
@@ -480,7 +613,10 @@ def proposal_validity(mind_dir: str | os.PathLike) -> dict:
 
 
 def from_env(env: Mapping[str, str], mind_dir: str | os.PathLike) -> GoalPlanner | None:
-    """The planner for this resident, or None unless `NOEMA_GOAL_PLANNER=1`."""
-    if env.get(FLAG, "0").strip() != "1":
+    """The planner for this resident. It asks a model only with `NOEMA_GOAL_PLANNER=1`; it captures boundaries
+    unless `NOEMA_GOAL_BOUNDARY_LOG=0` (D-138). None when it would do neither."""
+    ask = env.get(FLAG, "0").strip() == "1"
+    capture = env.get(BOUNDARY_FLAG, "1").strip() != "0"
+    if not ask and not capture:
         return None
-    return GoalPlanner(mind_dir)
+    return GoalPlanner(mind_dir, ask=ask, capture=capture)
