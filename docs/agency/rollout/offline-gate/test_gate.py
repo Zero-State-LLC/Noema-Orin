@@ -70,6 +70,27 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.result(key=pending), 'ELIGIBLE_OFFLINE_ONLY')
 
 
+    def test_failed_is_an_exact_terminal_proof_on_a_schema_2_store(self):
+        # D-141: FAILED means the local worker is confirmed gone and the hold released (D-124).
+        self.assertTrue(self.store.record_terminal(KEY, 'FAILED'))
+        self.assertEqual(self.result(), 'ELIGIBLE_OFFLINE_ONLY')
+
+    def test_schema_1_store_still_evaluates_and_unknown_schema_blocks(self):
+        import sqlite3
+        from contextlib import closing
+        from noema_orin import terminal_reservation
+        legacy = self.root / 'legacy.db'
+        with closing(sqlite3.connect(legacy)) as db:
+            db.executescript(terminal_reservation._SCHEMA)
+        store = FixtureReservation(legacy)
+        self.assertTrue(store.reserve(KEY) and store.claim(KEY))
+        self.assertEqual(self.result(store_path=legacy), 'BLOCKED_TERMINAL')
+        self.assertTrue(store.record_terminal(KEY, 'COMPLETED'))
+        self.assertEqual(self.result(store_path=legacy), 'ELIGIBLE_OFFLINE_ONLY')
+        with closing(sqlite3.connect(legacy)) as db:
+            db.execute('PRAGMA user_version = 3')
+        self.assertEqual(self.result(store_path=legacy), 'BLOCKED_TERMINAL')
+
     def test_non_path_store_is_refused(self):
         self.assertTrue(self.store.record_terminal(KEY, 'COMPLETED'))
         self.assertEqual(self.result(), 'ELIGIBLE_OFFLINE_ONLY')

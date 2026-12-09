@@ -9,7 +9,9 @@ from noema_orin.rollout_evidence import FixtureWindow
 from noema_orin.terminal_reservation import FixtureReservation
 
 
-_TERMINAL = frozenset(('COMPLETED', 'CANCELLED_EXECUTION_ENDED', 'NEVER_STARTED'))
+# FAILED (schema 2, D-141): the local worker is confirmed gone and the hold released (D-124).
+_TERMINAL = frozenset(('COMPLETED', 'CANCELLED_EXECUTION_ENDED', 'NEVER_STARTED', 'FAILED'))
+_SCHEMAS = ((1,), (2,))  # the #333 fixture's readable versions; any other fails closed
 
 
 def _no_outstanding_hold(store_path):
@@ -22,7 +24,7 @@ def _no_outstanding_hold(store_path):
     try:
         uri = Path(store_path).absolute().as_uri() + '?mode=ro'
         with closing(sqlite3.connect(uri, uri=True, timeout=0.2)) as db:
-            if db.execute('PRAGMA user_version').fetchone() != (1,):
+            if db.execute('PRAGMA user_version').fetchone() not in _SCHEMAS:
                 return False
             held = db.execute("SELECT COUNT(*) FROM work WHERE state IN ('RESERVED', 'RUNNING')").fetchone()
             return held == (0,)
