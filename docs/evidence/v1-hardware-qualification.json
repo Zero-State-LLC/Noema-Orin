@@ -12,7 +12,9 @@
       "issue": 355,
       "closes_when": "A 24 h multi-role closed-session useful_outcomes soak with full denominators: every role at 1 or more, or each zero explained by an observed cause.",
       "status": "PENDING",
-      "evidence": ["docs/evidence/T1-IDLE-DIAGNOSIS-2026-12-08.md"],
+      "evidence": [
+        "docs/evidence/T1-IDLE-DIAGNOSIS-2026-12-08.md"
+      ],
       "next": "NEXT.md step 3, observation only, right after step 2's deploy (about 2026-12-10 21:00Z). D-136 makes refused SUPPLY messages readable, so m02's presence race can be OBSERVED rather than INFERRED."
     },
     {
@@ -21,81 +23,101 @@
       "closes_when": "PSI only with a qualified CONFIG_PSI=y BSP kernel.",
       "status": "NOT_COMPUTABLE",
       "cause": "The stock L4T R39.2.2 kernel 6.8.12-1029-tegra is built without CONFIG_PSI, and /proc/pressure is absent (OBSERVED 2026-12-06 and 2026-12-08).",
-      "evidence": ["docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md", "docs/evidence/BOX-VERIFICATION-2026-12-08.md"],
-      "gate": "A PSI-enabled kernel or a reflash is the owner's call."
+      "evidence": [
+        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md",
+        "docs/evidence/BOX-VERIFICATION-2026-12-08.md"
+      ],
+      "gate": "A PSI kernel needs a spare non-resident board (#336); D-140 does not cover reflashing the residents' Orin."
     },
     {
       "id": "336-substitute-admission",
       "issue": 336,
       "closes_when": "Substitute-signal admission qualified under its real labels.",
-      "status": "OWNER_GATED",
-      "evidence": ["docs/agency/INFERENCE-SCHEDULER.md"],
-      "gate": "T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) are merged but read only through the scheduler, which is off. The scheduler flag is NEXT.md step 4's first flag: one owner yes."
+      "status": "PENDING",
+      "evidence": [
+        "docs/agency/INFERENCE-SCHEDULER.md"
+      ],
+      "next": "Approved (D-140, step 3.1): the scheduler flag is the first v1 flag, after step 3's soak. T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) are then read live under their real labels."
     },
     {
       "id": "337-receipts",
       "issue": 337,
       "closes_when": "A native run on the #333 single-hold fixture with durable COMPLETED receipts, plus one ADVERSARY pass, plus Danny's explicit yes (D-124).",
-      "status": "OWNER_GATED",
-      "evidence": ["docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"],
-      "gate": "D-125's pause must be lifted for the #337/D-124 receipts (unblocks T-13, #411); closure needs the owner's explicit yes (D-124). The 2026-12-06 receipt holds only the non-resident harness checks, not the native run."
+      "status": "PENDING",
+      "evidence": [
+        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"
+      ],
+      "next": "Approved (D-140, steps 1 and 6): D-125 is lifted for #337/D-124 receipts only, so T-13 (#411) builds them source first; #337 closes once the native run has durable COMPLETED receipts and one ADVERSARY pass. The 2026-12-06 receipt holds the non-resident harness checks only."
     },
     {
       "id": "194-stage1-and-packet",
       "issue": 194,
       "closes_when": "The Stage 1 report (D-121) and the Stage 2 decision packet.",
       "status": "OBSERVED",
-      "evidence": ["docs/evidence/CONSEQUENCE-STAGE1-2026-12-08.md", "docs/evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md"],
+      "evidence": [
+        "docs/evidence/CONSEQUENCE-STAGE1-2026-12-08.md",
+        "docs/evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md"
+      ],
       "note": "Both exist, with the D-137 correction. Their claims keep their own labels; this bundle does not relabel them."
     },
     {
       "id": "194-stage2-decision",
       "issue": 194,
       "closes_when": "The Stage 2 decision.",
-      "status": "OWNER_GATED",
-      "evidence": ["docs/evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md"],
-      "gate": "Stage 2 is the owner's decision. The packet recommends not vetoing yet."
+      "status": "OBSERVED",
+      "evidence": [
+        "DECISIONS.md",
+        "docs/evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md"
+      ],
+      "note": "D-140: the owner took the packet's recommendation, no veto now. Training on the stripped export (R12) stays undecided."
     },
     {
       "id": "310-canary",
       "issue": 310,
       "closes_when": "One bounded single-resident canary (m03 recommended) with at least 3 eligible closed sessions reviewed.",
-      "status": "OWNER_GATED",
+      "status": "PENDING",
       "evidence": [],
-      "gate": "Owner approval. Live admission has been NO-GO since the 2026-12-01 interim disposition on #310."
+      "next": "Authorized (D-140), not run: it waits on its own open items, the 2026-12-01 disposition's independent reproduction and cancellation-contract review, and an inactive canary manifest."
     },
     {
       "id": "bakeoff-winner",
       "issue": 402,
       "closes_when": "A bake-off winner receipt.",
-      "status": "OWNER_GATED",
-      "evidence": ["docs/agency/EVALUATION.md"],
-      "gate": "One owner yes for each candidate download and one for the window (NEXT.md, T-9 gate). The harness, including --mode goal-replay (D-138), is merged; no candidate has been measured."
+      "status": "PENDING",
+      "evidence": [
+        "docs/agency/EVALUATION.md"
+      ],
+      "next": "Approved (D-140, step 4): two Q4_K_M downloads (Qwen3-4B-Instruct-2507, Qwen3-1.7B) and one 1 to 2 h window with residents paused, in a gap between flag windows. The harness, including --mode goal-replay (D-138), is merged."
     },
     {
       "id": "nsight-profile",
       "issue": 402,
       "closes_when": "An Nsight Systems profile.",
-      "status": "OWNER_GATED",
+      "status": "PENDING",
       "evidence": [],
       "observed": "nsys is installed on the Orin: /opt/nvidia/nsight-systems holds 2025.6.3, 2026.3.1 and 2026.5.1, and `nsys --version` reports 2026.5.1 (OBSERVED 2026-12-09).",
-      "gate": "The profile runs against a candidate server inside the T-9 window, so it shares that window's owner yes."
+      "next": "Approved (D-140, step 4): it runs against a candidate server inside the T-9 window; its exact command is written to NEXT.md before the window."
     },
     {
       "id": "memory-power-budget",
       "issue": 402,
       "closes_when": "A memory and power budget receipt.",
-      "status": "OWNER_GATED",
-      "evidence": ["docs/evidence/BOX-VERIFICATION-2026-12-08.md", "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"],
-      "gate": "The budget needs the finalist on the resident server under six residents, a production model swap that is its own owner gate. The cited receipts hold today's baseline only: MemAvailable about 1,902 MiB against the 1,536 MiB floor, MAXN_SUPER, VDD_IN 8.76 W."
+      "status": "PENDING",
+      "evidence": [
+        "docs/evidence/BOX-VERIFICATION-2026-12-08.md",
+        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"
+      ],
+      "next": "Approved (D-140, step 6): the finalist moves onto the resident server in its own window, with rollback to Qwen2.5-3B. The cited receipts hold today's baseline only: MemAvailable about 1,902 MiB against the 1,536 MiB floor, MAXN_SUPER, VDD_IN 8.76 W."
     },
     {
       "id": "scheduler-fairness",
       "issue": 395,
       "closes_when": "A scheduler fairness receipt.",
-      "status": "OWNER_GATED",
-      "evidence": ["docs/agency/INFERENCE-SCHEDULER.md"],
-      "gate": "Jain's index comes from `python3 -m noema_orin.inference_scheduler summary`, which needs the scheduler flag on (NEXT.md step 4, one owner yes). Until then no call goes through the scheduler and the index is NOT_COMPUTABLE. The 2026-12-03 benchmark's index is from a different run and is not reused."
+      "status": "PENDING",
+      "evidence": [
+        "docs/agency/INFERENCE-SCHEDULER.md"
+      ],
+      "next": "Approved (D-140, step 3.1): with the scheduler flag on, Jain's index comes from `python3 -m noema_orin.inference_scheduler summary`. Until then it is NOT_COMPUTABLE. The 2026-12-03 benchmark's index is from a different run and is not reused."
     }
   ]
 }
