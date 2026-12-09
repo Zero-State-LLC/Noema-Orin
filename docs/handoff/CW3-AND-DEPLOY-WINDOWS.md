@@ -1,6 +1,6 @@
 # CW-3 and step 2's deploy: the exact commands (2026-12-09)
 
-**Status: ready to run. Neither step has run.** These are the next two live steps of the phase in [NEXT.md](NEXT.md):
+**Status: step 1 is running (CW-3 on since 2026-12-09T23:25Z; after window T0 23:33Z, see NEXT.md). Step 2 has not run.** These are the next two live steps of the phase in [NEXT.md](NEXT.md):
 - step 1, CW-3 (#425);
 - step 2, deploying `main` and then client 0.3.7.
 
