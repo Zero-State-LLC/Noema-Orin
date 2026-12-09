@@ -27,7 +27,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
    - **The Controller ignored unavailable offers.** On 12-05 it still chose exits marked unavailable, until `04f29a1`.
 
    All three are closed, and there has been no `MOVE_REJECTED` since 12-06. The client floor is now 0.3.6. Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](../evidence/MOVE-REJECTED-BURST-2026-12-09.md).
-5. **Draft the T-12 bundle skeleton** with today's statuses.
+5. **Done: the T-12 bundle skeleton.** It holds today's statuses: one `PENDING` (the #355 soak), one `NOT_COMPUTABLE` (PSI), one `OBSERVED` (#194's reports) and eight `OWNER_GATED`. `tests/test_t12_qualification_bundle.py` keeps the table and the JSON receipt in step, and refuses a complete bundle with anything pending. Files: [V1-HARDWARE-QUALIFICATION.md](../evidence/V1-HARDWARE-QUALIFICATION.md) and [the receipt](../evidence/v1-hardware-qualification.json).
 
 **Owner decisions this phase needs.** Each is asked once, when its step comes up:
 1. **Each v1 flag, scheduler first (step 4).** The summary and rollback are in [DECISION-BRIEF-2026-12-08.md](DECISION-BRIEF-2026-12-08.md) item 2.
@@ -93,7 +93,7 @@ Proposed batch (recommended): one window, candidates one at a time, residents pa
 Not in this batch:
 - **Peak RAM under the full six-resident load.** It needs the finalist on the resident server, which is a production model swap and its own gate.
 - **GoalProposal validity for a candidate model.** `--mode goal-replay` scores it on captured goal boundaries (D-138). Cases accrue from step 2's deploy.
-- **The Nsight Systems profile.** Whether `nsys` is installed on the Orin is unverified.
+- **The Nsight Systems profile, unless its command is written before the ask.** `nsys` is installed: `nsys --version` reports 2026.5.1, and `/opt/nvidia/nsight-systems` also holds 2025.6.3 and 2026.3.1 (`OBSERVED` 2026-12-09). The profile can share this window once its exact command is written here. T-12 tracks it as gated with the window.
 
 **T-1 result (#407):** m02 and m03 idle because the world offers them no affordable role work. Since the 2026-12-07 restart, no resident has recharged: the engine's 3-cycle RECHARGE cooldown meets a world clock that moved about 9 cycles in 3 days, so energy is pinned at 0 to 2 fleet-wide. Two Controller causes made it worse, and both are fixed with fixtures (D-130): the repeat guard walked m02 off S4 work, and m03's map-free loop break always took the alphabetically first exit. A correction: m03's WAITs are no-route WAITs, not S4 as first written. Effect on `useful_outcomes` is `NOT_COMPUTABLE` until a resident runs it.
 
