@@ -549,8 +549,17 @@ def run_offline_replay(args: argparse.Namespace) -> dict[str, Any]:
         loaded = json.loads(args.hardware_samples.read_text(encoding="utf-8"))
         samples = [s for s in loaded if isinstance(s, dict)] if isinstance(loaded, list) else []
     load = {k: (int(v) if v.isdigit() else v) for k, v in _parse_pairs(args.load).items()}
+    stall_samples: list[dict[str, Any]] = []
+    if getattr(args, "stall_samples", None) is not None:  # D-144: JSON lines from `stall_measures sample`
+        for line in args.stall_samples.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                stall_samples.append(row)
     hardware = hardware_summary(samples, mem_total_mib=args.mem_total_mib, useful_outcomes=useful_total,
-                                load=load if samples else None)
+                                load=load if samples else None, stall_samples=stall_samples)
     peak = hardware["peak_ram"]
     rubric = score_v1_additions({
         "offline_replay_agreement": replay["metrics"]["agreement_with_accepted"]["value"],
@@ -599,6 +608,8 @@ def main(argv: list[str] | None = None) -> int:
     replay.add_argument("--split-salt", default=DEFAULT_SPLIT_SALT)
     replay.add_argument("--hardware-samples", type=Path, default=None,
                         help="JSON list of {t, mem_available_mib, watts} sampled under the stated load")
+    replay.add_argument("--stall-samples", type=Path, default=None,
+                        help="JSON lines from `python -m noema_orin.stall_measures sample` (D-144)")
     replay.add_argument("--mem-total-mib", type=float, default=7620.0)
     replay.add_argument("--load", default="residents=6,kiosk=1", help="what ran while sampling, recorded as stated")
     goal = parser.add_argument_group(

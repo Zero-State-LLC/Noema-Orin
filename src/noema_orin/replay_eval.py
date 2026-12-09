@@ -360,12 +360,42 @@ def cognition_metrics(minds_root: Path, *, roles: Mapping[str, str]) -> dict[str
 # -------------------------------------------------------------------------- hardware
 
 
+def _stall_stats(values: list[float]) -> dict[str, Any]:
+    if not values:
+        return {"status": NOT_COMPUTABLE, "reason": "no values"}
+    ordered = sorted(values)
+    pick = lambda q: round(ordered[max(0, math.ceil(q * len(ordered)) - 1)], 4)  # nearest rank
+    return {"p50": pick(0.5), "p95": pick(0.95), "max": round(ordered[-1], 4)}
+
+
+def _stall_summary(stall_samples: Iterable[Mapping[str, Any]] | None) -> dict[str, Any]:
+    """D-144: p50, p95 and max of the named stall measures over the computable `stall_measures sample` lines."""
+    rows = [s for s in (stall_samples or ()) if isinstance(s, Mapping) and s.get("status") != NOT_COMPUTABLE]
+    rows = [s for s in rows if "label" in s or "interval_s" in s]
+    if not rows:
+        return {"status": NOT_COMPUTABLE, "reason": "no stall samples"}
+    out: dict[str, Any] = {"samples": len(rows)}
+    for name in ("runq_wait_share", "allocstall_per_s", "pgscan_direct_per_s"):
+        out[name] = _stall_stats([float(v) for v in (_num(s.get(name)) for s in rows) if v is not None])
+    busy = []
+    for s in rows:
+        shares = [_num(d.get("busy_share")) for d in (s.get("disks") or {}).values() if isinstance(d, Mapping)]
+        shares = [b for b in shares if b is not None]
+        if shares:
+            busy.append(max(shares))
+    out["max_disk_busy_share"] = _stall_stats(busy)
+    return out
+
+
 def hardware_summary(samples: Iterable[Mapping[str, Any]], *, mem_total_mib: float, useful_outcomes: int,
-                     load: Mapping[str, Any] | None) -> dict[str, Any]:
+                     load: Mapping[str, Any] | None,
+                     stall_samples: Iterable[Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """Peak RAM and joules per useful outcome from `{t, mem_available_mib, watts}` samples.
 
     `load` records what was running while sampling (for v1: six residents plus the kiosk). Energy is
     the trapezoid integral of INA3221 watts over time and needs two or more samples with watts.
+    `stall_samples` are lines from `python -m noema_orin.stall_measures sample` (D-144); they add `stall` and
+    leave `label` as it was.
     """
     rows = sorted((s for s in samples if isinstance(s.get("t"), (int, float))), key=lambda s: s["t"])
     mems = [float(s["mem_available_mib"]) for s in rows if isinstance(s.get("mem_available_mib"), (int, float))]
@@ -384,7 +414,7 @@ def hardware_summary(samples: Iterable[Mapping[str, Any]], *, mem_total_mib: flo
         energy = {"status": NOT_COMPUTABLE, "reason": "fewer than two INA3221 power samples"}
     computed = peak["status"] == OBSERVED or energy["status"] == OBSERVED
     return {"label": OBSERVED if computed else NOT_COMPUTABLE, "load": dict(load) if load else None,
-            "peak_ram": peak, "energy": energy}
+            "peak_ram": peak, "energy": energy, "stall": _stall_summary(stall_samples)}
 
 
 # ---------------------------------------------------------------------------- rubric

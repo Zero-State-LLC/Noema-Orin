@@ -200,3 +200,5 @@ Check the deadlines first. Without the scheduler a local turn call may take up t
 2 s from queueing to answer. If the measured p95 of a local turn call is above that, most turns will abstain, so
 set `NOEMA_SCHED_TURN_DEADLINE_S` (and `SURVIVAL`) from the measurement. These are starting values, and R10's
 bake-off re-derives them. After enabling, watch `DEADLINE_MISSED` in the summary.
+
+- Per-call stall measures (D-144): each finished row carries a `stall` column, and `summarize` reports it per class. See [STALL-MEASURES.md](STALL-MEASURES.md).

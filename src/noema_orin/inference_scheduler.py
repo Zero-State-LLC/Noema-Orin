@@ -13,6 +13,7 @@ module never touches the store and behaves exactly as T-2 shipped it.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import sqlite3
@@ -24,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from . import stall_measures
 from .admission_signals import AMBER, PRIORITY_CLASSES, admits
 
 CLASS_ORDER = PRIORITY_CLASSES  # survival, turn, goal, speech, reflection, batch: highest first
@@ -54,6 +56,7 @@ CREATE TABLE IF NOT EXISTS sched_v1 (
 CREATE INDEX IF NOT EXISTS sched_v1_state ON sched_v1 (state, rank, enqueued);
 CREATE INDEX IF NOT EXISTS sched_v1_enqueued ON sched_v1 (enqueued);
 """
+_DEFAULT_PROBE: Any = object()  # D-144: `stall_probe` default, resolved at construction
 
 
 class SchedulerAbstain(RuntimeError):
@@ -118,7 +121,8 @@ class InferenceScheduler:
                  limits: Mapping[str, ClassLimit] | None = None,
                  poll_s: float = 0.02, grace_s: float = 5.0, retain_s: float = 86400.0,
                  admission_ttl_s: float = 1.0, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep, receipts: Any = None) -> None:
+                 sleep: Callable[[float], None] = time.sleep, receipts: Any = None,
+                 stall_probe: Callable[[], Any] | None = _DEFAULT_PROBE) -> None:
         self.db_path = Path(db_path)
         self.member = str(member)
         self._admission = admission
@@ -132,6 +136,9 @@ class InferenceScheduler:
         self._level_cache: tuple[float, str] | None = None
         self._ready = False
         self._receipts = receipts  # T-13 (D-141): an `inference_receipts.SchedulerReceipts`, or None (flag off)
+        if stall_probe is _DEFAULT_PROBE:  # D-144: named stall measures, where the kernel offers them
+            stall_probe = stall_measures.snapshot if stall_measures.default_available() else None
+        self._stall_probe = stall_probe
 
     # -- storage ---------------------------------------------------------------------------------------------
     def _open(self) -> sqlite3.Connection:
@@ -147,6 +154,14 @@ class InferenceScheduler:
                         if con.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
                             con.execute("PRAGMA journal_mode=WAL")
                         con.executescript(_SCHEMA)
+                        # D-144: the `stall` column is added to databases created before it. Two processes can
+                        # race here, so a lost race ("duplicate column name") is success. _SCHEMA stays as it was.
+                        if "stall" not in [r[1] for r in con.execute("PRAGMA table_info(sched_v1)")]:
+                            try:
+                                con.execute("ALTER TABLE sched_v1 ADD COLUMN stall TEXT")
+                            except sqlite3.OperationalError as exc:
+                                if "duplicate column name" not in str(exc):
+                                    raise
                     break
                 except sqlite3.OperationalError as exc:
                     if "locked" not in str(exc) and "busy" not in str(exc) or attempt == 49:
@@ -169,9 +184,28 @@ class InferenceScheduler:
         self._level_cache = (now, level)
         return level
 
-    def _finish(self, con: sqlite3.Connection, row_id: str, state: str, reason: str | None) -> None:
-        con.execute("UPDATE sched_v1 SET state=?, reason=?, finished=?, held=0 WHERE id=?",
-                    (state, reason, self._clock(), row_id))
+    def _stall_snapshot(self) -> Any:
+        """Best effort: any probe failure is None, and never touches the call."""
+        if self._stall_probe is None:
+            return None
+        try:
+            return self._stall_probe()
+        except Exception:
+            return None
+
+    def _stall_json(self, first: Any) -> str | None:
+        """The reduced measures from `first` to now as JSON, or None (no probe, or the probe raised)."""
+        if self._stall_probe is None:
+            return None
+        try:
+            return json.dumps(stall_measures.reduce(first, self._stall_probe()))
+        except Exception:
+            return None
+
+    def _finish(self, con: sqlite3.Connection, row_id: str, state: str, reason: str | None,
+                stall: str | None = None) -> None:
+        con.execute("UPDATE sched_v1 SET state=?, reason=?, finished=?, held=0, stall=? WHERE id=?",
+                    (state, reason, self._clock(), stall, row_id))
 
     def _reap(self, con: sqlite3.Connection, now: float) -> None:
         if self._receipts is not None:
@@ -217,6 +251,7 @@ class InferenceScheduler:
                         "VALUES (?, ?, ?, ?, ?, 'QUEUED', ?, ?)",
                         (row_id, self.member, cls, rank, os.getpid(), now, deadline))
             con.execute("COMMIT")
+            stall_first = self._stall_snapshot()
             held = False
             while True:
                 now = self._clock()
@@ -227,30 +262,32 @@ class InferenceScheduler:
                     held = not admitted
                     con.execute("UPDATE sched_v1 SET held=? WHERE id=?", (int(held), row_id))
                 if now >= deadline:
-                    self._finish(con, row_id, "DEADLINE_MISSED", "not_admitted" if held else "queued")
+                    self._finish(con, row_id, "DEADLINE_MISSED", "not_admitted" if held else "queued",
+                                 self._stall_json(stall_first))
                     raise SchedulerAbstain("deadline_missed", cls)
                 if admitted and self._try_start(con, row_id, now):
                     break
                 self._sleep(self._poll_s)
             if self._receipts is not None:
-                return self._run_receipted(con, row_id, cls, deadline, cap, llama_request)
+                return self._run_receipted(con, row_id, cls, deadline, cap, llama_request, stall_first)
             remaining = deadline - self._clock()
             try:
                 result = call(max(0.001, remaining), cap)
             except BaseException as exc:
-                self._finish(con, row_id, "CALL_ERROR", type(exc).__name__)
+                self._finish(con, row_id, "CALL_ERROR", type(exc).__name__, self._stall_json(stall_first))
                 raise
             if self._clock() > deadline:
-                self._finish(con, row_id, "DEADLINE_MISSED", "late")
+                self._finish(con, row_id, "DEADLINE_MISSED", "late", self._stall_json(stall_first))
                 raise SchedulerAbstain("deadline_missed", cls)
-            self._finish(con, row_id, "DONE" if result is not None else "NO_RESULT", None)
+            self._finish(con, row_id, "DONE" if result is not None else "NO_RESULT", None,
+                         self._stall_json(stall_first))
             return result
 
     def _run_receipted(self, con: sqlite3.Connection, row_id: str, cls: str, deadline: float, cap: int,
-                       llama_request: Mapping[str, Any] | None) -> Any:
+                       llama_request: Mapping[str, Any] | None, stall_first: Any = None) -> Any:
         """T-13 (D-141): the call holds this row's slot and one #337 receipt; it never runs unreceipted."""
         if llama_request is None:
-            self._finish(con, row_id, "CALL_ERROR", "receipt_unavailable")
+            self._finish(con, row_id, "CALL_ERROR", "receipt_unavailable", self._stall_json(stall_first))
             raise SchedulerAbstain("receipt_unavailable", cls)
         remaining = max(0.001, deadline - self._clock())
         try:
@@ -261,22 +298,24 @@ class InferenceScheduler:
                        "timeout": max(0.001, min(float(llama_request.get("timeout", remaining)), remaining))}
             outcome = self._receipts.execute(self.member, row_id, request, timeout=remaining)
         except BaseException as exc:
-            self._finish(con, row_id, "CALL_ERROR", type(exc).__name__)
+            self._finish(con, row_id, "CALL_ERROR", type(exc).__name__, self._stall_json(stall_first))
             raise
         if outcome.abstain is not None:
             if outcome.abstain == "deadline_missed":
-                self._finish(con, row_id, "DEADLINE_MISSED", "late")
+                self._finish(con, row_id, "DEADLINE_MISSED", "late", self._stall_json(stall_first))
             else:
-                self._finish(con, row_id, "CALL_ERROR", outcome.abstain)
+                self._finish(con, row_id, "CALL_ERROR", outcome.abstain, self._stall_json(stall_first))
             raise SchedulerAbstain(outcome.abstain, cls)
         if outcome.receipt == "COMPLETED":
             if self._clock() > deadline:
-                self._finish(con, row_id, "DEADLINE_MISSED", "late")  # the receipt stays COMPLETED: it did run
+                # the receipt stays COMPLETED: it did run
+                self._finish(con, row_id, "DEADLINE_MISSED", "late", self._stall_json(stall_first))
                 raise SchedulerAbstain("deadline_missed", cls)
-            self._finish(con, row_id, "DONE" if outcome.result is not None else "NO_RESULT", None)
+            self._finish(con, row_id, "DONE" if outcome.result is not None else "NO_RESULT", None,
+                         self._stall_json(stall_first))
             return outcome.result
         # CANCELLED_EXECUTION_ENDED or FAILED with its worker gone: no answer, as a failed call returned before.
-        self._finish(con, row_id, "NO_RESULT", outcome.reason)
+        self._finish(con, row_id, "NO_RESULT", outcome.reason, self._stall_json(stall_first))
         return None
 
     def _try_start(self, con: sqlite3.Connection, row_id: str, now: float) -> bool:
@@ -384,6 +423,90 @@ def _p95(values: list[float]) -> float | None:
     return round(ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)], 1)
 
 
+_STALL_MIN = 5  # D-144: fewer values than this is NOT_COMPUTABLE
+_STALL_MEASURES = ("runq_wait_share", "allocstall_per_s", "pgscan_direct_per_s", "max_disk_busy_share")
+
+
+def _nearest_rank(ordered: list[float], q: float) -> float:
+    return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
+
+
+def _ranks(values: list[float]) -> list[float]:
+    """1-based ranks, ties sharing the average of the ranks they span."""
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[order[k]] = (i + j) / 2.0 + 1.0
+        i = j + 1
+    return ranks
+
+
+def _spearman(xs: list[float], ys: list[float]) -> float | str:
+    """Spearman's rho (average ranks, then Pearson). NOT_COMPUTABLE under 5 pairs or with zero variance."""
+    if len(xs) != len(ys) or len(xs) < _STALL_MIN:
+        return "NOT_COMPUTABLE"
+    rx, ry = _ranks(xs), _ranks(ys)
+    mx, my = sum(rx) / len(rx), sum(ry) / len(ry)
+    sxx = sum((a - mx) ** 2 for a in rx)
+    syy = sum((b - my) ** 2 for b in ry)
+    if sxx == 0 or syy == 0:
+        return "NOT_COMPUTABLE"
+    return round(sum((a - mx) * (b - my) for a, b in zip(rx, ry)) / math.sqrt(sxx * syy), 4)
+
+
+def _stall_values(raw: str | None) -> dict[str, float | None] | None:
+    """The four summarised measures from one stored stall JSON, or None when it is absent or not computable."""
+    if raw is None:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("status") == "NOT_COMPUTABLE":
+        return None
+
+    def num(v: Any) -> float | None:
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    busy = [num(d.get("busy_share")) for d in (data.get("disks") or {}).values() if isinstance(d, dict)]
+    busy = [b for b in busy if b is not None]
+    return {"runq_wait_share": num(data.get("runq_wait_share")), "allocstall_per_s": num(data.get("allocstall_per_s")),
+            "pgscan_direct_per_s": num(data.get("pgscan_direct_per_s")),
+            "max_disk_busy_share": max(busy) if busy else None}
+
+
+def _stall_summary(rows: list[tuple]) -> dict[str, Any]:
+    """rows: (state, enqueued, started, finished, stall) of finished rows in one class (D-144, INFERRED)."""
+    measured = []
+    for state, enqueued, started, finished, raw in rows:
+        values = _stall_values(raw)
+        if values is not None and finished is not None:
+            measured.append((state, enqueued, started, finished, values))
+    out: dict[str, Any] = {"label": "INFERRED", "measured": len(measured)}
+    for name in _STALL_MEASURES:
+        have = [m for m in measured if m[4][name] is not None]
+        vals = sorted(m[4][name] for m in have)
+        entry: dict[str, Any] = {"p50": "NOT_COMPUTABLE", "p95": "NOT_COMPUTABLE"}
+        if len(vals) >= _STALL_MIN:
+            entry = {"p50": round(_nearest_rank(vals, 0.5), 4), "p95": round(_nearest_rank(vals, 0.95), 4)}
+        timed = [m for m in have if m[2] is not None]
+        entry["spearman"] = {
+            "total_latency": _spearman([m[4][name] for m in have], [m[3] - m[1] for m in have]),
+            "running_time": _spearman([m[4][name] for m in timed], [m[3] - m[2] for m in timed])}
+        out[name] = entry
+    by_outcome: dict[str, Any] = {}
+    for state in ("DEADLINE_MISSED", "DONE"):
+        vals = [m[4]["runq_wait_share"] for m in measured if m[0] == state and m[4]["runq_wait_share"] is not None]
+        by_outcome[state] = round(sum(vals) / len(vals), 4) if len(vals) >= _STALL_MIN else "NOT_COMPUTABLE"
+    out["by_outcome"] = by_outcome
+    return out
+
+
 def summarize(db_path: str | os.PathLike, *, window_s: float = DEFAULT_WINDOW_S, now: float | None = None) -> dict:
     """Queue depth, the running call, state counts, p95 wait and Jain's index over a rolling window."""
     now = time.time() if now is None else float(now)
@@ -395,8 +518,10 @@ def summarize(db_path: str | os.PathLike, *, window_s: float = DEFAULT_WINDOW_S,
         out["reason"] = "no_scheduler_db"
         return out
     with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)) as con:
-        rows = con.execute("SELECT member, cls, state, enqueued, started, reason FROM sched_v1 "
-                           "WHERE enqueued >= ? OR state IN ('QUEUED', 'RUNNING')", (now - window_s,)).fetchall()
+        has_stall = "stall" in [r[1] for r in con.execute("PRAGMA table_info(sched_v1)")]  # D-144: old DBs lack it
+        rows = con.execute("SELECT member, cls, state, enqueued, started, reason, finished, %s FROM sched_v1 "
+                           "WHERE enqueued >= ? OR state IN ('QUEUED', 'RUNNING')" % ("stall" if has_stall else "NULL"),
+                           (now - window_s,)).fetchall()
     out["status"] = "OBSERVED"
     per_class: dict[str, dict[str, Counter]] = defaultdict(lambda: {"requested": Counter(), "done": Counter()})
     overall = {"requested": Counter(), "done": Counter()}
@@ -415,13 +540,14 @@ def summarize(db_path: str | os.PathLike, *, window_s: float = DEFAULT_WINDOW_S,
             "queued": sum(1 for r in mine if r[2] == "QUEUED"),
             "p95_wait_ms": _p95([(r[4] - r[3]) * 1000.0 for r in mine if r[4] is not None and cls in CLASS_ORDER]),
             "jain_service_ratio": _jain([stats["done"][m] / n for m, n in stats["requested"].items()]),
+            "stall": _stall_summary([(r[2], r[3], r[4], r[6], r[7]) for r in finished]),
         }
     for member, n in sorted(overall["requested"].items()):
         out["residents"][member] = {"requested": n, "done": overall["done"][member]}
     out["jain_service_ratio"] = _jain([overall["done"][m] / n for m, n in overall["requested"].items()])
     running = [r for r in rows if r[2] == "RUNNING"]
     if running:
-        member, cls, _state, enqueued, started, _ = running[0]
+        member, cls, _state, enqueued, started, *_ = running[0]
         out["running"] = {"member": member, "class": cls, "running_ms": round((now - (started or enqueued)) * 1000.0)}
     return out
 

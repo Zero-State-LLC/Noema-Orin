@@ -18,16 +18,15 @@
       "next": "NEXT.md step 3, observation only, right after step 2's deploy (about 2026-12-10 21:00Z). D-136 makes refused SUPPLY messages readable, so m02's presence race can be OBSERVED rather than INFERRED."
     },
     {
-      "id": "336-psi",
+      "id": "stall-measures",
       "issue": 336,
-      "closes_when": "PSI only with a qualified CONFIG_PSI=y BSP kernel.",
-      "status": "NOT_COMPUTABLE",
-      "cause": "The stock L4T R39.2.2 kernel 6.8.12-1029-tegra is built without CONFIG_PSI, and /proc/pressure is absent (OBSERVED 2026-12-06 and 2026-12-08).",
+      "closes_when": "Named stall measures (D-144) qualified on the target against call latency; this replaces PSI, which stock R39.2.2 lacks and no spare board can qualify.",
+      "status": "PENDING",
       "evidence": [
-        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md",
-        "docs/evidence/BOX-VERIFICATION-2026-12-08.md"
+        "docs/agency/STALL-MEASURES.md",
+        "docs/handoff/NO-SPARE-BOARD-BRIEF.md"
       ],
-      "gate": "A PSI kernel needs a spare non-resident board (#336); D-140 does not cover reflashing the residents' Orin."
+      "next": "Flag 1's 24 h window (the summary at +24 h with --window-s 86400) and the T-9 window (the sampler beside tegrastats). Each measure keeps its own name; none is PSI."
     },
     {
       "id": "336-substitute-admission",
