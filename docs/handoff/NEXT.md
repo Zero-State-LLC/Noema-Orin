@@ -6,7 +6,7 @@ Updated 2026-12-09. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 
 This plan was read from the LCA Roadmap board (org project 18) and this repo's open issues on 2026-12-09 at 01:45Z. Before that day, none of this repo's 12 open issues were on the board; now each one is, with Status, Priority, Workstream, the `M3-Orin-Agency` milestone and Blocker Class. Adding them also brought their 18 closed sub-issues onto the board, through the board's sub-issue workflow: CW-1 and CW-2, T-1 to T-11 except T-9, C1 to C5, and T1. Those are marked Done. The board's other open items are Noema-Specs `ready-for-human` work: the PSR-1 cohort, tier-3 enrollment, the natural-play evidence pack and the STUDY gate (#321, #362, #363, #383 and #421 to #423). None of those is this repo's to do while G-003 stays `BLOCKED`.
 
-The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and the agent work below. Steps 3 to 5 each need one yes from the owner before they start. At the earliest, the phase takes about a week: CW-3 needs two days, and step 3 and each of the four flags need a 24 h window.
+The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and the agent work below. Step 3 is observation only. Steps 4 and 5 need the owner's yes, item by item, before they start. At the earliest, the phase takes about a week: CW-3 needs two days, and step 3 and each of the four flags need a 24 h window.
 
 | Step | What | Issues | Starts | Gate | Done when |
 |---|---|---|---|---|---|
