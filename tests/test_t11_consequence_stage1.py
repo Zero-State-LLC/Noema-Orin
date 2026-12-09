@@ -12,7 +12,7 @@ import unittest
 
 from noema_orin.consequence import ConsequenceModel, REJECT_AT, features
 from noema_orin.consequence_eval import (
-    UNOBSERVED, EvaluationTurn, combine_reports, evaluate, free_labels, load_observed, model_view)
+    UNOBSERVED, EvaluationTurn, combine_reports, evaluate, free_labels, load_observed, log_summary, model_view)
 
 SELF, WORLD = 'p-self-MARKER', 'w-world-MARKER'
 SCOPE = (UNOBSERVED, WORLD, UNOBSERVED, UNOBSERVED, UNOBSERVED, SELF)
@@ -75,6 +75,17 @@ class FreeLabelTests(unittest.TestCase):
             self.assertEqual(outcome['failure'], 'PREFLIGHT_BLOCK')
             self.assertEqual(features(o, action['action'], action['target_id'])[1], 'unavailable')
 
+    def test_each_resource_offer_is_its_own_label(self):
+        # The engine lists SUPPLY energy before SUPPLY storage for the same Player. A blocked storage
+        # offer is not shadowed by the energy one, and each label carries the resource that keys it.
+        o = obs(aff('SUPPLY', True, target_id='p-other', resource='energy', acting_for='org-1'),
+                aff('SUPPLY', False, target_id='p-other', resource='storage', acting_for='org-1'))
+        labels = free_labels(o)
+        self.assertEqual([(a['action'], a['target_id'], a['arguments']) for a, _ in labels],
+                         [('SUPPLY', 'p-other', {'resource': 'storage', 'acting_for': 'org-1'})])
+        action = labels[0][0]
+        self.assertEqual(features(o, action['action'], action['target_id'], action['arguments'])[1], 'unavailable')
+
     def test_no_labels_from_a_malformed_observation(self):
         self.assertEqual(free_labels({}), [])
         self.assertEqual(free_labels({'affordances': 'x'}), [])
@@ -96,6 +107,14 @@ class ModelViewTests(unittest.TestCase):
             self.assertEqual(features(view, a['action'], a['target_id']), features(o, a['action'], a['target_id']))
             self.assertEqual([features(view, x['action'], x['target_id']) for x, _ in free_labels(view)],
                              [features(o, x['action'], x['target_id']) for x, _ in free_labels(o)])
+
+    def test_view_keeps_the_offer_keys_that_tell_offers_apart(self):
+        o = obs(aff('SUPPLY', False, target_id='p-other', resource='energy'),
+                aff('SUPPLY', True, target_id='p-other', resource='storage'))
+        a = {'action': 'SUPPLY', 'target_id': 'p-other', 'arguments': {'resource': 'storage'}}
+        view = model_view(o, a)
+        self.assertEqual(features(view, 'SUPPLY', 'p-other', a['arguments'])[1], 'available')
+        self.assertEqual(features(view, 'SUPPLY', 'p-other', a['arguments']), features(o, 'SUPPLY', 'p-other', a['arguments']))
 
     def test_model_fitted_on_views_predicts_like_the_full_model(self):
         rows = self.rows() * 6
@@ -224,6 +243,20 @@ class LoadObservedTests(unittest.TestCase):
             self.assertEqual(first.labelled[2]['resources'], first.labelled[0]['resources'])
             self.assertIsNone(rows[11].labelled[2])  # a session's last turn has no next observation
             self.assertIsNone(rows[13].labelled[3])  # two receipts for one turn: unknown, never guessed
+
+    def test_a_logged_command_keeps_its_offer_keys_and_no_other_argument(self):
+        # 2026-12-09: the reader kept action and target only, so the report keyed m02's SUPPLY storage
+        # by the energy offer listed before it, whatever the model's matcher did.
+        o = obs(aff('SUPPLY', False, target_id='p-other', resource='energy'),
+                aff('SUPPLY', True, target_id='p-other', resource='storage'), entities=('p-other',))
+        a = {'action': 'SUPPLY', 'target_id': 'p-other', 'arguments': {'resource': 'storage', 'notice': 'says hello'}}
+        with tempfile.TemporaryDirectory() as directory:
+            mind = Path(directory)
+            write_mind(mind, [('c' * 12, 1, [(o, a, OK), (o, a, NO)])])
+            rows = load_observed(mind)
+        self.assertEqual(rows[0].labelled[1], {'action': 'SUPPLY', 'target_id': 'p-other',
+                                               'arguments': {'resource': 'storage'}})
+        self.assertEqual(log_summary(rows)['chosen_advertised'], {'available': 2})
 
     def test_report_on_views_equals_report_on_full_rows(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -29,7 +29,7 @@ from pathlib import Path
 import re
 from typing import Any, Iterable, Mapping
 
-from .consequence import BUDGETS, features
+from .consequence import BUDGETS, _arguments_of, features
 from .transitions import OUTCOME_KIND, SCHEMA_VERSION, _rows, about_action
 
 KIND = "accepted_transition"
@@ -222,7 +222,7 @@ def _model_key(obs: Any, action: Any, stripper: _Stripper) -> list | None:
     """The consequence model's context key, computed on the raw row and then cleaned like the rest."""
     if not isinstance(obs, Mapping) or not isinstance(action, Mapping):
         return None
-    key = list(features(obs, str(action.get("action") or ""), action.get("target_id")))
+    key = list(features(obs, str(action.get("action") or ""), action.get("target_id"), _arguments_of(action)))
     key[0] = stripper.token(key[0])
     if key[4] != "?":
         key[4] = stripper.ident(key[4], _world_ids(obs))

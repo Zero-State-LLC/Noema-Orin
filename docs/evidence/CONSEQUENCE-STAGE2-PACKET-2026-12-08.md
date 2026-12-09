@@ -7,6 +7,15 @@ T-11 (#404), R12 of the v1 SPEC (#393). This packet reads the Stage 1 report on 
 - **How to read the confusion.** At the shadow's existing `REJECT_AT` (0.5), a veto turns each `tp` into a saved turn and each `fp` into a good action blocked. `fn` and `refused_abstained` are refusals the veto would not catch. **Preventable share** is tp ÷ all known refusals in the holdout. **False-veto share** is fp ÷ known accepted turns.
 - **Recommendation, in one line:** do not veto yet. Keep Stage 2 gated, and fix the two measurable sources of refusals at their source first (options C and D).
 
+## Correction, 2026-12-09 (D-137)
+
+Two findings in this packet came from a matcher bug, since fixed (D-137 and the note in the [Stage 1 report](CONSEQUENCE-STAGE1-2026-12-08.md)). The model keyed m02's `SUPPLY storage` turns by the energy offer listed before the storage offer, and the storage offer was available in every case. The packet's text below is left as written. Read it with these corrections:
+
+- **"What free labels add."** With the fix, free labels change nothing, not "one verb, one member". The 564 turns that chose an action advertised unavailable are 328 restricted-route `MOVE`s on 2026-12-05 in the retained logs, and `04f29a1` already handles those. m02's SUPPLY turns were never advertised unavailable.
+- **Option B (veto SUPPLY on m02 with free labels).** At 25% it would save 6 refusals, block 6 accepted SUPPLY turns and miss 7, not 13, 11 and 0. At 50% it is unchanged: 64 saved, 35 blocked. m02's SUPPLY refusals are a timing race: the recipient left before the supply landed (#355, NEXT.md). A key that cannot see the recipient leaving cannot predict that.
+- **Option C (fix at the source).** Done: nothing is left to fix. The real cases are the 12-05 `MOVE`s, already handled by `04f29a1`.
+- **The recommendation stands, and more firmly:** do not veto yet.
+
 ## What a veto would have done
 
 On held-out turns, at `REJECT_AT` 0.5, for six residents. `maint`'s log is 1.5 h old, so it is not computable at 25% (`INFERRED`; tables in the [Stage 1 report](CONSEQUENCE-STAGE1-2026-12-08.md)).

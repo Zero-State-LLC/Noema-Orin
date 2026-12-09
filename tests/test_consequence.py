@@ -453,3 +453,38 @@ class WorldLevelFailureTests(unittest.TestCase):
             for energy in range(8):
                 self.assertEqual(live.predict(_obs(energy), _act("REPAIR", "e.relay")),
                                  refit.predict(_obs(energy), _act("REPAIR", "e.relay")), energy)
+
+
+def _supply_obs(energy_ok=False, storage_ok=True):
+    """The engine offers SUPPLY once per resource for each Player here (actions.ts), energy first."""
+    offer = {"action": "SUPPLY", "target_id": "p.other", "acting_for": "org.1", "office_id": "off.1"}
+    return _obs(entities=("p.other",), affordances=[
+        {**offer, "resource": "energy", "available": energy_ok},
+        {**offer, "resource": "storage", "available": storage_ok}])
+
+
+def _supply(resource):
+    return {"action": "SUPPLY", "target_id": "p.other",
+            "arguments": {"resource": resource, "acting_for": "org.1", "office_id": "off.1", "amount": 1}}
+
+
+class OfferMatchTests(unittest.TestCase):
+    """2026-12-09: m02's 172 SUPPLY storage turns read "advertised unavailable" from the energy offer."""
+
+    def test_a_command_is_keyed_by_the_offer_for_its_resource(self):
+        obs = _supply_obs()
+        self.assertEqual(features(obs, "SUPPLY", "p.other", {"resource": "storage"})[1], "available")
+        self.assertEqual(features(obs, "SUPPLY", "p.other", {"resource": "energy"})[1], "unavailable")
+        # Without arguments, or with none that tell the offers apart, the first match still wins.
+        self.assertEqual(features(obs, "SUPPLY", "p.other")[1], "unavailable")
+        self.assertEqual(features(obs, "SUPPLY", "p.other", {"amount": 1})[1], "unavailable")
+
+    def test_fitting_and_predicting_use_the_command_arguments(self):
+        model = ConsequenceModel(min_support=3)
+        for _ in range(6):
+            model.observe(_supply_obs(), _supply("storage"), _supply_obs(), OK)
+        self.assertEqual(model.predict(_supply_obs(), _supply("storage"))["label"], "INFERRED")
+        proposal = SimpleNamespace(action="SUPPLY", target_id="p.other", arguments=_supply("storage")["arguments"])
+        self.assertEqual(model.predict(_supply_obs(), proposal)["label"], "INFERRED")
+        # The energy offer is unavailable: a different key, never seen, so no estimate.
+        self.assertEqual(model.predict(_supply_obs(), _supply("energy"))["label"], NOT_COMPUTABLE)

@@ -19,7 +19,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
 
 1. **Done in source (D-136): refused outcome rows keep the world's message.** m02's SUPPLY race (#355) was `INFERRED` only because the message was missing. The message is in the private transition log only, not the turn line, which stays codes only. It reaches the Orin with step 2's deploy. After that, count refusals by verb, code and message on the Orin.
-2. **Find why residents submit actions the observation already marks unavailable,** and fix it with fixtures. These were 498 refusals in the T-11 Stage 1 report.
+2. **Done (D-137): why residents submit actions the observation already marks unavailable.** With the scoring fixed, the only cases in the retained logs are 328 restricted-route `MOVE`s on 2026-12-05, already handled by `04f29a1`; none since. m02's 172 `SUPPLY storage` turns had been scored against the energy offer. The fix to the consequence model's matcher reaches the Orin with step 2. It also corrects the T-11 reports (see T-11 below).
 3. **Add a T-9 harness mode that replays goal boundaries,** so a candidate model's GoalProposal validity can be scored offline.
 4. **Diagnose the `MOVE_REJECTED` burst of 12-03 to 12-05,** read-only.
 5. **Draft the T-12 bundle skeleton** with today's statuses.
@@ -115,8 +115,8 @@ Not in this batch:
   5. **T-11. Done (#404).** The code is merged (#438, `9f4511b`). The [Stage 1 report](../evidence/CONSEQUENCE-STAGE1-2026-12-08.md) ran read-only on all seven Controllers. The [Stage 2 packet](../evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md) takes no decision and recommends "do not veto yet".
      - **What the numbers show.** Refusals were a `MOVE_REJECTED` burst on 12-03 to 12-05 (4,254 of 4,451). Since 12-06 they are 0.5% of labelled turns.
      - **A veto would do harm.** At `REJECT_AT` 0.5 on the newest 25% of sessions it would catch 10 refusals and block 59 accepted actions.
-     - **Free labels change one thing:** SUPPLY on m02.
-     - **Agent follow-ups, not gated by D-080.** Find why residents submit actions already advertised unavailable (498 refusals); this is a Controller fix, deployed under the normal rules. Diagnose the burst, read-only.
+     - **Free labels change one thing:** SUPPLY on m02. **Corrected 2026-12-09 (D-137):** this came from a matcher bug that keyed `SUPPLY storage` by the energy offer; both reports carry a dated note.
+     - **Agent follow-ups, not gated by D-080.** Find why residents submit actions already advertised unavailable (498 refusals): done 2026-12-09 (D-137), see the next-phase agent work item 2. Diagnose the burst, read-only.
      - **Owner gates.** Stage 2 itself. Training on the stripped export, or running a model trained on it (R12).
      - **Left for a separate decision.** Running the export on live data, and moving its file off the Orin. This slice kept the export to code.
   6. **T-9.** A reduced, corrected batch. Production already runs a q8_0 KV cache, and `nsys` is installed.

@@ -24,7 +24,7 @@ from pathlib import Path
 import re
 
 from .consequence import (BUDGETS, ConsequenceModel, DEFAULT_MAX_KEYS, NOT_COMPUTABLE, REJECT_AT,
-                          _action_of, _affordance, features)
+                          OFFER_KEYS, _action_of, _affordance, _arguments_of, features)
 from .transitions import (LIVE_NAME, SCHEMA_VERSION, OUTCOME_KIND, _SEGMENT_RE, _rows, about_action,
                           iter_labelled)
 
@@ -41,7 +41,7 @@ UNOBSERVED = 'UNOBSERVED'
 SCOPE_FIELDS = ('profile', 'world_id', 'genesis_id', 'protocol_version', 'controller_id', 'self')
 PREFLIGHT_FAILURE = 'PREFLIGHT_BLOCK'
 CONFUSION_FIELDS = ('tp', 'fp', 'fn', 'tn', 'refused_known', 'refused_abstained', 'accepted_known')
-_AFFORDANCE_FIELDS = ('action', 'verb', 'operation', 'target_id', 'target', 'available', 'requires')
+_AFFORDANCE_FIELDS = ('action', 'verb', 'operation', 'target_id', 'target', 'available', 'requires') + OFFER_KEYS
 _CODE_RE = re.compile(r'^[A-Z][A-Z0-9_]{1,40}$')
 _REASON_RE = re.compile(r'^[a-z_]{1,64}$')
 
@@ -373,7 +373,9 @@ def free_labels(obs):
     key reads its stated requirements as unmet, else `INVALID_PROPOSAL`; both are
     INFERRED and carry `failure: PREFLIGHT_BLOCK`. A block is skipped when the model
     could not key it to this affordance: a non-string target, or an earlier
-    affordance for the same command that would shadow it.
+    affordance for the same command and the same offer keys (`OFFER_KEYS`) that
+    would shadow it. Each label's action carries the offer keys as its arguments,
+    so SUPPLY storage is keyed by the storage offer, not the energy one before it.
     """
     out = []
     affordances = obs.get('affordances') if isinstance(obs, dict) else None
@@ -386,10 +388,11 @@ def free_labels(obs):
             continue
         if target is not None and not isinstance(target, str):
             continue
-        if _affordance(obs, name, target) is not aff:
+        offer = {k: aff[k] for k in OFFER_KEYS if k in aff}
+        if _affordance(obs, name, target, offer) is not aff:
             continue
-        code = 'BUDGET_EXCEEDED' if features(obs, name, target)[2] == 'unmet' else 'INVALID_PROPOSAL'
-        out.append(({'action': name, 'target_id': target},
+        code = 'BUDGET_EXCEEDED' if features(obs, name, target, offer)[2] == 'unmet' else 'INVALID_PROPOSAL'
+        out.append(({'action': name, 'target_id': target, 'arguments': offer},
                     {'ok': False, 'code': code, 'failure': PREFLIGHT_FAILURE}))
     return out
 
@@ -493,6 +496,18 @@ def _snapshot_rows(mind, newest_segments):
             stream.close()
 
 
+def _lean_action(action):
+    """A logged command with only what the model reads: action, target and the offer keys among its arguments."""
+    if not isinstance(action, dict):
+        return action
+    lean = {k: action.get(k) for k in ('action', 'target_id')}
+    arguments = action.get('arguments')
+    offer = {k: arguments[k] for k in OFFER_KEYS if k in arguments} if isinstance(arguments, dict) else {}
+    if offer:
+        lean['arguments'] = offer
+    return lean
+
+
 def load_observed(mind, *, newest_segments=None, max_rows=MAX_ROWS):
     """Stream one Controller's log into `EvaluationTurn`s whose observations are `model_view`s.
 
@@ -529,8 +544,7 @@ def load_observed(mind, *, newest_segments=None, max_rows=MAX_ROWS):
             if len(receipts) > max_rows:
                 raise ValueError('input_bound')
             continue
-        action = row.get('action')
-        action = {k: action.get(k) for k in ('action', 'target_id')} if isinstance(action, dict) else action
+        action = _lean_action(row.get('action'))
         entry = (row.get('session'), row.get('turn'), row.get('ts'), row.get('v'), row.get('obs'), action)
         if prev is not None:
             follows = entry[0] == prev[0] and isinstance(prev[1], int) and entry[1] == prev[1] + 1
@@ -557,7 +571,7 @@ def log_summary(rows):
         obs, action, _after, outcome = row.labelled
         out['turns'] += 1
         name, target = _action_of(action) if isinstance(action, dict) else ('', None)
-        flag = features(obs, name, target)[1] if isinstance(obs, dict) and name else 'unknown'
+        flag = features(obs, name, target, _arguments_of(action))[1] if isinstance(obs, dict) and name else 'unknown'
         advertised[flag] += 1
         for _action, label in free_labels(obs):
             labels[label['code']] += 1
