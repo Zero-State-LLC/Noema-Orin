@@ -6,8 +6,10 @@ host. One call runs at a time; a queued higher class always starts before a lowe
 never cancelled. Each class has a deadline and a token cap. A call that misses its deadline ends and its
 caller abstains (`SchedulerAbstain`). Admission (R4, `admission_signals`) gates which classes may start.
 
-The rows are TELEMETRY, not receipts. D-129 defers the #337 terminal receipts to T-13 (#411), so this module
-never touches `TerminalReservationStore`, and its state names are not the receipt words.
+The rows are TELEMETRY, not receipts, and their state names are not the receipt words. D-129 deferred the #337
+terminal receipts to T-13 (#411, D-141): only with `NOEMA_SCHED_RECEIPTS=1` as well (default off) does a call run
+in the supervised worker under a `TerminalReservationStore` receipt (`inference_receipts`). With it off this
+module never touches the store and behaves exactly as T-2 shipped it.
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ DEFAULT_LIMITS = {"survival": (2.0, 60), "turn": (2.0, 60), "goal": (6.0, 400), 
 TERMINAL_STATES = ("DONE", "NO_RESULT", "CALL_ERROR", "DEADLINE_MISSED", "ABANDONED")
 DEFAULT_WINDOW_S = 900.0
 _FLAG = "NOEMA_INFERENCE_SCHEDULER"
+_RECEIPTS_FLAG = "NOEMA_SCHED_RECEIPTS"  # T-13 (D-141): effective only with _FLAG; default off
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sched_v1 (
@@ -115,7 +118,7 @@ class InferenceScheduler:
                  limits: Mapping[str, ClassLimit] | None = None,
                  poll_s: float = 0.02, grace_s: float = 5.0, retain_s: float = 86400.0,
                  admission_ttl_s: float = 1.0, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, receipts: Any = None) -> None:
         self.db_path = Path(db_path)
         self.member = str(member)
         self._admission = admission
@@ -128,6 +131,7 @@ class InferenceScheduler:
         self._sleep = sleep
         self._level_cache: tuple[float, str] | None = None
         self._ready = False
+        self._receipts = receipts  # T-13 (D-141): an `inference_receipts.SchedulerReceipts`, or None (flag off)
 
     # -- storage ---------------------------------------------------------------------------------------------
     def _open(self) -> sqlite3.Connection:
@@ -170,6 +174,8 @@ class InferenceScheduler:
                     (state, reason, self._clock(), row_id))
 
     def _reap(self, con: sqlite3.Connection, now: float) -> None:
+        if self._receipts is not None:
+            self._receipts.reap()  # a dead owner's receipt: released only once its worker is confirmed gone
         live = con.execute("SELECT id, pid, deadline FROM sched_v1 WHERE state IN ('QUEUED', 'RUNNING')").fetchall()
         dead = [(r[0], "owner_dead") for r in live if not _pid_alive(r[1])]
         dead += [(r[0], "lease_expired") for r in live if r[2] + self._grace_s < now and _pid_alive(r[1])]
@@ -186,11 +192,14 @@ class InferenceScheduler:
             raise
 
     # -- the queue -------------------------------------------------------------------------------------------
-    def run(self, cls: str, call: Callable[[float, int], Any], *, max_tokens: int) -> Any:
+    def run(self, cls: str, call: Callable[[float, int], Any], *, max_tokens: int,
+            llama_request: Mapping[str, Any] | None = None) -> Any:
         """Queue `call(timeout, max_tokens)` in `cls`, run it when it is this call's turn, and return its result.
 
         Raises `SchedulerAbstain` when the deadline passes first, or when the answer arrives after it.
         A call that raises is recorded as CALL_ERROR and re-raised. A None result is returned as None.
+        With receipts on (T-13), `call` is not used: `llama_request` (the `call_llama_server` keywords) runs in
+        the supervised worker under one #337 receipt, and a call without one abstains unrun.
         """
         if cls not in self.limits:
             raise ValueError(f"unknown inference class: {cls!r}")
@@ -223,6 +232,8 @@ class InferenceScheduler:
                 if admitted and self._try_start(con, row_id, now):
                     break
                 self._sleep(self._poll_s)
+            if self._receipts is not None:
+                return self._run_receipted(con, row_id, cls, deadline, cap, llama_request)
             remaining = deadline - self._clock()
             try:
                 result = call(max(0.001, remaining), cap)
@@ -234,6 +245,39 @@ class InferenceScheduler:
                 raise SchedulerAbstain("deadline_missed", cls)
             self._finish(con, row_id, "DONE" if result is not None else "NO_RESULT", None)
             return result
+
+    def _run_receipted(self, con: sqlite3.Connection, row_id: str, cls: str, deadline: float, cap: int,
+                       llama_request: Mapping[str, Any] | None) -> Any:
+        """T-13 (D-141): the call holds this row's slot and one #337 receipt; it never runs unreceipted."""
+        if llama_request is None:
+            self._finish(con, row_id, "CALL_ERROR", "receipt_unavailable")
+            raise SchedulerAbstain("receipt_unavailable", cls)
+        remaining = max(0.001, deadline - self._clock())
+        try:
+            request = {"base_url": str(llama_request["base_url"]), "model": str(llama_request["model"]),
+                       "system": str(llama_request["system"]), "user": str(llama_request["user"]),
+                       "response_format": llama_request.get("response_format"), "max_tokens": cap,
+                       "temperature": float(llama_request.get("temperature", 0.3)),
+                       "timeout": max(0.001, min(float(llama_request.get("timeout", remaining)), remaining))}
+            outcome = self._receipts.execute(self.member, row_id, request, timeout=remaining)
+        except BaseException as exc:
+            self._finish(con, row_id, "CALL_ERROR", type(exc).__name__)
+            raise
+        if outcome.abstain is not None:
+            if outcome.abstain == "deadline_missed":
+                self._finish(con, row_id, "DEADLINE_MISSED", "late")
+            else:
+                self._finish(con, row_id, "CALL_ERROR", outcome.abstain)
+            raise SchedulerAbstain(outcome.abstain, cls)
+        if outcome.receipt == "COMPLETED":
+            if self._clock() > deadline:
+                self._finish(con, row_id, "DEADLINE_MISSED", "late")  # the receipt stays COMPLETED: it did run
+                raise SchedulerAbstain("deadline_missed", cls)
+            self._finish(con, row_id, "DONE" if outcome.result is not None else "NO_RESULT", None)
+            return outcome.result
+        # CANCELLED_EXECUTION_ENDED or FAILED with its worker gone: no answer, as a failed call returned before.
+        self._finish(con, row_id, "NO_RESULT", outcome.reason)
+        return None
 
     def _try_start(self, con: sqlite3.Connection, row_id: str, now: float) -> bool:
         head_sql = ("SELECT id FROM sched_v1 WHERE state='QUEUED' AND held=0 "
@@ -305,8 +349,14 @@ def from_env(env: Mapping[str, str], *, member: str, root: str | os.PathLike,
     if env.get(_FLAG, "0").strip() != "1":
         return None
     db = env.get("NOEMA_INFERENCE_SCHEDULER_DB", "").strip() or Path(root) / "shared" / "inference-scheduler.db"
+    receipts = None
+    if env.get(_RECEIPTS_FLAG, "0").strip() == "1":
+        from .inference_receipts import SchedulerReceipts
+
+        receipts = SchedulerReceipts.from_env(env, root=root, ledger_path=db)
     return InferenceScheduler(db, member=member, limits=class_limits(env),
-                              admission=admission if admission is not None else _default_admission(env))
+                              admission=admission if admission is not None else _default_admission(env),
+                              receipts=receipts)
 
 
 def attach(adapter: Any, *, member: str, root: str | os.PathLike, embedder: Any,
@@ -377,16 +427,28 @@ def summarize(db_path: str | os.PathLike, *, window_s: float = DEFAULT_WINDOW_S,
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`python3 -m noema_orin.inference_scheduler summary [--db PATH] [--window-s N]` prints the summary JSON."""
+    """`python3 -m noema_orin.inference_scheduler summary [--db PATH] [--window-s N]` prints the summary JSON.
+
+    `init-receipts [--receipts-db PATH]` provisions a new schema-2 receipt store (T-13); it never replaces one.
+    """
     import argparse
     import json
 
     ap = argparse.ArgumentParser(prog="noema_orin.inference_scheduler")
-    ap.add_argument("command", choices=["summary"])
+    ap.add_argument("command", choices=["summary", "init-receipts"])
     ap.add_argument("--db", type=Path, default=None)
+    ap.add_argument("--receipts-db", type=Path, default=None)
     ap.add_argument("--root", type=Path, default=Path.home() / "noema-players")
     ap.add_argument("--window-s", type=float, default=DEFAULT_WINDOW_S)
     ns = ap.parse_args(argv)
+    if ns.command == "init-receipts":
+        from .terminal_reservation import TerminalReservationStore
+
+        path = ns.receipts_db or Path(os.environ.get("NOEMA_SCHED_RECEIPTS_DB", "").strip()
+                                      or ns.root / "shared" / "inference-receipts.db")
+        TerminalReservationStore.initialize(path)  # O_EXCL: raises FileExistsError rather than replace
+        print(json.dumps({"receipts_db": str(path), "schema": 2}, sort_keys=True))
+        return 0
     db = ns.db or Path(os.environ.get("NOEMA_INFERENCE_SCHEDULER_DB", "").strip()
                        or ns.root / "shared" / "inference-scheduler.db")
     print(json.dumps(summarize(db, window_s=ns.window_s), sort_keys=True))

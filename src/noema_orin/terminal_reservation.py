@@ -3,6 +3,11 @@
 The fixture's trusted backend is the only caller of claim/record_terminal. This
 module cannot authenticate a backend or prove accelerator completion. Use a
 private, stable test directory; do not open a resident state database.
+
+Schema 2 (T-13, D-141) adds the terminal state FAILED: the local worker is
+confirmed gone and no result was committed (D-124 "Timeout hold release").
+New stores are schema 2. Schema-1 stores keep working exactly as before and
+can never hold FAILED; they are never migrated in place.
 """
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -24,6 +29,20 @@ CREATE UNIQUE INDEX one_held_reservation ON work ((1)) WHERE state IN ('RESERVED
 PRAGMA user_version = 1;
 COMMIT;
 """
+_SCHEMA_V2 = """
+BEGIN IMMEDIATE;
+CREATE TABLE work (
+    scope TEXT NOT NULL, backend TEXT NOT NULL, generation TEXT NOT NULL,
+    request_id TEXT PRIMARY KEY NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('RESERVED', 'RUNNING', 'COMPLETED',
+                                         'CANCELLED_EXECUTION_ENDED', 'NEVER_STARTED', 'FAILED'))
+);
+CREATE UNIQUE INDEX one_held_reservation ON work ((1)) WHERE state IN ('RESERVED', 'RUNNING');
+PRAGMA user_version = 2;
+COMMIT;
+"""
+_VERSIONS = ((1,), (2,))
+_TERMINAL = ('NEVER_STARTED', 'COMPLETED', 'CANCELLED_EXECUTION_ENDED', 'FAILED')
 
 
 @dataclass(frozen=True)
@@ -62,13 +81,13 @@ class FixtureReservation:
         store = cls(path)
         with closing(sqlite3.connect(store._uri, uri=True)) as db:
             db.execute('PRAGMA synchronous=FULL')
-            db.executescript(_SCHEMA)
+            db.executescript(_SCHEMA_V2)
         return store
 
     @contextmanager
     def _db(self):
         with closing(sqlite3.connect(self._uri, uri=True, timeout=0.2, isolation_level='IMMEDIATE')) as db:
-            if db.execute('PRAGMA user_version').fetchone() != (1,):
+            if db.execute('PRAGMA user_version').fetchone() not in _VERSIONS:
                 raise sqlite3.DatabaseError('unknown schema')
             db.execute('PRAGMA synchronous=FULL')
             with db:
@@ -101,16 +120,25 @@ class FixtureReservation:
     def record_terminal(self, key, outcome):
         """Record a trusted fixture scheduler proof, not an HTTP acknowledgement."""
         parts = _parts(key)
-        if parts is None or type(outcome) is not str or outcome not in (
-                'NEVER_STARTED', 'COMPLETED', 'CANCELLED_EXECUTION_ENDED'):
+        if parts is None or type(outcome) is not str or outcome not in _TERMINAL:
             return False
         allowed_from = 'RESERVED' if outcome == 'NEVER_STARTED' else 'RUNNING'
         try:
             with self._db() as db:
+                if outcome == 'FAILED' and db.execute('PRAGMA user_version').fetchone() != (2,):
+                    return False  # a schema-1 store cannot hold FAILED: the hold stays
                 # A never-started proof is an atomic tombstone. A delayed claim
                 # can no longer transition it to RUNNING after this commits.
                 return db.execute(f'UPDATE work SET state = ? WHERE {_KEY} AND state IN (?, ?)',
                                   (outcome, *parts, allowed_from, outcome)).rowcount == 1
+        except sqlite3.Error:
+            return False
+
+    def supports_failed(self):
+        """True only for a readable schema-2 store, the only kind that can record FAILED."""
+        try:
+            with self._db() as db:
+                return db.execute('PRAGMA user_version').fetchone() == (2,)
         except sqlite3.Error:
             return False
 
@@ -131,7 +159,8 @@ class TerminalReservationStore(FixtureReservation):
     """Single-hold SQLite terminal reservation store for scheduled inference execution (#333/#337).
 
     Enforces the same durable `RESERVED -> RUNNING -> COMPLETED / CANCELLED_EXECUTION_ENDED /
-    NEVER_STARTED` single-hold invariant as `FixtureReservation`:
+    FAILED`, `RESERVED -> NEVER_STARTED` single-hold invariant as `FixtureReservation`
+    (FAILED only on a schema-2 store):
     - Only one request across all scopes may be in `RESERVED` or `RUNNING` at any instant.
     - Commits use `PRAGMA synchronous=FULL` and `BEGIN IMMEDIATE`.
     - Opening never creates or replaces a missing store; callers must call `initialize(path)`
@@ -157,7 +186,7 @@ class TerminalReservationStore(FixtureReservation):
         store = cls(path, limit=limit)
         with closing(sqlite3.connect(store._uri, uri=True)) as db:
             db.execute('PRAGMA synchronous=FULL')
-            db.executescript(_SCHEMA)
+            db.executescript(_SCHEMA_V2)
         return store
 
     def reserve(self, key):
@@ -181,6 +210,7 @@ class TerminalReservationStore(FixtureReservation):
             'COMPLETED': 0,
             'CANCELLED_EXECUTION_ENDED': 0,
             'NEVER_STARTED': 0,
+            'FAILED': 0,
         }
         try:
             with self._db() as db:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -37,18 +38,16 @@ def build_choice_schema(num_options: int) -> dict[str, Any]:
 
 
 
-def call_llama_server(
+def _llama_http_request(
     *,
     base_url: str,
     model: str,
     system: str,
     user: str,
-    response_format: dict[str, Any] | None = None,
-    max_tokens: int = 80,
-    temperature: float = 0.3,
-    timeout: float = 15.0,
-) -> dict[str, Any] | None:
-    """Call OpenAI-compatible local `llama-server` `/v1/chat/completions` with constrained JSON output."""
+    response_format: dict[str, Any] | None,
+    max_tokens: int,
+    temperature: float,
+) -> urllib.request.Request:
     endpoint = base_url.rstrip("/")
     if not endpoint.endswith("/chat/completions"):
         endpoint = (endpoint if endpoint.endswith("/v1") else endpoint + "/v1") + "/chat/completions"
@@ -64,17 +63,15 @@ def call_llama_server(
     }
     if response_format is not None:
         payload["response_format"] = response_format
-    req = urllib.request.Request(
+    return urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
         headers={"content-type": "application/json"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return None
+
+
+def _llama_answer(raw: Any) -> dict[str, Any] | None:
     choices = raw.get("choices") if isinstance(raw, dict) else None
     if not isinstance(choices, list) or not choices:
         return None
@@ -87,6 +84,61 @@ def call_llama_server(
     except ValueError:
         return None
     return parsed if isinstance(parsed, dict) and parsed else None
+
+
+def call_llama_server(
+    *,
+    base_url: str,
+    model: str,
+    system: str,
+    user: str,
+    response_format: dict[str, Any] | None = None,
+    max_tokens: int = 80,
+    temperature: float = 0.3,
+    timeout: float = 15.0,
+) -> dict[str, Any] | None:
+    """Call OpenAI-compatible local `llama-server` `/v1/chat/completions` with constrained JSON output."""
+    req = _llama_http_request(base_url=base_url, model=model, system=system, user=user,
+                              response_format=response_format, max_tokens=max_tokens, temperature=temperature)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    return _llama_answer(raw)
+
+
+def call_llama_server_outcome(
+    *,
+    base_url: str,
+    model: str,
+    system: str,
+    user: str,
+    response_format: dict[str, Any] | None = None,
+    max_tokens: int = 80,
+    temperature: float = 0.3,
+    timeout: float = 15.0,
+) -> tuple[str, dict[str, Any] | None]:
+    """The same call, also saying how it ended (T-13, D-141): `completed`, `server_error` or `transport_error`.
+
+    `completed` means the whole HTTP 2xx body arrived; the answer may still be unusable (None). `server_error`
+    means llama-server answered with an explicit HTTP error status. Anything else, including a timeout, is
+    `transport_error`. None of these is a receipt: only the caller's durable #337 commit is.
+    """
+    req = _llama_http_request(base_url=base_url, model=model, system=system, user=user,
+                              response_format=response_format, max_tokens=max_tokens, temperature=temperature)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return "server_error", None
+    except Exception:
+        return "transport_error", None
+    try:
+        return "completed", _llama_answer(json.loads(body.decode("utf-8")))
+    except Exception:
+        return "completed", None
 
 
 _PROM_LINE = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)$")

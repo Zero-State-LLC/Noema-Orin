@@ -27,7 +27,8 @@ class RubricPolarity(unittest.TestCase):
                     self.assertFalse(useful(content, expected, 'COMPLETED'), content)
 
     def test_correct_answer_without_completed_receipt_is_not_useful(self):
-        for receipt in ('RUNNING', 'RESERVED', 'NEVER_STARTED', 'CANCELLED_EXECUTION_ENDED', 'UNKNOWN', None):
+        for receipt in ('RUNNING', 'RESERVED', 'NEVER_STARTED', 'CANCELLED_EXECUTION_ENDED', 'FAILED', 'UNKNOWN',
+                        None):
             with self.subTest(receipt=receipt):
                 self.assertFalse(useful('green', 'green', receipt))
 

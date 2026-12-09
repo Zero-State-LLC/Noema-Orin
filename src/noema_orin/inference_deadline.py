@@ -1,7 +1,8 @@
 """Local inference deadlines: production exec requests, retained fork test utility.
 
 See docs/agency/rollout/DEADLINE.md before activation. Neither API is a sandbox
-or proof of remote cancellation. Production integration uses run_request only.
+or proof of remote cancellation. Production integration uses run_request only;
+run_llama_call is the T-13 scheduler's receipted path (D-141, flag off).
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
     All waiting, including request upload, shares one monotonic deadline.
     """
     started = time.monotonic()
-    from .inference_worker import LIMIT, encode_bounded, validate_request
+    from .inference_worker import encode_bounded, validate_request
     if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
             or not math.isfinite(timeout) or timeout <= 0):
         raise DeadlineError('inference_deadline_invalid')
@@ -50,6 +51,40 @@ def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
         raise DeadlineError('inference_request_invalid') from None
     if _stopped(stop):
         raise DeadlineError('inference_stopped')
+    return _exec_worker('noema_orin.inference_worker', encoded, started=started, timeout=timeout, stop=stop,
+                        host_lock_fd=host_lock_fd, on_spawn=None, valid=_valid_result)
+
+
+def run_llama_call(request: dict, *, timeout, on_spawn=None):
+    """Exec one llama-server call in a fresh supervised worker (T-13, D-141). Same machinery as run_request.
+
+    `on_spawn(pid)` runs after the worker exists and before any request byte is written to it; if it raises,
+    the worker is killed and reaped without ever receiving the request. Every return and every
+    DeadlineError comes after the worker has been killed and reaped. Returns
+    `{'outcome': 'completed' | 'server_error' | 'transport_error', 'result': dict | None}`.
+    """
+    started = time.monotonic()
+    from .inference_call_worker import valid_result, validate_call
+    from .inference_worker import encode_bounded
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout <= 0):
+        raise DeadlineError('inference_deadline_invalid')
+    if sys.platform not in ('linux', 'darwin'):
+        raise DeadlineError('inference_deadline_unsupported')
+    invalid = False
+    try:
+        validate_call(request)
+        encoded = encode_bounded(request)
+    except Exception:
+        invalid = True
+    if invalid:
+        raise DeadlineError('inference_request_invalid') from None
+    return _exec_worker('noema_orin.inference_call_worker', encoded, started=started, timeout=timeout, stop=None,
+                        host_lock_fd=None, on_spawn=on_spawn, valid=valid_result)
+
+
+def _exec_worker(module, encoded, *, started, timeout, stop, host_lock_fd, on_spawn, valid):
+    from .inference_worker import LIMIT
     deadline = started + timeout - min(.05, timeout * .1)
     if time.monotonic() >= deadline:
         raise DeadlineError('inference_deadline_exceeded')
@@ -66,7 +101,7 @@ def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
             os.fstat(host_lock_fd)
             inherited += (host_lock_fd,)
         child = subprocess.Popen(
-            [sys.executable, '-m', 'noema_orin.inference_worker',
+            [sys.executable, '-m', module,
              '--owner-fd', str(owner_read), '--owner-pid', str(os.getpid()),
              '--deadline', repr(started + timeout),
              '--host-lock-fd', str(host_lock_fd if host_lock_fd is not None else -1)],
@@ -76,6 +111,8 @@ def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
             env={key: value for key, value in os.environ.items() if key in _WORKER_ENV})
         os.close(owner_read)
         owner_read = None
+        if on_spawn is not None:
+            on_spawn(child.pid)  # before upload: a refusal here means the worker never gets the request
         os.set_blocking(child.stdin.fileno(), False)
         os.set_blocking(child.stdout.fileno(), False)
         offset = 0
@@ -106,7 +143,7 @@ def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
                 if not chunk:
                     envelope = json.loads(payload)
                     if (type(envelope) is not dict or envelope.get('ok') is not True
-                            or not _valid_result(envelope.get('result'))):
+                            or not valid(envelope.get('result'))):
                         reason = 'inference_worker_failed'
                     else:
                         result = envelope['result']

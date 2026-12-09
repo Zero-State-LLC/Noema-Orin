@@ -524,9 +524,10 @@ class OrinAdapter:
             cls = getattr(self, "_inference_class", None) or "turn"
 
             def call_llama_server(**kw):
+                # T-13 (D-141): with receipts on, the scheduler runs `kw` in its supervised worker instead.
                 return sched.run(cls, lambda timeout, max_tokens: plain_call(
                     **{**kw, "timeout": min(kw["timeout"], timeout), "max_tokens": max_tokens}),
-                    max_tokens=kw["max_tokens"])
+                    max_tokens=kw["max_tokens"], llama_request=kw)
 
         self._check_phase2_stop()
         if mode == "local_first":
