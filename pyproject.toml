@@ -8,7 +8,7 @@ version = "0.0.1"
 description = "Synthetic NOEMA Controller host foundation (no live transport)"
 requires-python = ">=3.10"
 dependencies = [
-    "noema-client>=0.3.2; python_version >= '3.11'",
+    "noema-client>=0.3.6; python_version >= '3.11'",  # D-139: 0.3.6 carries a MOVE refusal to D-104
 ]
 
 [tool.setuptools.packages.find]

@@ -31,6 +31,8 @@ jobs:
         run: |
           [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$EXPECTED_SHA" = "$GITHUB_SHA"
+  # D-139: the client is the v0.3.6 release (f211ef04), which shipped this gate's earlier pre-release candidate
+  # a3a43227 as #91 (122deafd). 0.3.6 is also pyproject's floor and the client on the Orin; ci.yml tests 0.3.7.
   candidate:
     needs: dispatch-source
     name: Exact route candidate (${{ matrix.os }}, Python 3.12)
@@ -44,7 +46,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           repository: Zero-State-LLC/noema-client
-          ref: a3a43227b983a6ff1dea86c26597741db13959d4
+          ref: f211ef04cfd68e43bf4e5609e691ec7a38bdf12a
           path: client-candidate
           persist-credentials: false
       - uses: actions/setup-python@v7.1.0
@@ -52,9 +54,9 @@ jobs:
           python-version: '3.12'
       - name: Install exact candidate packages
         run: |
-          test "$(git -C client-candidate rev-parse HEAD)" = a3a43227b983a6ff1dea86c26597741db13959d4
+          test "$(git -C client-candidate rev-parse HEAD)" = f211ef04cfd68e43bf4e5609e691ec7a38bdf12a
           python -m pip install ./client-candidate .
-          python -c "import noema_client; assert noema_client.__version__ == '0.3.5'"
+          python -c "import noema_client; assert noema_client.__version__ == '0.3.6'"
       - name: Full Orin suite and rejected MOVE handoff
         env:
           NOEMA_TOKEN: ''
@@ -87,7 +89,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           repository: Zero-State-LLC/noema-client
-          ref: a3a43227b983a6ff1dea86c26597741db13959d4
+          ref: f211ef04cfd68e43bf4e5609e691ec7a38bdf12a
           path: client-gate
           persist-credentials: false
       - uses: actions/setup-python@v7.1.0
@@ -97,7 +99,7 @@ jobs:
         env:
           NOEMA_CLIENT_SRC: client-gate/src
         run: |
-          test "$(git -C client-gate rev-parse HEAD)" = a3a43227b983a6ff1dea86c26597741db13959d4
+          test "$(git -C client-gate rev-parse HEAD)" = f211ef04cfd68e43bf4e5609e691ec7a38bdf12a
           python3 .agents/machine.py go IMPLEMENT --evidence "User-authorized source-only qualification on an independent runner"
           python3 .agents/machine.py go VERIFY
           python3 .agents/machine.py go REVIEW
