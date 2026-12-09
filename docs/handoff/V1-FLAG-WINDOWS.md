@@ -28,6 +28,7 @@ This page is the exact procedure. Nothing here has run yet.
 **1. Pre-check (read-only).**
 - All seven units are active, and the previous window's receipt is merged.
 - Each key this step adds is absent from its file. Check with `grep -c '^KEY=' FILE`, which should print `0`. Never print a file's values.
+- Each file ends in a newline, or an appended line would join its last line: `[ -z "$(tail -c1 FILE)" ] || echo >> FILE`.
 
 **2. Back up, then append.** For example, for flag 1:
 
@@ -36,6 +37,8 @@ TS=$(date -u +%Y%m%dT%H%M%SZ); C=~/.config/noema-orin
 cp -p $C/runtime-overrides.env ~/backups/runtime-overrides.$TS.env
 cp -p $C/maint-overrides.env   ~/backups/maint-overrides.$TS.env
 printf 'NOEMA_INFERENCE_SCHEDULER=1\nNOEMA_SCHED_TURN_DEADLINE_S=5\n' | tee -a $C/runtime-overrides.env >> $C/maint-overrides.env
+L=~/noema-players/logs   # mark each unit's log, so later counts read only what the new processes write
+for u in noema-player@m0{1..6} noema-maint-patrol; do echo "$u $(stat -c %s $L/$u.log)"; done > ~/backups/log-marks.$TS
 ```
 
 **3. Roll.**
@@ -74,14 +77,33 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 Substitute each flag's own key and files.
 
 **Stop rule, every window.**
-- Roll back at once if a unit restart-loops, or logs a traceback from the flag's code path.
+- Roll back at once if a unit restart-loops (its `NRestarts` climbs), or logs a traceback from the flag's code path. Count `Traceback` with the snippet below.
 - Each flag adds its own trigger, below.
 - These thresholds are the agent's proposal under D-140's approval. Change them before the window if you disagree.
+
+## Counting log lines
+
+**Where the logs are.** The residents and `maint` write to `~/noema-players/logs/<unit>.log` (`StandardOutput=append`). `journalctl --user` holds none of their lines (`OBSERVED` on 2026-12-09: 0 turn lines in the journal in an hour, against about 1,800 in the files).
+
+**Rotation.** At 8 MB, `noema-logrotate` copies a log to `<unit>.log.1.gz` and truncates it.
+
+**Counting.** Step 2 marks each log's size before the roll. This counts, per unit, the lines matching `P` written since that mark. When a log has rotated since the mark, it adds the rotated tail to the new file.
+
+```bash
+M=~/backups/log-marks.<TS>; L=~/noema-players/logs; P='Traceback'
+while read -r u off; do f=$L/$u.log
+  if [ "$(stat -c %s "$f")" -ge "$off" ]; then n=$(tail -c +$((off+1)) "$f" | grep -c -- "$P")
+  else n=$(( $(zcat "$f.1.gz" | tail -c +$((off+1)) | grep -c -- "$P") + $(grep -c -- "$P" "$f") )); fi
+  echo "$u $n"; done < $M
+```
+
+- **Tested on the Orin** on 2026-12-09 with `P='"turn":'`, both branches, read-only.
+- **The limit.** A log that rotates twice, or regrows past its mark after rotating, between the mark and the count would be under-counted. At today's growth that takes days.
 
 ## Flag 1: the scheduler, with a 5 s turn deadline
 
 - **Lines, in both files:** `NOEMA_INFERENCE_SCHEDULER=1` and `NOEMA_SCHED_TURN_DEADLINE_S=5`.
-- **Took effect when** each of the seven units prints `"inference_scheduler": "on"` at start. Check with `journalctl --user -u 'noema-player@*' -u noema-maint-patrol --since "<roll start>" | grep -c '"inference_scheduler": "on"'`, which should print `7`.
+- **Took effect when** each of the seven units prints `"inference_scheduler": "on"` at start. Check with the count snippet below and `P='"inference_scheduler": "on"'`; each of the seven units should print `1`.
 - **Measure.** From the summary, per class: state counts, `DEADLINE_MISSED`, p95 wait, and Jain's index (overall and per class).
 - **Stop.** Roll back if either holds:
   - at the +1 h reading, `turn` `DEADLINE_MISSED` is more than half of its finished calls;
@@ -117,7 +139,8 @@ Substitute each flag's own key and files.
 - **Line, in `runtime-overrides.env`:** `NOEMA_REFLECT_LOCAL_FALLBACK=1`. It reflects only through the scheduler, in the `reflection` class with a 30 s deadline.
 - **Measure.** The session lines' `reflection_route` counts:
   ```bash
-  journalctl --user -u 'noema-player@*' --since "<roll start>" | grep -o '"reflection_route": "[a-z_]*"' | sort | uniq -c
+  M=~/backups/log-marks.<TS>; L=~/noema-players/logs
+  grep -v maint $M | while read -r u off; do tail -c +$((off+1)) $L/$u.log; done | grep -o '"reflection_route": "[a-z_]*"' | sort | uniq -c
   ```
   Also the `reflection` class in the summary.
 - **Stop.** Roll back if the `turn` class's `DEADLINE_MISSED` share more than doubles against flag 1's +24 h reading.
