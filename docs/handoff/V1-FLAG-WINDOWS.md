@@ -1,0 +1,135 @@
+# v1 flag windows (step 4, #393) and #337's native run: ready to run
+
+The owner approved these on 2026-12-09: D-140 step 3 for the flags, and D-142 for the native run's store limit. The owner's words were "Yes, approve all seven" and "Yes, 100,000 limit for the native run".
+
+This page is the exact procedure. Nothing here has run yet.
+
+- **When.** Step 4 starts after steps 1 to 3: CW-3's after window, the deploy of `main` with client 0.3.7, and the 24 h #355 soak. That deploy carries T-13 and `receipts-summary` (#453, #454).
+- **One change at a time.** Each flag gets its own 24 h window. No window overlaps another, and nothing else changes during one.
+- **Order:**
+  1. flag 1, the scheduler;
+  2. #337's native run;
+  3. the T-9 window ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md));
+  4. flag 2, local reflection;
+  5. flag 3, the goal planner;
+  6. flag 4, grounded speech.
+- **Judge each flag by its own measure,** not by `useful_outcomes`: none of these flags can create energy (DECISION-BRIEF-2026-12-08 §2).
+
+## Where flags live
+
+- **Residents.** `noema-player@m01`…`m06` read `~/.config/noema-orin/runtime-overrides.env`. The dashboard reads it too.
+- **maint.** `noema-maint-patrol` reads `~/.config/noema-orin/maint-overrides.env`.
+- **Applying a change.** One `deploy/rolling-restart.sh --apply`, run from `~/noema-orin-src`, restarts the seven units one at a time. Each unit must log a fresh turn before the next one goes.
+- **Which files.** The scheduler and receipt flags go in both files: maint runs the same `players.py`, and a local call that skips the queue would break the host-wide single slot and the single receipt hold. Flags 2 to 4 are for residents, so they go in `runtime-overrides.env` only.
+- **Rollback,** per D-140: the flag to `0`, then one rolling restart. Earlier flags stay as they are.
+
+## The common steps (bash on the Orin)
+
+**1. Pre-check (read-only).**
+- All seven units are active, and the previous window's receipt is merged.
+- Each key this step adds is absent from its file. Check with `grep -c '^KEY=' FILE`, which should print `0`. Never print a file's values.
+
+**2. Back up, then append.** For example, for flag 1:
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ); C=~/.config/noema-orin
+cp -p $C/runtime-overrides.env ~/backups/runtime-overrides.$TS.env
+cp -p $C/maint-overrides.env   ~/backups/maint-overrides.$TS.env
+printf 'NOEMA_INFERENCE_SCHEDULER=1\nNOEMA_SCHED_TURN_DEADLINE_S=5\n' | tee -a $C/runtime-overrides.env >> $C/maint-overrides.env
+```
+
+**3. Roll.**
+
+```bash
+cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.$TS.log 2>&1 < /dev/null &
+```
+
+Wait for `[rolling-restart] done`, then check the log for one fresh turn per unit (`took a turn`). If a unit takes no turn within 180 s, the script stops there. Roll back.
+
+**4. Readings (aggregates only, OPERATIONS.md §4).** Take them at +1 h, +6 h and +24 h. Each reading is a 15-minute scheduler summary:
+
+```bash
+~/noema-players/.venv/bin/python -m noema_orin.inference_scheduler summary --root ~/noema-players --window-s 900
+```
+
+Plus each flag's own measure, below. A reading changes nothing, so it may run from a scheduled task.
+
+**5. The receipt.** At +24 h, write `docs/evidence/V1-FLAG-<n>-<date>.md`, with a JSON receipt and a D-NNN. It holds:
+- the readings;
+- a T-6 replay:
+  ```bash
+  ~/noema-players/.venv/bin/python ~/noema-orin-src/scripts/benchmark_inference_backends.py --mode offline-replay \
+    --minds-root ~/noema-players --policy repeat-previous --heldout-pct 20 --split-salt d078-heldout-v1
+  ```
+- whether the flag's rates are no longer `NOT_COMPUTABLE`, which is step 4's "done when".
+
+**6. Rollback**, when the stop rule fires or the receipt says so:
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ); C=~/.config/noema-orin
+sed -i 's/^NOEMA_INFERENCE_SCHEDULER=1$/NOEMA_INFERENCE_SCHEDULER=0/' $C/runtime-overrides.env $C/maint-overrides.env
+cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.rollback.$TS.log 2>&1 < /dev/null &
+```
+
+Substitute each flag's own key and files.
+
+**Stop rule, every window.**
+- Roll back at once if a unit restart-loops, or logs a traceback from the flag's code path.
+- Each flag adds its own trigger, below.
+- These thresholds are the agent's proposal under D-140's approval. Change them before the window if you disagree.
+
+## Flag 1: the scheduler, with a 5 s turn deadline
+
+- **Lines, in both files:** `NOEMA_INFERENCE_SCHEDULER=1` and `NOEMA_SCHED_TURN_DEADLINE_S=5`.
+- **Took effect when** each of the seven units prints `"inference_scheduler": "on"` at start. Check with `journalctl --user -u 'noema-player@*' -u noema-maint-patrol --since "<roll start>" | grep -c '"inference_scheduler": "on"'`, which should print `7`.
+- **Measure.** From the summary, per class: state counts, `DEADLINE_MISSED`, p95 wait, and Jain's index (overall and per class).
+- **Stop.** Roll back if either holds:
+  - at the +1 h reading, `turn` `DEADLINE_MISSED` is more than half of its finished calls;
+  - `running.running_ms` is above 60,000 on two readings in a row, which means a stuck slot.
+
+  After a rollback, set the turn deadline from the measured p95 before trying again (INFERENCE-SCHEDULER.md, "Turning it on").
+
+## #337's native run (D-142), after flag 1's receipt
+
+- **What it does.** Provision the store once, then turn receipts on in both files. Then roll as above.
+  ```bash
+  ~/noema-players/.venv/bin/python -m noema_orin.inference_scheduler init-receipts --root ~/noema-players
+  printf 'NOEMA_SCHED_RECEIPTS=1\nNOEMA_SCHED_RECEIPTS_LIMIT=100000\n' | tee -a $C/runtime-overrides.env >> $C/maint-overrides.env
+  ```
+  - `init-receipts` refuses to replace an existing store.
+  - It needs the scheduler on. Flag 1 stays on.
+- **Readings.** Hourly:
+  ```bash
+  ~/noema-players/.venv/bin/python -m noema_orin.inference_scheduler receipts-summary --root ~/noema-players --limit 100000
+  ```
+  Also take the scheduler summary at each reading.
+- **Stop (D-142).** End early if either holds:
+  - `used_pct` is 90 or more;
+  - the summary shows calls requested but none `DONE` over its 15-minute window, which is a hold stuck fail-closed.
+- **End at 24 h at the latest.** Set `NOEMA_SCHED_RECEIPTS=0` in both files and roll. Keep the store: no pruning, and the store is the evidence.
+- **Then:**
+  - write the receipt, with the counts per terminal state and confirmation that no `COMPLETED` was claimed without a commit;
+  - run one ADVERSARY pass;
+  - #337 closes only on Danny's explicit yes (D-124).
+
+## Flag 2: local reflection
+
+- **Line, in `runtime-overrides.env`:** `NOEMA_REFLECT_LOCAL_FALLBACK=1`. It reflects only through the scheduler, in the `reflection` class with a 30 s deadline.
+- **Measure.** The session lines' `reflection_route` counts:
+  ```bash
+  journalctl --user -u 'noema-player@*' --since "<roll start>" | grep -o '"reflection_route": "[a-z_]*"' | sort | uniq -c
+  ```
+  Also the `reflection` class in the summary.
+- **Stop.** Roll back if the `turn` class's `DEADLINE_MISSED` share more than doubles against flag 1's +24 h reading.
+
+## Flag 3: the goal planner
+
+- **Line, in `runtime-overrides.env`:** `NOEMA_GOAL_PLANNER=1`.
+- **Measure.** GoalProposal validity (`replay.metrics.goal_proposal_validity` in the T-6 replay), plus the session lines' `goal_planner` counts and the `goal` class in the summary.
+- **Stop.** Use flag 2's rule. If `goal` misses are common, raise `NOEMA_SCHED_GOAL_DEADLINE_S` or lower the cap rather than guess (DECISION-BRIEF-2026-12-08).
+
+## Flag 4: grounded speech
+
+- **Line, in `runtime-overrides.env`:** `NOEMA_GROUNDED_SPEECH=1`.
+- **Measure.** Citation survival (`replay.metrics.speech_citation_survival`), and the `speech` class in the summary.
+- **Stop.** Use flag 2's rule. If `speech` misses are common, adjust `NOEMA_SCHED_SPEECH_DEADLINE_S` the same way.
