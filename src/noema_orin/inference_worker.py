@@ -126,7 +126,8 @@ def supervise_owner():
     threading.Thread(target=watch, name='inference-owner-watch', daemon=True).start()
 
 
-def main():
+def main(run=None):
+    """`run` replaces `execute` for the T-13 call worker (`inference_call_worker`); supervision is the same."""
     # Preserve IPC privately before silencing legacy backend prints and errors.
     channel = os.dup(1)
     null = os.open(os.devnull, os.O_RDWR)
@@ -139,7 +140,7 @@ def main():
         if len(raw) > LIMIT:
             raise ValueError
         request = json.loads(raw)
-        response = {'ok': True, 'result': execute(request)}
+        response = {'ok': True, 'result': (run or execute)(request)}
         payload = encode_bounded(response)
     except BaseException:
         payload = b'{"ok":false}'

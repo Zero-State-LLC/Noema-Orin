@@ -986,3 +986,58 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Sequencing.** Live Orin changes stay one at a time, and none starts inside a measurement window that its plan does not cover. The order is CW-3, then the deploy with 0.3.7, then the soak, then the flags, with T-9 in a gap.
   - **Attended only (D-135).** Scheduled runs read, measure and open PRs.
   - **Also unchanged:** the stop states and the evidence labels.
+
+## D-141: Scheduled local model calls end in a #337 terminal receipt, behind `NOEMA_SCHED_RECEIPTS` (T-13, 2026-12-09)
+
+- **Why.** T-13 (#411) makes the Orin the first D-124 consumer. D-129 deferred receipts to T-13. The owner's 2026-12-09 approval (D-140) lifted D-125's pause for #337/D-124 terminal receipts only, and approved adding `FAILED` to the normative #333 fixture, source first.
+- **What changes.**
+  - **The fixture gains `FAILED`.** `FixtureReservation` and `TerminalReservationStore` now create schema-2 stores (`user_version = 2`), whose state check allows `FAILED`. `record_terminal(key, 'FAILED')` is allowed only from `RUNNING`.
+    - **Schema-1 stores** keep working exactly as before. They cannot hold `FAILED` (the call returns False and the hold stays), and they are never migrated in place.
+    - **Unchanged:** the single-hold unique index, `synchronous=FULL`, `BEGIN IMMEDIATE`, open-never-creates and the fail-closed capacity. `summary()` gains a `FAILED` count.
+  - **A second flag.** `NOEMA_SCHED_RECEIPTS=1` (default off) works only with `NOEMA_INFERENCE_SCHEDULER=1`. With it on, each scheduled chat call takes the queue's slot as before and then runs under one receipt:
+    1. It reserves its WorkKey. Any hold on any key means the caller abstains and the call never runs.
+    2. It starts the standalone supervised worker. The new `inference_deadline.run_llama_call` and `inference_call_worker` reuse `run_request`'s exec machinery.
+    3. It records the worker's process start identity.
+    4. It claims the key.
+    5. Only then does it write the request to the worker.
+  - **How a call ends.**
+    - `COMPLETED` is committed before the result is returned. If that commit fails, the caller abstains.
+    - `CANCELLED_EXECUTION_ENDED` follows an explicit HTTP error status.
+    - `FAILED` follows a deadline miss, or a transport or worker failure, and is written only after the worker process is confirmed gone. If its exit cannot be confirmed, the hold stays `RUNNING` and the caller abstains.
+    - `NEVER_STARTED` means the worker never got the request.
+  - **Owner death.** A ledger table in the scheduler database lets any resident's `_reap` finish a dead owner's receipt. `RESERVED` becomes `NEVER_STARTED`. `RUNNING` becomes `FAILED` once the worker is confirmed gone.
+  - **Confirmed gone.** `process_identity.py` moves the identity check from `tests/test_inference_owner_death.py` into `src`, with two changes:
+    - an unreadable process table is UNKNOWN, never death;
+    - the Darwin identity drops the command, because a framework Python re-execs right after spawn, which read as a false death in testing.
+  - **The adapter** passes its `call_llama_server` keywords to the scheduler. With receipts off they are ignored.
+  - `python3 -m noema_orin.inference_scheduler init-receipts` provisions the store. It never replaces one.
+- **What does not change.**
+  - Every D-124 bullet.
+  - The scheduler with `NOEMA_SCHED_RECEIPTS` off. The T-2 tests are unchanged and green, and a new test shows no store and no ledger table are touched.
+  - `call_llama_server`'s behaviour. It is refactored to share its request builder with the new `call_llama_server_outcome`.
+  - `run_request`.
+  - Embeddings, which stay untimed and unreceipted (O-1).
+  - The cloud path.
+  - The phase-2 runtime.
+  - Remote cancellation: `FAILED` describes local worker termination only.
+  - No pruning (D-124: undecided).
+- **Liveness cost, stated plainly.** Failing closed keeps the host's one hold, and every resident's chat calls abstain, in these cases:
+  - a live owner whose worker's exit cannot be confirmed;
+  - a lease past its deadline while the owner lives;
+  - an owner that dies between starting its worker and recording the worker's identity. Only this case needs an operator.
+
+  The store is bounded (`NOEMA_SCHED_RECEIPTS_LIMIT`, default 300) and fails closed when full. **Open owner decision before the flag can stay on:** the limit and a pruning rule.
+- **Tested.** `tests/test_t13_sched_receipts.py` uses real worker subprocesses, real separate owner processes and real local HTTP. It covers:
+  - every receipt state, including `FAILED`;
+  - schema-1 compatibility;
+  - the single hold across keys and across processes;
+  - a deadline miss that ends `FAILED` only after the worker is gone;
+  - unconfirmable death keeping the hold;
+  - a `COMPLETED` commit failure that abstains;
+  - owner death;
+  - a crash after `COMPLETED` that reruns nothing;
+  - the flag-off path;
+  - embeddings.
+
+  The D-124 text guard stays green.
+- **Live effect.** None. Both flags are off on the Orin, and no store is provisioned there. Provisioning the store and turning `NOEMA_SCHED_RECEIPTS` on are owner-gated steps. So are the store's limit and a pruning rule.

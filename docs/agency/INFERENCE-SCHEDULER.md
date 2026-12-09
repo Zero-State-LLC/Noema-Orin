@@ -64,12 +64,75 @@ Each session line says how its reflection went, in `reflection_route`:
 
 The field is absent when reflection was not due. `reflection` keeps its existing labels.
 
+## Terminal receipts (T-13, D-141)
+
+D-129 deferred the #337 terminal receipts to T-13 (#411). The owner's 2026-12-09 approval (D-140) lifted D-125's
+pause for them. They ship behind a second flag.
+
+- **The flag.** `NOEMA_SCHED_RECEIPTS=1`, default off. It works only when `NOEMA_INFERENCE_SCHEDULER=1` is also
+  set. With it off, the scheduler behaves exactly as T-2 shipped it: the call runs in-process, and nothing reads
+  or creates the receipt store or the ledger table (tested). Turning it on for residents is a separate owner
+  gate. Nothing in this change turns it on.
+- **The store.** One `TerminalReservationStore` for the host, at `<players root>/shared/inference-receipts.db`
+  or `NOEMA_SCHED_RECEIPTS_DB`. Opening it never creates it. Provision it once with
+  `python3 -m noema_orin.inference_scheduler init-receipts`, which refuses to replace an existing file. It must
+  be schema 2, the first schema that can hold `FAILED`. A missing store or a schema-1 store makes every
+  scheduled chat call abstain without running.
+- **The key.**
+  - scope: the member;
+  - backend: `llama-server-resident`;
+  - generation: `resident-v1`, or `NOEMA_SCHED_RECEIPTS_GENERATION`;
+  - request id: the scheduler row's id.
+- **The flow for one call.** The call takes its turn in the queue first, as before. Then:
+  1. It reserves its key. If any hold exists anywhere, on any key (D-124 "Global single hold"), the caller
+     abstains (`receipt_unavailable`) and the call never runs.
+  2. It starts the standalone worker (`inference_deadline.run_llama_call`). This is the same supervised exec
+     machinery as `run_request`: an owner EOF pipe, the owner's PID, and the call's absolute deadline.
+  3. It records the worker's process start identity in the ledger.
+  4. It claims the key (`RUNNING`).
+  5. Only then does it write the request to the worker.
+- **How a call ends.**
+
+  | Receipt | When | The caller gets |
+  |---|---|---|
+  | `COMPLETED` | The whole HTTP 2xx answer arrived, and the commit is durable. Only then is the result returned. | The answer. |
+  | (none) | The `COMPLETED` commit failed. An HTTP 200 never counts (D-124). | `SchedulerAbstain("receipt_commit_failed")` |
+  | `CANCELLED_EXECUTION_ENDED` | llama-server answered with an explicit HTTP error status. | `None`, as before. |
+  | `FAILED` | A deadline miss, or a transport or worker failure, once the worker process is confirmed gone (D-124 "Timeout hold release"). | `SchedulerAbstain("deadline_missed")` on a deadline miss, else `None`. |
+  | (held) | The worker's exit cannot be confirmed. The hold stays `RUNNING`. | `SchedulerAbstain("receipt_unresolved")` |
+  | `NEVER_STARTED` | The worker never got the request (it failed to start, or the claim was refused). | `SchedulerAbstain("never_started")` |
+
+  `FAILED` describes local worker termination only. It never claims that remote GPU work was cancelled.
+- **"Confirmed gone".** Either the call's own kill and `waitpid` reaped the worker, or a successful
+  process-table read shows no process, a zombie, or a different start identity under the recorded PID
+  (`process_identity.py`). An unreadable process table is never taken as death.
+- **Owner death.** A small ledger table, `sched_receipts_v1` in the scheduler database, records each key's owner
+  and worker identities. Any resident's `_reap` then finishes a dead owner's receipt:
+  - `RESERVED` becomes `NEVER_STARTED`. The request is written only after the claim.
+  - `RUNNING` becomes `FAILED`, but only once the worker is confirmed gone. The worker exits by itself on owner
+    EOF or at its deadline.
+- **Crash after receipt.** If `COMPLETED` is durable and the owner dies before returning, nothing reruns. The row
+  stays `COMPLETED`, the same key can never be reserved again, and the next call is a new key. The store keeps no
+  answer text, so a same-key retry gets the stored receipt, not the stored result.
+- **Liveness cost of failing closed.** These cases keep the one host-wide hold `RUNNING`, and every resident's
+  scheduled chat calls abstain until the hold is finished:
+  - a live owner whose worker cannot be confirmed gone;
+  - a lease past its deadline while the owner still lives (that row's queue entry still becomes `ABANDONED`, but
+    its receipt is not touched);
+  - an owner that dies between starting its worker and recording the worker's identity.
+
+  The last case needs an operator, who must confirm by hand that the worker is gone before writing `FAILED`.
+- **No pruning yet.** D-124 records pruning as undecided, so receipts are never deleted. The store holds at most
+  `NOEMA_SCHED_RECEIPTS_LIMIT` rows (default 300, at most 100,000). Once full, it fails closed: every scheduled
+  chat call abstains. At one call a second across the host, 300 rows last five minutes and 100,000 about a day. **Open owner decision
+  before the flag can stay on:** the limit to use, and a pruning rule.
+- **Embeddings** stay untimed and unreceipted (O-1). The D-124 hold covers chat calls only.
+
 ## What it does not do
 
-- **No receipts.** D-129 defers the #337 terminal receipts to T-13 (#411). The rows are TELEMETRY. Their states
-  (`QUEUED`, `RUNNING`, `DONE`, `NO_RESULT`, `CALL_ERROR`, `DEADLINE_MISSED`, `ABANDONED`) are deliberately not the
-  receipt words, and `TerminalReservationStore` is unchanged. Joining this queue to `ScheduledInferenceExecutor`,
-  which needs that store, is part of T-13.
+- **No receipts with `NOEMA_SCHED_RECEIPTS` off.** The rows are TELEMETRY. Their states (`QUEUED`, `RUNNING`,
+  `DONE`, `NO_RESULT`, `CALL_ERROR`, `DEADLINE_MISSED`, `ABANDONED`) are deliberately not the receipt words. The
+  receipts above live only in the receipt store.
 - **Cloud calls** (Workers AI `/chat` and `/reflect`) are not queued: they do not use the Orin's slot.
 - **The phase-2 exec worker** (`--agency-phase2`, test-only today) is not covered. Phase 2 keeps its own admission.
 
