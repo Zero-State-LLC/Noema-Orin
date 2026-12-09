@@ -909,3 +909,18 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The schema version: the key is optional, and older rows still read.
 - **How to read it.** On the Orin, with a script that prints counts by verb, code and message. Raw rows do not leave the Orin or enter model context (docs/agency/OPERATIONS.md §4).
 - **Live effect.** None until the next deploy (step 2 of the plan). It writes only where `NOEMA_TRANSITION_LOG=1` is already on, which is all seven Controllers.
+
+## D-137: The consequence model keys a command by the offer for its resource (2026-12-09)
+
+- **Finding** (`TELEMETRY`, read-only on the Orin's retained transition logs, 2026-12-09):
+  - **The engine lists two offers for the same Player.** For each Player in the room, it lists `SUPPLY` twice: energy first, then storage (`actions.ts`, Noema `acfac76`). Both offers have the same `target_id`.
+  - **The matcher took the wrong one.** `consequence._affordance` took the first offer whose target matched, ignoring the resource. So each of m02's 172 `SUPPLY storage` turns was keyed by the energy offer. That offer was `available: false` ("Not enough energy in the treasury."), but in every one of the 172 turns, the storage offer was available.
+  - **The free labels were wrong the same way.** They labelled the energy block as a refusal and never labelled a blocked storage offer, because the energy offer shadowed it.
+- **Change.** `_affordance` and `features` take the command's arguments. Among offers for the same command and target, the matcher prefers the first whose `OFFER_KEYS` (`resource`, `org_id`, `acting_for`, `office_id`) agree with those arguments. Without arguments, or when no offer agrees, it takes the first offer, as before.
+  - **Arguments passed everywhere the model keys a command:** fitting, prediction, the shadow scorer, the Stage 1 log summary and the training export's key.
+  - **Free labels:** each label carries its offer's keys, so a blocked storage offer is labelled under its own key.
+  - **The lean `model_view`:** it keeps the offer keys.
+  - **The Stage 1 reader (`load_observed`):** it had cut each logged command to its action and target. It now also keeps the offer keys among the arguments, and no other argument. Without this, the report scored m02's storage turns against the energy offer whatever the matcher did.
+- **Effect on the advertised-unavailable count.** With the fix, the only chosen actions advertised unavailable in the retained logs are 328 restricted-route `MOVE`s, all on 2026-12-05: m05 212, m04 107, m02 4, m06 3, m01 2. 327 of them were refused. The Controller fix for those, which honors an explicit unavailable `MOVE` offer before planning (`04f29a1`, 2026-12-05), was already deployed, and none has occurred since. So agent work item 2 needs no new Controller change.
+- **Effect on #194.** The 2026-12-08 Stage 1 report and Stage 2 packet are corrected in place, under dated notes. Their finding that free labels change one verb, SUPPLY on m02, came from this bug. Rerun on m02 with the fix (2026-12-09, `INFERRED`), free labels change no confusion count at either holdout: SUPPLY is 6, 6, 7 (tp, fp, fn) at 25%, not 13, 11, 0. The packet's option B rested on the old numbers. The recommendation, "do not veto yet", stands.
+- **Live effect.** None until the next deploy. The model runs in shadow only (`NOEMA_CONSEQUENCE_SHADOW`), and it refits from the log at start, so no stored key goes stale. Stage 2 stays an owner gate (D-080).

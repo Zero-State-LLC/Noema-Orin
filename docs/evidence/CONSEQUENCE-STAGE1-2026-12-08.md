@@ -7,6 +7,14 @@ T-11 (#404), R12 of the v1 SPEC (#393). This is the D-121 report (matched Brier 
 - **Captured.** 2026-12-08, 21:45 to 22:02Z (the report 21:45 to 21:59Z, the per-day pass 22:01 to 22:02Z), over `ssh -4 -o BatchMode=yes orin` with stdin from `/dev/null`. This was inside CW-3's 24 h "before" window. The runs read files only, and changed nothing the window measures.
 - **What is committed.** Aggregates only: counts, rates and Brier scores per member and per verb. No observation text, no action arguments, no room, entity or Player identifiers, and no other Player's content. Members are named by their unit slot (m01 to m06, maint).
 
+## Correction, 2026-12-09 (D-137)
+
+The numbers below are left as they were captured on 2026-12-08. Two of their findings came from a matcher bug, since fixed (D-137):
+
+- **The bug.** The engine lists two `SUPPLY` offers for each Player here: energy first, then storage, with the same target. The model's matcher took the first offer whose target matched, and the Stage 1 reader cut each logged command to its action and target. So m02's `SUPPLY storage` turns were scored against the energy offer, which was `available: false` ("Not enough energy in the treasury."). In every one of those 172 turns, the storage offer was available.
+- **"Chosen action advertised unavailable" (the whole-log table).** With the fix, the retained logs on 2026-12-09 hold 328 such turns, all restricted-route `MOVE`s on 2026-12-05: m05 212, m04 107, m02 4, m06 3, m01 2. 327 of them were refused (`TELEMETRY`). `04f29a1` (2026-12-05) already stops a Controller from choosing an explicitly unavailable `MOVE`, and none has occurred since. The table's m02 row (176) was mostly the bug: m02 has 4.
+- **What free labels change.** The report says they change one verb, SUPPLY on m02 (tp, fp, fn 6, 6, 7 to 13, 11, 0 at 25%). Rerun on m02 with the fix on 2026-12-09, they change no confusion count at either holdout (`INFERRED`). SUPPLY stays at 6, 6, 7 at 25% and 64, 35, 0 at 50%, the chosen-only numbers, which the fix does not change. Every other member and verb was already unchanged in this report, so free labels change nothing fleet-wide.
+
 ## Method
 
 - **Code.** `src/noema_orin/consequence_eval.py` and `scripts/consequence-stage1-report.py` from #438 (`9f4511b`). The model is the shadow's own count table (`consequence.py`, unchanged); the reader is the new `load_observed`.

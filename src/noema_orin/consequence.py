@@ -10,6 +10,8 @@ Boundaries:
 - The context key reads only: the action, whether its affordance is advertised as available, whether
   the affordance's stated requirements are met, an energy bucket, the room id, and whether the target
   is in the room. It never reads message text, world text, or anything about another Player.
+  When one command has several offers for one target (SUPPLY energy and SUPPLY storage), the
+  affordance is the offer whose resource, org and office agree with the command's arguments.
 - A quantity without enough rows behind it is NOT_COMPUTABLE, never a default.
 
 Keys back off from specific to coarse, so a command seen in other rooms still gets an estimate in a
@@ -30,6 +32,9 @@ MAX_DISTINCT_DELTAS = 64
 
 DEFAULT_MIN_SUPPORT = 5  # placeholder: the production value comes from measured rows (C5, #200)
 DEFAULT_MAX_KEYS = 2048
+# Offer keys that tell apart two offers of one command for one target, such as SUPPLY energy and
+# SUPPLY storage (engine actions.ts lists both for each Player here, energy first).
+OFFER_KEYS = ("resource", "org_id", "acting_for", "office_id")
 
 
 def _number(value: Any) -> float | None:
@@ -46,6 +51,20 @@ def _action_of(option: Any) -> tuple[str, Any]:
     return str(getattr(option, "action", "") or "").upper(), getattr(option, "target_id", None)
 
 
+def _arguments_of(option: Any) -> Mapping[str, Any]:
+    """A command's arguments: `arguments` on a proposal or a logged action, or an offer's own offer keys."""
+    args = option.get("arguments") if isinstance(option, Mapping) else getattr(option, "arguments", None)
+    if isinstance(args, Mapping):
+        return args
+    if isinstance(option, Mapping):
+        return {k: option[k] for k in OFFER_KEYS if k in option}
+    return {}
+
+
+def _agrees(aff: Mapping[str, Any], arguments: Mapping[str, Any]) -> bool:
+    return all(aff.get(k) is None or arguments.get(k) is None or aff.get(k) == arguments.get(k) for k in OFFER_KEYS)
+
+
 def _energy_bucket(resources: Mapping[str, Any]) -> str:
     energy = _number(resources.get("energy"))
     if energy is None:
@@ -56,9 +75,15 @@ def _energy_bucket(resources: Mapping[str, Any]) -> str:
     return "6+"
 
 
-def _affordance(canonical: Mapping[str, Any], action: str, target_id: Any) -> Mapping[str, Any] | None:
-    """The advertised affordance for this command: an exact target match first, else one with no target."""
-    untargeted = None
+def _affordance(canonical: Mapping[str, Any], action: str, target_id: Any,
+                arguments: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
+    """The advertised affordance for this command: an exact target match first, else one with no target.
+
+    Among several offers at the same tier, the first whose `OFFER_KEYS` agree with `arguments`; when
+    none agrees, or without arguments, the first offer, as before.
+    """
+    arguments = arguments if isinstance(arguments, Mapping) else {}
+    exact = exact_agreeing = untargeted = untargeted_agreeing = None
     affordances = canonical.get("affordances")
     for aff in affordances if isinstance(affordances, list) else []:
         if not isinstance(aff, Mapping):
@@ -67,20 +92,27 @@ def _affordance(canonical: Mapping[str, Any], action: str, target_id: Any) -> Ma
         if action not in names:
             continue
         target = aff.get("target_id") or aff.get("target")
+        agrees = _agrees(aff, arguments)
         if target_id is not None and target == target_id:
-            return aff
-        if target is None and untargeted is None:
-            untargeted = aff
-    return untargeted
+            exact = aff if exact is None else exact
+            exact_agreeing = aff if exact_agreeing is None and agrees else exact_agreeing
+        elif target is None:
+            untargeted = aff if untargeted is None else untargeted
+            untargeted_agreeing = aff if untargeted_agreeing is None and agrees else untargeted_agreeing
+    for found in (exact_agreeing, exact, untargeted_agreeing, untargeted):
+        if found is not None:
+            return found
+    return None
 
 
-def features(canonical: Mapping[str, Any], action: str, target_id: Any) -> tuple:
+def features(canonical: Mapping[str, Any], action: str, target_id: Any,
+             arguments: Mapping[str, Any] | None = None) -> tuple:
     """The most specific context key. Coarser keys are prefixes of it (see `_keys`)."""
     canonical = _mapping(canonical)
     action = str(action or "").upper()
     resources = _mapping(canonical.get("resources"))
     location = _mapping(canonical.get("location"))
-    aff = _affordance(canonical, action, target_id)
+    aff = _affordance(canonical, action, target_id, arguments)
     if aff is None:
         advertised, required = "unadvertised", "?"
     else:
@@ -168,7 +200,7 @@ class ConsequenceModel:
         if not name or not about_action(outcome):
             return  # an outage or a lost connection teaches nothing about this action, budgets included
         obs = _mapping(obs)
-        self.update(features(obs, name, target_id), _snapshot(obs),
+        self.update(features(obs, name, target_id, _arguments_of(action)), _snapshot(obs),
                     _snapshot(next_obs) if isinstance(next_obs, Mapping) else None, _mapping(outcome).get("ok"))
 
     def update(self, full_key: tuple, before: tuple, after: tuple | None, ok: Any) -> None:
@@ -205,7 +237,8 @@ class ConsequenceModel:
                "rejected_p": NOT_COMPUTABLE, "budget_delta": NOT_COMPUTABLE, "room_changes_p": NOT_COMPUTABLE}
         if not name:
             return out
-        found = [self._table.get((level, key)) for level, key in enumerate(_keys(features(_mapping(canonical), name, target_id)))]
+        key = features(_mapping(canonical), name, target_id, _arguments_of(option))
+        found = [self._table.get((level, k)) for level, k in enumerate(_keys(key))]
         used = []
         for level, stats in enumerate(found):
             if stats is not None and stats.labelled >= self.min_support:
@@ -255,7 +288,7 @@ class ShadowScorer:
     def note(self, canonical: Any, proposal: Any, prediction: Mapping[str, Any]) -> None:
         name, target_id = _action_of(proposal)
         canonical = _mapping(canonical)
-        self._turns.append({"action": name, "key": features(canonical, name, target_id),
+        self._turns.append({"action": name, "key": features(canonical, name, target_id, _arguments_of(proposal)),
                             "snapshot": _snapshot(canonical), "prediction": prediction})
 
     def finish(self, report: Any, model: ConsequenceModel) -> dict | None:

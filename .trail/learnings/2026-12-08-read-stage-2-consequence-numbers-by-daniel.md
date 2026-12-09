@@ -18,9 +18,10 @@ touches:
 
 ## Tried and ruled out
 - Reading the whole-log refusal share against #194's "above about 5%" criterion. It reads "met" only because of an old burst; check the newest sessions and the per-day table.
-- Expecting R12 free labels to help broadly. Model keys include the advertised flag, so free labels only inform actions chosen while advertised unavailable; on 2026-12-08 89% of refusals were on actions advertised available, and 651,850 free labels changed one verb on one member.
+- Expecting R12 free labels to help broadly. Model keys include the advertised flag, so free labels only inform actions chosen while advertised unavailable; on 2026-12-08 89% of refusals were on actions advertised available. Corrected 2026-12-09 (D-137): the "one verb on one member" change (SUPPLY on m02) was a matcher bug that keyed SUPPLY storage by the energy offer; with the fix, free labels change nothing.
 
 ## Watch out
+- The engine lists several offers for one command and target (SUPPLY energy, then storage). Match a command to its offer by its arguments' resource, org and office, never by action and target alone, and keep those keys wherever a logged command is cut down (D-137).
 - A count-table model trained across a burst keeps predicting refusals in those contexts after the world changes (m06 on 2026-12-08: 50 false vetoes, 0 true). Check the per-day table before trusting a holdout.
 - By design, the report CLI's exit code reflects only the canonical holdout: it is 2 when that holdout is NOT_COMPUTABLE, and the printed JSON is still complete. Outcome rows are written at session end, so a session that is still open has no labels.
 
