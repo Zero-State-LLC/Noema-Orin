@@ -271,6 +271,8 @@ While CI or a long on-device run is going, start the next independent slice. Che
 
 1. Any live change on the Orin: install, restart, llama-server flags, a model or runtime swap, kiosk or unit changes. Deploys follow `FACTS.md` (rsync, `pip install --no-deps --force-reinstall .`, `rolling-restart.sh --apply`).
 2. Any merge. AGENTS.md says Noema-Orin has **no standing grant**. Older wording in FACTS.md does not override it.
+
+   *Superseded 2026-12-08 by D-135 for this repo:* AGENTS.md's "Standing grant" now pre-authorizes merging the agent's own green PRs, deploying merged `main` with every new flag off, and CW-3 (#425). Gates 3 to 8, and gate 1 for anything beyond a flags-off deploy, are unchanged.
 3. `--agency-phase2` activation, the #310 canary, fleet widening, or #194 Stage 2.
 4. A kernel rebuild, a reflash, or a power-mode change that needs one.
 5. Training on rows that contain other Players' content, or running a fine-tuned model on residents.
