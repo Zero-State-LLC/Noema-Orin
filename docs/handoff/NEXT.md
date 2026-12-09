@@ -18,7 +18,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
 
-1. **Log the refusal message, not only the code, in the turn log.** m02's SUPPLY race (#355) is `INFERRED` only because the message is missing.
+1. **Done in source (D-136): refused outcome rows keep the world's message.** m02's SUPPLY race (#355) was `INFERRED` only because the message was missing. The message is in the private transition log only, not the turn line, which stays codes only. It reaches the Orin with step 2's deploy. After that, count refusals by verb, code and message on the Orin.
 2. **Find why residents submit actions the observation already marks unavailable,** and fix it with fixtures. These were 498 refusals in the T-11 Stage 1 report.
 3. **Add a T-9 harness mode that replays goal boundaries,** so a candidate model's GoalProposal validity can be scored offline.
 4. **Diagnose the `MOVE_REJECTED` burst of 12-03 to 12-05,** read-only.
