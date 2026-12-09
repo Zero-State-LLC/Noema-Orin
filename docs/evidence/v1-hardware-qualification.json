@@ -87,7 +87,7 @@
       "evidence": [
         "docs/agency/EVALUATION.md"
       ],
-      "next": "Approved (D-140, step 4): two Q4_K_M downloads (Qwen3-4B-Instruct-2507, Qwen3-1.7B) and one 1 to 2 h window with residents paused, in a gap between flag windows. The harness, including --mode goal-replay (D-138), is merged."
+      "next": "Approved (D-140, step 4). Ready to run: docs/handoff/T9-BAKEOFF-WINDOW.md pins the two Q4_K_M downloads (unsloth, by commit, size and SHA-256) and lists every command for one 1 to 2 h window with residents paused, in a gap between flag windows. The harness, including --mode goal-replay (D-138), is merged."
     },
     {
       "id": "nsight-profile",
@@ -96,7 +96,7 @@
       "status": "PENDING",
       "evidence": [],
       "observed": "nsys is installed on the Orin: /opt/nvidia/nsight-systems holds 2025.6.3, 2026.3.1 and 2026.5.1, and `nsys --version` reports 2026.5.1 (OBSERVED 2026-12-09).",
-      "next": "Approved (D-140, step 4): it runs against a candidate server inside the T-9 window; its exact command is written to NEXT.md before the window."
+      "next": "Approved (D-140, step 4). Its command is written in docs/handoff/T9-BAKEOFF-WINDOW.md, step 5: one nsys profile of the current model with the resident flags, ended by --duration, inside the T-9 window. Only the nsys stats CSVs leave the Orin."
     },
     {
       "id": "memory-power-budget",
