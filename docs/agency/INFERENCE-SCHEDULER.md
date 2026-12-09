@@ -123,12 +123,48 @@ pause for them. They ship behind a second flag.
   - an owner that dies between starting its worker and recording the worker's identity.
 
   The last case needs an operator, who must confirm by hand that the worker is gone before writing `FAILED`.
-- **No pruning yet.** D-124 records pruning as undecided, so receipts are never deleted. The store holds at most
-  `NOEMA_SCHED_RECEIPTS_LIMIT` rows (default 300, at most 100,000). Once full, it fails closed: every scheduled
-  chat call abstains. At one call a second across the host, 300 rows last five minutes and 100,000 about 28 hours.
-  **#337's native run (D-142):** limit 100,000, no pruning, 24 h at most, ended early at `used_pct` 90. **Open owner
-  decision before the flag can stay on:** a pruning rule.
+- **The store's limit.** The store holds at most `NOEMA_SCHED_RECEIPTS_LIMIT` rows (default 300, at most
+  100,000). Once full, it fails closed: every scheduled chat call abstains. At one call a second across the host,
+  300 rows last five minutes and 100,000 about 28 hours. **#337's native run (D-142):** limit 100,000, no pruning
+  (`NOEMA_SCHED_RECEIPTS_KEEP_S` stays unset), 24 h at most, ended early at `used_pct` 90.
 - **Embeddings** stay untimed and unreceipted (O-1). The D-124 hold covers chat calls only.
+
+## Receipt pruning (D-143)
+
+The owner agreed the rule on 2026-12-09 (D-143). Pruning is off unless `NOEMA_SCHED_RECEIPTS_KEEP_S` is set, and
+it works only with `NOEMA_SCHED_RECEIPTS=1`. Unset, nothing is pruned and no table is added: behaviour is exactly
+as before (tested). The native #337 run keeps it unset.
+
+- **The setting.** `NOEMA_SCHED_RECEIPTS_KEEP_S`: a whole number of seconds, at least 3600. Anything smaller or
+  malformed stops the resident at start-up (`ValueError`), as a bad `NOEMA_SCHED_RECEIPTS_LIMIT` does.
+- **What is pruned.** Only a store row in a terminal state (`COMPLETED`, `CANCELLED_EXECUTION_ENDED`,
+  `NEVER_STARTED`, `FAILED`) whose ledger row (`sched_receipts_v1`) is `resolved`, and was resolved more than KEEP
+  seconds ago. `resolved` is wall-clock time (`time.time()`), and the cutoff uses the same clock.
+  - Every store delete names the terminal states, so a held `RESERVED` or `RUNNING` row is never deleted, even when
+    a ledger row claims it is resolved.
+  - A store row with no ledger row is never pruned.
+  - It works on schema-1 stores too (which never hold `FAILED`). The store schema is unchanged.
+- **Counts first.** Under the store's write lock, and before anything is deleted, each terminal row is counted by
+  the UTC hour of its `resolved` time and its state into `sched_receipts_pruned(hour, state, n)` in the scheduler
+  database (`n += count`). In the same ledger transaction, its ledger row is marked `pruning`. Then the store rows
+  are deleted, then their ledger rows. The counts come from the store's own states for the rows it then deletes.
+- **Where it runs.** In the throttled reaper (`SchedulerReceipts.reap`), after the dead-owner pass, one batch of at
+  most 500 rows per pass. Each batch is one short `BEGIN IMMEDIATE` on the store. An error in pruning is swallowed
+  and never stops or changes the dead-owner pass; the next pass finishes the batch. While a batch holds the store's
+  lock, another resident's reserve can time out, and that one call abstains.
+  - While the store lock is held, the ledger wait is 0.2 s (`PRUNE_LEDGER_WAIT_S`), the store's own reservation
+    wait, not the ledger's usual 5 s. A busy scheduler database rolls the batch back at once.
+  - So a pass never holds the store long enough to make a finished call's `COMPLETED` commit fail.
+- **After a crash.** A ledger row marked `pruning` is never counted again.
+  - Crash after the counts, before the store delete: the next pass deletes the store rows and the ledger rows,
+    without counting again.
+  - Crash after the store delete, before the ledger delete: the next pass deletes the ledger rows whose store row
+    is already absent, without counting them.
+
+  No orphan is left after the next pass. A ledger row whose store row is absent is always deleted uncounted, so
+  the counts can be short, never double.
+- **Reading it.** `receipts-summary` (with `--db`, `NOEMA_INFERENCE_SCHEDULER_DB` or `--root`) adds `pruned`: totals by state (aggregates only). With no
+  scheduler database or no counts table, the key is absent and the command still succeeds.
 
 ## What it does not do
 

@@ -36,9 +36,9 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
      - The run uses `NOEMA_SCHED_RECEIPTS_LIMIT=100000`, no pruning, and lasts 24 h at most; then the flag goes off.
      - It follows the first v1 flag (the scheduler), attended, in a gap between flag windows. It provisions the store with `init-receipts`. Its commands are in [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md).
      - **Stop rule.** End early if `receipts-summary` shows `used_pct` at 90 or more, or the scheduler `summary` shows calls requested but none `DONE` over its 15-minute window (a stuck hold). At one call a second, 24 h is 86,400 calls, so the run fits at up to about 1.15 calls a second.
-   - **Before the flag becomes standing.** Decide the pruning rule; D-124 leaves it undecided, and a full store fails closed, so every chat call abstains.
-     - **Recommendation: [RECEIPT-PRUNING-BRIEF.md](RECEIPT-PRUNING-BRIEF.md), waiting on the owner.** Prune only terminal receipts, 24 h after their ledger row resolves. Keep per-hour counts. Never touch a held row.
-     - **The ledger is pruned the same way.** T-13's ledger table currently grows without bound: about 86,400 rows a day at one call a second.
+   - **Before the flag becomes standing: pruning.** Without it a full store fails closed, so every chat call abstains.
+     - **Decided and built (D-143).** The owner's words: "agreed", to [RECEIPT-PRUNING-BRIEF.md](RECEIPT-PRUNING-BRIEF.md). Terminal receipts are pruned 24 h after they resolve, by `NOEMA_SCHED_RECEIPTS_KEEP_S=86400`, with per-hour counts kept and the ledger pruned with them. Held rows are never touched.
+     - **Still needs its own yes:** a standing `NOEMA_SCHED_RECEIPTS=1`, with KEEP set, after #337's native run. The native run itself keeps KEEP unset.
 3. **The T-9 batch (step 5).** Approved: Qwen3-4B-Instruct-2507 and Qwen3-1.7B, both Q4_K_M from Hugging Face. Each exact file and size goes in its receipt. One window with residents paused, in a gap between flag windows.
 4. **The cycle-rate questions.** Posted to the engine owners as Zero-State-LLC/Noema#1160 on 2026-12-09.
 5. **Also decided:**
