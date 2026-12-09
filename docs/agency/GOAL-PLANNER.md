@@ -82,11 +82,12 @@ Completion is unchanged (D-117). A planned goal completes through `mark_progress
 ## What leaves the mind
 
 - **The proposal log.** `mind/goal_proposals.jsonl`, mode 0600. Each row holds the decision, rule, goal, target, steps, cites and reason code, and the proposal's own keys. It never holds the prompt. Past 256 KiB, it keeps the newest half.
+- **The boundary log** (D-138). `mind/goal_boundaries.jsonl`, mode 0600, at most 1 MiB, keeping the newest half. At every boundary, asked or not, it records what the planner reads: the eligible facts with their text, the observation's IDs and budgets, the agenda, the default rooms, and the journal's pending one-shots. This is the planner's input, so unlike the proposal log, it is private cognition (R8). On by default; `NOEMA_GOAL_BOUNDARY_LOG=0` turns it off. With `NOEMA_GOAL_PLANNER` off, `from_env` gives a capture-only planner that never asks a model and never changes the agenda. Its one extra `active_step` poll runs just before `needs_refresh` polls at the same sequence, and polling is pure (tested). It adds no session-line counts.
 - **The session line.** It gets `goal_planner`: counts of `accepted`, `rejected:<rule>`, `not_adopted`, `abstained` (scheduler deadline), `no_reply` (every backend failed) and `error`.
 - **Never the world.** Nothing reaches the world but the actions the playbooks already take.
 
 ## Evidence
 
 - **Validity rate.** `proposal_validity(mind_dir)` reads the private log and gives the R9 rubric's GoalProposal validity rate, labelled `TELEMETRY`. Only model answers count: accepted, `not_adopted` and rejected. An abstain, empty reply or error is reported apart and never lowers the rate. It is NOT_COMPUTABLE until a resident has answered. T-6's `--mode offline-replay` sums it over the fleet as `goal_proposal_validity` and scores it in the `v1_rubric` block.
-- **Replay.** T-6 replays D-078 transitions, which the fleet has logged since 2026-11-27, but those rows hold no goal boundaries. So a replayed GoalProposal validity for a candidate model stays NOT_COMPUTABLE until a harness mode replays goal boundaries.
+- **Replay.** D-078 transition rows hold no goal boundaries, so the boundary log above records them. `--mode goal-replay` (EVALUATION.md) replays the held-out ones against a candidate and scores its answers with this validator. The replayed prompt and verdict equal the live ones (tested). It is `NOT_COMPUTABLE` until a deploy carrying D-138 has captured boundaries in held-out sessions.
 - **Live effect.** The effect on `useful_outcomes` is NOT_COMPUTABLE until the flag is on for a resident. Turning it on is an owner decision.

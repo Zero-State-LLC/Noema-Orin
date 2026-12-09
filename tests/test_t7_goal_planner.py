@@ -376,9 +376,11 @@ class BoundaryTests(unittest.TestCase):
 
 class FlagTests(unittest.TestCase):
     def test_off_by_default(self):
-        self.assertIsNone(from_env({}, "/tmp/x"))
-        self.assertIsNone(from_env({"NOEMA_GOAL_PLANNER": "0"}, "/tmp/x"))
+        # D-138: by default the planner only captures boundaries (test_t9_goal_replay); it asks a model only when on.
+        self.assertFalse(from_env({}, "/tmp/x").ask)
+        self.assertFalse(from_env({"NOEMA_GOAL_PLANNER": "0"}, "/tmp/x").ask)
         self.assertIsInstance(from_env({"NOEMA_GOAL_PLANNER": "1"}, "/tmp/x"), GoalPlanner)
+        self.assertTrue(from_env({"NOEMA_GOAL_PLANNER": "1"}, "/tmp/x").ask)
 
 
 @unittest.skipUnless(_HAS_CLIENT, "needs noema_client")

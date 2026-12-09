@@ -570,9 +570,19 @@ def run_offline_replay(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def run_goal_replay(args: argparse.Namespace, policy) -> dict[str, Any]:
+    """T-9 (D-138): score a policy's GoalProposal validity on the captured goal boundaries of held-out sessions."""
+    from noema_orin.goal_replay import evaluate_goal_replay, load_cases
+
+    roles = _parse_pairs(args.roles) if args.roles else dict(DEFAULT_ROLES)
+    return evaluate_goal_replay(load_cases(args.minds_root, roles=roles), policy, policy_name=args.goal_policy,
+                                salt=args.split_salt, heldout_pct=args.heldout_pct, max_cases=args.max_cases)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("live", "offline-rehearsal", "offline-replay"), default="offline-rehearsal")
+    parser.add_argument("--mode", choices=("live", "offline-rehearsal", "offline-replay", "goal-replay"),
+                        default="offline-rehearsal")
     parser.add_argument("--rounds", type=int, default=2, help="rounds per resident agent (m01-m06)")
     parser.add_argument("--llama-url", default="http://127.0.0.1:8081/v1")
     parser.add_argument("--llama-model", default="qwen2.5-3b-instruct-q4_k_m")
@@ -591,7 +601,31 @@ def main(argv: list[str] | None = None) -> int:
                         help="JSON list of {t, mem_available_mib, watts} sampled under the stated load")
     replay.add_argument("--mem-total-mib", type=float, default=7620.0)
     replay.add_argument("--load", default="residents=6,kiosk=1", help="what ran while sampling, recorded as stated")
+    goal = parser.add_argument_group(
+        "goal-replay (T-9): goal boundaries captured under <member>/mind/; uses --minds-root, --roles and the split")
+    goal.add_argument("--goal-policy", choices=("first-untargeted", "endpoint"), default="first-untargeted",
+                      help="first-untargeted is a model-free floor; endpoint asks --goal-url")
+    goal.add_argument("--goal-url", default=None,
+                      help="the candidate's OpenAI route on a cand-* slot; the residents' :8081 is refused")
+    goal.add_argument("--goal-model", default=None)
+    goal.add_argument("--goal-timeout", type=float, default=15.0)
+    goal.add_argument("--max-cases", type=int, default=None)
     args = parser.parse_args(argv)
+
+    if args.mode == "goal-replay":
+        from noema_orin.goal_replay import endpoint_policy, first_untargeted
+
+        if args.goal_policy == "endpoint":
+            if not args.goal_url or not args.goal_model:
+                parser.error("--goal-policy endpoint needs --goal-url and --goal-model")
+            try:
+                policy = endpoint_policy(args.goal_url, args.goal_model, timeout=args.goal_timeout)
+            except ValueError as exc:
+                parser.error(str(exc))
+        else:
+            policy = first_untargeted
+        print(json.dumps(run_goal_replay(args, policy), sort_keys=True, allow_nan=False))
+        return 0
 
     if args.mode == "offline-replay":
         report = run_offline_replay(args)

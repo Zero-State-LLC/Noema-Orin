@@ -924,3 +924,23 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Effect on the advertised-unavailable count.** With the fix, the only chosen actions advertised unavailable in the retained logs are 328 restricted-route `MOVE`s, all on 2026-12-05: m05 212, m04 107, m02 4, m06 3, m01 2. 327 of them were refused. The Controller fix for those, which honors an explicit unavailable `MOVE` offer before planning (`04f29a1`, 2026-12-05), was already deployed, and none has occurred since. So agent work item 2 needs no new Controller change.
 - **Effect on #194.** The 2026-12-08 Stage 1 report and Stage 2 packet are corrected in place, under dated notes. Their finding that free labels change one verb, SUPPLY on m02, came from this bug. Rerun on m02 with the fix (2026-12-09, `INFERRED`), free labels change no confusion count at either holdout: SUPPLY is 6, 6, 7 (tp, fp, fn) at 25%, not 13, 11, 0. The packet's option B rested on the old numbers. The recommendation, "do not veto yet", stands.
 - **Live effect.** None until the next deploy. The model runs in shadow only (`NOEMA_CONSEQUENCE_SHADOW`), and it refits from the log at start, so no stored key goes stale. Stage 2 stays an owner gate (D-080).
+
+## D-138: Capture every goal boundary privately, so T-9 can replay it (2026-12-09)
+
+- **Why.** R9 asks for GoalProposal validity, and T-9 has to measure it for candidate models before any planner flag is on. D-078 transition rows hold no goal boundaries. The planner's input there includes the agenda, the eligible facts and the journal's pending one-shots, none of which is in a transition row. So until now a candidate's validity was `NOT_COMPUTABLE` (GOAL-PLANNER.md).
+- **What changes.**
+  - **Capture.** At every goal boundary, the GoalPlanner writes its input to `mind/goal_boundaries.jsonl`: mode 0600, at most 1 MiB, keeping the newest half.
+    - **Contents.** The fresh facts with their text, the observation's IDs and budgets, the agenda, the default rooms, the transition session, and the journal's pending one-shots for each ID a proposal could ground.
+    - **When.** It runs whether or not `NOEMA_GOAL_PLANNER` is on. `from_env` now returns a capture-only planner when the flag is off. `NOEMA_GOAL_BOUNDARY_LOG=0` turns capture off, and then, with the flag off, there is no planner, as before.
+  - **Replay.** `planner_prompt(case)` and `validate_case(raw, case)` rebuild the live prompt and verdict. The live planner now builds its prompt with the same function. `goal_replay.py` and `--mode goal-replay` score a policy on held-out cases. Policies:
+    - `first-untargeted`, a model-free floor;
+    - `endpoint`, a candidate on a `cand-*` slot. The residents' `:8081` is refused.
+- **What does not change.**
+  - **The planner flag.** It is still off and still an owner gate. A capture-only planner never calls a model, never adopts a goal and adds no session-line counts. Its one extra `active_step` poll comes just before `needs_refresh`'s poll at the same sequence, and `active_step` polling is pure, so the agenda ends each turn as it would have (tested).
+  - **The live planner's validation.** It still uses the live journal and agenda.
+  - **Privacy.** The cases are private cognition (R8). `memory_sync` reads only `memory.db`, the persona and the digest. Telemetry carries no new field, and OPERATIONS.md §4 now names these logs.
+- **Tested.**
+  - The replayed system text, user text and `response_format` equal the live ones, byte for byte.
+  - Replayed verdicts equal the live validator's on nine proposals, including a target pending in the journal.
+  - The ID enumeration covers every substring the validator could ground (brute force).
+- **Live effect.** None until the next deploy (NEXT.md step 2). From then, each resident with a catalog writes a few KB per boundary. The bake-off itself stays a live step: each T-9 download, and the window that stops residents, needs the owner's yes.

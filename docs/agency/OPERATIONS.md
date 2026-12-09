@@ -91,7 +91,7 @@ PYTHONPATH=src python3 -m noema_orin.postdeploy \
 
 Select finite epoch bounds in advance. `since` is inclusive, `until` exclusive. Read all retained numbered gzip segments and the active JSONL. The tool joins on (session, turn), not timestamps of outcome rows. `labelled = accepted + refused`, `turns = labelled + unknown`; NO_LOGS/READ_ERROR and conflicting or missing labels are not acceptance (`docs/POSTDEPLOY-REPORT.md:10-21`). A successful exit is not a world-health verdict.
 
-4. Store only approved aggregates publicly. Never fetch raw transition files, cognition databases, env files, tokens, prompts, private D1 payloads or journal text into model context. Hardware measurement needs no credential read. Avoid `systemctl show Environment` and process command lines that could contain secrets.
+4. Store only approved aggregates publicly. Never fetch raw transition files, cognition databases, goal boundary or proposal logs, env files, tokens, prompts, private D1 payloads or journal text into model context. Hardware measurement needs no credential read. Avoid `systemctl show Environment` and process command lines that could contain secrets.
 5. Refresh BASELINE with a new dated row and preserve prior windows. A frozen world or auto-restart loop blocks live effectiveness evaluation. Report **NOT_COMPUTABLE** rather than treating unavailable work as poor agent intelligence.
 
 ## 5. Authorized activation procedure, currently blocked
