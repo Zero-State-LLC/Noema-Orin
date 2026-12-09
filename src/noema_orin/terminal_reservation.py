@@ -8,6 +8,10 @@ Schema 2 (T-13, D-141) adds the terminal state FAILED: the local worker is
 confirmed gone and no result was committed (D-124 "Timeout hold release").
 New stores are schema 2. Schema-1 stores keep working exactly as before and
 can never hold FAILED; they are never migrated in place.
+
+D-143: `TerminalReservationStore.prune_terminal` deletes terminal rows only,
+for keys its caller names (T-13's reaper, after counting them). The schema is
+unchanged and the fixture itself has no delete.
 """
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -42,6 +46,7 @@ PRAGMA user_version = 2;
 COMMIT;
 """
 _VERSIONS = ((1,), (2,))
+_PRUNE_MAX = 500
 _TERMINAL = ('NEVER_STARTED', 'COMPLETED', 'CANCELLED_EXECUTION_ENDED', 'FAILED')
 
 
@@ -202,6 +207,39 @@ class TerminalReservationStore(FixtureReservation):
                 ).rowcount == 1
         except sqlite3.Error:
             return False
+
+    def prune_terminal(self, request_ids, before_delete=None):
+        """Delete terminal rows for these request ids only (D-143); return the counts actually deleted, per state.
+
+        One short `BEGIN IMMEDIATE` on the store, at most 500 ids. Every delete names the terminal states, so a
+        held RESERVED or RUNNING row is never deleted, whatever the caller believes. `before_delete(present)`
+        sees `{request_id: state}` for the ids present, under the same lock and before any delete; if it raises,
+        nothing is deleted. Returns None, deleting nothing, when the store cannot be read. Works on schema 1 and 2.
+        The fixture (`FixtureReservation`) has no delete.
+        """
+        ids = list(request_ids)
+        if len(ids) > _PRUNE_MAX or any(type(i) is not str for i in ids):
+            raise ValueError('invalid prune batch')
+        if not ids:
+            return {}
+        terminal = ','.join('?' * len(_TERMINAL))
+        try:
+            with self._db() as db:
+                db.execute('BEGIN IMMEDIATE')
+                present = dict(db.execute(
+                    f"SELECT request_id, state FROM work WHERE request_id IN ({','.join('?' * len(ids))})",
+                    ids).fetchall())
+                if before_delete is not None:
+                    before_delete(dict(present))
+                deleted = {}
+                for request_id, state in present.items():
+                    if state in _TERMINAL and db.execute(
+                            f'DELETE FROM work WHERE request_id = ? AND state IN ({terminal})',
+                            (request_id, *_TERMINAL)).rowcount == 1:
+                        deleted[state] = deleted.get(state, 0) + 1
+                return deleted
+        except sqlite3.Error:
+            return None
 
     def summary(self) -> dict[str, int]:
         counts = {

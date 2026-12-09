@@ -426,12 +426,28 @@ def summarize(db_path: str | os.PathLike, *, window_s: float = DEFAULT_WINDOW_S,
     return out
 
 
+def _pruned_totals(db_path: Path) -> dict[str, int] | None:
+    """D-143: receipts pruned so far, by state (aggregates only). None when there is no database or table."""
+    if not Path(db_path).exists():
+        return None
+    try:
+        with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)) as con:
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sched_receipts_pruned'"
+                           ).fetchone() is None:
+                return None
+            return {state: int(n) for state, n in
+                    con.execute("SELECT state, SUM(n) FROM sched_receipts_pruned GROUP BY state ORDER BY state")}
+    except sqlite3.Error:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     """`python3 -m noema_orin.inference_scheduler summary [--db PATH] [--window-s N]` prints the summary JSON.
 
     `init-receipts [--receipts-db PATH]` provisions a new schema-2 receipt store (T-13); it never replaces one.
     `receipts-summary [--receipts-db PATH] [--limit N]` prints the store's state counts against its limit
     (D-142): aggregates only, never a key. It exits 1 when the store cannot be read, and never creates one.
+    With a scheduler database (`--db`) that holds pruned counts (D-143), it adds `pruned` totals by state.
     """
     import argparse
     import json
@@ -455,6 +471,10 @@ def main(argv: list[str] | None = None) -> int:
         out = {"receipts_db": str(receipts_path), "limit": limit, **counts}
         if "status" not in counts:
             out["used_pct"] = round(100.0 * counts["total"] / limit, 3)
+        pruned = _pruned_totals(ns.db or Path(os.environ.get("NOEMA_INFERENCE_SCHEDULER_DB", "").strip()
+                                              or ns.root / "shared" / "inference-scheduler.db"))
+        if pruned is not None:
+            out["pruned"] = pruned
         print(json.dumps(out, sort_keys=True))
         return 1 if "status" in counts else 0
     if ns.command == "init-receipts":
