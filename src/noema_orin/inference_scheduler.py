@@ -430,22 +430,37 @@ def main(argv: list[str] | None = None) -> int:
     """`python3 -m noema_orin.inference_scheduler summary [--db PATH] [--window-s N]` prints the summary JSON.
 
     `init-receipts [--receipts-db PATH]` provisions a new schema-2 receipt store (T-13); it never replaces one.
+    `receipts-summary [--receipts-db PATH] [--limit N]` prints the store's state counts against its limit
+    (D-142): aggregates only, never a key. It exits 1 when the store cannot be read, and never creates one.
     """
     import argparse
     import json
 
     ap = argparse.ArgumentParser(prog="noema_orin.inference_scheduler")
-    ap.add_argument("command", choices=["summary", "init-receipts"])
+    ap.add_argument("command", choices=["summary", "init-receipts", "receipts-summary"])
     ap.add_argument("--db", type=Path, default=None)
     ap.add_argument("--receipts-db", type=Path, default=None)
     ap.add_argument("--root", type=Path, default=Path.home() / "noema-players")
     ap.add_argument("--window-s", type=float, default=DEFAULT_WINDOW_S)
+    ap.add_argument("--limit", type=int, default=None)
     ns = ap.parse_args(argv)
+    receipts_path = ns.receipts_db or Path(os.environ.get("NOEMA_SCHED_RECEIPTS_DB", "").strip()
+                                           or ns.root / "shared" / "inference-receipts.db")
+    if ns.command == "receipts-summary":
+        from .terminal_reservation import _LIMIT, TerminalReservationStore
+
+        raw = os.environ.get("NOEMA_SCHED_RECEIPTS_LIMIT", "").strip()
+        limit = ns.limit if ns.limit is not None else (int(raw) if raw else _LIMIT)
+        counts = TerminalReservationStore(receipts_path, limit=limit).summary()
+        out = {"receipts_db": str(receipts_path), "limit": limit, **counts}
+        if "status" not in counts:
+            out["used_pct"] = round(100.0 * counts["total"] / limit, 3)
+        print(json.dumps(out, sort_keys=True))
+        return 1 if "status" in counts else 0
     if ns.command == "init-receipts":
         from .terminal_reservation import TerminalReservationStore
 
-        path = ns.receipts_db or Path(os.environ.get("NOEMA_SCHED_RECEIPTS_DB", "").strip()
-                                      or ns.root / "shared" / "inference-receipts.db")
+        path = receipts_path
         TerminalReservationStore.initialize(path)  # O_EXCL: raises FileExistsError rather than replace
         print(json.dumps({"receipts_db": str(path), "schema": 2}, sort_keys=True))
         return 0

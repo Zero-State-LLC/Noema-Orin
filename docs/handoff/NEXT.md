@@ -27,14 +27,16 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
    - **The Controller ignored unavailable offers.** On 12-05 it still chose exits marked unavailable, until `04f29a1`.
 
    All three are closed, and there has been no `MOVE_REJECTED` since 12-06. The client floor is now 0.3.6. Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](../evidence/MOVE-REJECTED-BURST-2026-12-09.md).
-5. **Done: the T-12 bundle skeleton.** It holds today's statuses: one `PENDING` (the #355 soak), one `NOT_COMPUTABLE` (PSI), one `OBSERVED` (#194's reports) and eight `OWNER_GATED`. `tests/test_t12_qualification_bundle.py` keeps the table and the JSON receipt in step, and refuses a complete bundle with anything pending. Files: [V1-HARDWARE-QUALIFICATION.md](../evidence/V1-HARDWARE-QUALIFICATION.md) and [the receipt](../evidence/v1-hardware-qualification.json).
+5. **Done: the T-12 bundle skeleton.** When it shipped it held one `PENDING` (the #355 soak), one `NOT_COMPUTABLE` (PSI), one `OBSERVED` (#194's reports) and eight `OWNER_GATED`; D-140 has since moved the owner-gated items to `PENDING` or `OBSERVED`. `tests/test_t12_qualification_bundle.py` keeps the table and the JSON receipt in step, and refuses a complete bundle with anything pending. Files: [V1-HARDWARE-QUALIFICATION.md](../evidence/V1-HARDWARE-QUALIFICATION.md) and [the receipt](../evidence/v1-hardware-qualification.json).
 
 **Owner decisions this phase needs: all answered 2026-12-09 (D-140).** The owner's words: "Yes, approve all seven".
 1. **Each v1 flag, scheduler first (step 4).** Approved, one at a time, each after the previous one's 24 h window.
 2. **D-125's pause, lifted for the #337/D-124 receipts only (step 5).** T-13 is done in source (D-141): `NOEMA_SCHED_RECEIPTS`, off by default.
-   - **Before it goes live.** The store must be provisioned, and the store limit and a pruning rule decided. D-124 left pruning undecided, and a full store fails closed, so every chat call abstains.
-   - **Recommendation for #337's native run.** Run it for 24 h at most, with `NOEMA_SCHED_RECEIPTS_LIMIT=100000` and no pruning. About 8,600 calls a day fit. Then turn it off.
-   - **Before it becomes standing.** Decide the pruning rule.
+   - **#337's native run: limit approved (D-142).** The owner's words: "Yes, 100,000 limit for the native run".
+     - The run uses `NOEMA_SCHED_RECEIPTS_LIMIT=100000`, no pruning, and lasts 24 h at most; then the flag goes off.
+     - It follows the first v1 flag (the scheduler), attended, in a gap between flag windows. It provisions the store with `init-receipts`.
+     - **Stop rule.** End early if `receipts-summary` shows `used_pct` at 90 or more, or the scheduler `summary` shows calls requested but none `DONE` over its 15-minute window (a stuck hold). At one call a second, 24 h is 86,400 calls, so the run fits at up to about 1.15 calls a second.
+   - **Before the flag becomes standing.** Decide the pruning rule; D-124 leaves it undecided, and a full store fails closed, so every chat call abstains.
 3. **The T-9 batch (step 5).** Approved: Qwen3-4B-Instruct-2507 and Qwen3-1.7B, both Q4_K_M from Hugging Face. Each exact file and size goes in its receipt. One window with residents paused, in a gap between flag windows.
 4. **The cycle-rate questions.** Posted to the engine owners as Zero-State-LLC/Noema#1160 on 2026-12-09.
 5. **Also decided:**
