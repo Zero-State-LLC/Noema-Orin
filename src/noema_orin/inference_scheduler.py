@@ -241,6 +241,9 @@ class InferenceScheduler:
         cap = max(1, min(int(max_tokens), limit.max_tokens))
         rank = CLASS_ORDER.index(cls)
         row_id = uuid.uuid4().hex
+        # D-144: the first stall snapshot is taken before the deadline is set and outside the store, so measuring
+        # never spends the call's own deadline (CI run 48401343294 missed a 50 ms one) or holds the store open.
+        stall_first = self._stall_snapshot()
         with closing(self._open()) as con:
             now = self._clock()
             deadline = now + limit.deadline_s
@@ -251,7 +254,6 @@ class InferenceScheduler:
                         "VALUES (?, ?, ?, ?, ?, 'QUEUED', ?, ?)",
                         (row_id, self.member, cls, rank, os.getpid(), now, deadline))
             con.execute("COMMIT")
-            stall_first = self._stall_snapshot()
             held = False
             while True:
                 now = self._clock()

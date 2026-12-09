@@ -168,6 +168,23 @@ class RunTests(unittest.TestCase):
             t.join(5)
         self.assertEqual(order, ["m02", "m03", "m04"])
 
+    def test_the_stall_probe_never_spends_the_calls_deadline(self):
+        """D-144's snapshot is measurement: a slow probe must not turn a call that would run into a miss.
+
+        CI run 48401343294 (2026-12-09) missed a 50 ms deadline once the Linux default probe sat inside it.
+        """
+        t = [1000.0]
+
+        def probe():
+            t[0] += 10.0  # each snapshot takes "10 s", far past the 1 s deadline
+            return None
+
+        sched = _sched(self.db, "m01", limits={**FAST, "turn": (1.0, 60)}, clock=lambda: t[0],
+                       sleep=lambda s: None, stall_probe=probe)
+        self.assertEqual(sched.run("turn", lambda timeout, max_tokens: {"ok": 1}, max_tokens=10), {"ok": 1})
+        with sqlite3.connect(self.db) as con:
+            self.assertEqual(con.execute("SELECT state FROM sched_v1").fetchone(), ("DONE",))
+
     def test_a_queued_deadline_miss_abstains_without_calling(self):
         from noema_orin.inference_scheduler import SchedulerAbstain
 
@@ -388,10 +405,11 @@ class SummaryTests(unittest.TestCase):
         from noema_orin.inference_scheduler import SchedulerAbstain, summarize
 
         a = _sched(self.db, "m01")
+        b_ok = _sched(self.db, "m02")  # m02's served call gets FAST's deadline: 50 ms flaked on a loaded runner
         b = _sched(self.db, "m02", limits={**FAST, "turn": (0.05, 60)})
         for _ in range(3):
             a.run("turn", lambda timeout, max_tokens: {}, max_tokens=10)
-        b.run("turn", lambda timeout, max_tokens: {}, max_tokens=10)
+        b_ok.run("turn", lambda timeout, max_tokens: {}, max_tokens=10)
 
         def slow(timeout, max_tokens):
             time.sleep(0.1)
