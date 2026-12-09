@@ -223,6 +223,52 @@ class OutcomeTests(unittest.TestCase):
         self.log.record_outcomes([_turn("LOOK", ok=False, code="E" * 500)])
         self.assertEqual(len(self._outcomes()[0][2]["code"]), 80)
 
+    def _raw_outcome_rows(self):
+        rows = [json.loads(line) for line in (self.mind / "transitions.jsonl").read_text().splitlines()]
+        return [row for row in rows if row.get("kind") == "outcome"]
+
+    def test_a_refused_turn_keeps_the_world_message_in_the_private_row(self):
+        # 2026-12-08: m02's SUPPLY refusals were FORBIDDEN, and only the engine's message says why
+        # ("They are not here to receive supplies."). Without it the cause stayed INFERRED.
+        self._play(["SUPPLY", "LOOK"])
+        refused = _turn("SUPPLY", ok=False, code="FORBIDDEN", failure="server_rejection")
+        refused.result.error["message"] = "They are not\nhere to receive   supplies."
+        self.log.record_outcomes([refused, _turn("LOOK")])
+        rows = self._raw_outcome_rows()
+        self.assertEqual(rows[0]["message"], "They are not here to receive supplies.")
+        self.assertNotIn("message", rows[1])
+
+    def test_readers_do_not_return_the_message(self):
+        # The message is for diagnosis from the private file. The consequence model, outcome memory,
+        # the training export and every report read outcomes through these keys only.
+        self._play(["SUPPLY"])
+        refused = _turn("SUPPLY", ok=False, code="FORBIDDEN")
+        refused.result.error["message"] = "They are not here to receive supplies."
+        self.log.record_outcomes([refused])
+        self.assertEqual(self._outcomes(), [(1, "SUPPLY", {"ok": False, "code": "FORBIDDEN"})])
+        from noema_orin.transitions import outcome_of
+
+        self.assertNotIn("message", outcome_of(refused))
+
+    def test_messages_are_bounded_and_secret_shaped_text_is_not_kept(self):
+        self._play(["LOOK", "LOOK", "LOOK"])
+        long_msg, secret, blank = (_turn("LOOK", ok=False, code="X") for _ in range(3))
+        long_msg.result.error["message"] = "m" * 1000
+        secret.result.error["message"] = "bad api_key abc123"
+        blank.result.error["message"] = "   "
+        self.log.record_outcomes([long_msg, secret, blank])
+        rows = self._raw_outcome_rows()
+        self.assertEqual(len(rows[0]["message"]), 200)
+        self.assertNotIn("message", rows[1])
+        self.assertNotIn("message", rows[2])
+
+    def test_an_accepted_turn_never_carries_a_message(self):
+        self._play(["LOOK"])
+        accepted = _turn("LOOK")
+        accepted.result.error = {"message": "ignored on success"}
+        self.log.record_outcomes([accepted])
+        self.assertNotIn("message", self._raw_outcome_rows()[0])
+
 
 class MaskedRejectionTests(unittest.TestCase):
     """noema-client 0.2.0 marks a rejected WebSocket ACT_RESULT ok because it carries an observation.
@@ -308,6 +354,9 @@ class MaskedRejectionTests(unittest.TestCase):
 
             outcomes = [o for _obs, _a, o in iter_outcomes(mind)]
             self.assertEqual(outcomes, [{"ok": False, "code": "INVALID_REQUEST", "failure": "ACTION_REJECTED"}, {"ok": True}])
+            raw = [json.loads(line) for line in (mind / "transitions.jsonl").read_text().splitlines()]
+            messages = [row.get("message") for row in raw if row.get("kind") == "outcome"]
+            self.assertEqual(messages, ["recipient_id and text required", None])
 
 
 @unittest.skipUnless(_HAS_CLIENT, "needs noema-client")

@@ -896,3 +896,16 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Sequencing rule.** Live Orin changes stay one at a time, and none starts inside a measurement window that its plan does not cover. So a deploy of new behavior waits until CW-3's "after" window ends.
 - **Attended only.** Live Orin changes happen in a session someone can watch, not in an unattended scheduled run. When asked on 2026-12-08 to let a scheduled run turn CW-3's rule on, the Claude Code auto-mode classifier refused. Scheduled runs may read, measure and open PRs.
 - **Unchanged.** The stop states (`STOPPED`, `ESCALATED`), the evidence labels, and AGENTS.md's limits on authority, credentials and offline-spark.
+
+## D-136: Refused outcome rows keep the world's message (2026-12-09)
+
+- **Why.** On 2026-12-08, 13 of m02's 24 `SUPPLY` offers were refused `FORBIDDEN`. The cause, a recipient who had left the room, stayed `INFERRED`, because the transition log's outcome rows keep the refusal code and not the engine's message ("They are not here to receive supplies."). This is item 1 of the agent work in NEXT.md's next-phase plan. The owner's words: "Yes, start it".
+- **What changes.** `record_outcomes` adds `message` to a refused outcome row: the world's message, whitespace collapsed, at most 200 characters. It leaves out a message that the secret-key pattern matches, and it never adds one to an accepted row.
+- **What does not change.**
+  - `outcome_of`, so outcome memory and the consequence model see the same outcome as before.
+  - Every reader (`iter_outcomes`, the consequence report, `postdeploy`, `cycle_rate`), which selects `ok`, `code` and `failure` by name.
+  - The training export, which writes only accepted turns, with a fixed `{"ok": true}` outcome.
+  - The turn-line telemetry, which stays codes only (`telemetry.py`).
+  - The schema version: the key is optional, and older rows still read.
+- **How to read it.** On the Orin, with a script that prints counts by verb, code and message. Raw rows do not leave the Orin or enter model context (docs/agency/OPERATIONS.md §4).
+- **Live effect.** None until the next deploy (step 2 of the plan). It writes only where `NOEMA_TRANSITION_LOG=1` is already on, which is all seven Controllers.

@@ -6,6 +6,8 @@ proposal it returned. The next line of the same session is the resulting observa
 
 When a session ends, `record_outcomes` appends one outcome row per decided turn from the client's own
 turn results (accepted, or rejected with its code), and `iter_outcomes` joins them back to the turns.
+A refused row also keeps the world's refusal message, bounded, for diagnosis from this file only:
+`outcome_of` and every reader leave it out, so it reaches no model, memory, export or report.
 
 Boundaries:
 - Off unless `NOEMA_TRANSITION_LOG=1`. Merging this code captures nothing.
@@ -35,6 +37,7 @@ _SECRET_KEY_RE = re.compile(r"token|secret|passw|credential|authorization|api[_-
 
 OUTCOME_KIND = "outcome"  # rows without a "kind" are turn rows (everything written before C1)
 MAX_CODE_CHARS = 80
+MAX_MESSAGE_CHARS = 200
 
 DEFAULT_MAX_MB = 16
 DEFAULT_KEEP = 32
@@ -138,6 +141,24 @@ def masked_rejection(result: Any) -> str | None:
         error = body.get("error") if isinstance(body.get("error"), Mapping) else {}
     code = str(error.get("code") or "") if isinstance(error, Mapping) else ""
     return code or "ACTION_REJECTED"
+
+
+def refusal_message(result: Any) -> str | None:
+    """The world's message for a refused turn, whitespace collapsed and bounded, or None.
+
+    Only `record_outcomes` writes it, and only into the private file. Text that `_SECRET_KEY_RE`
+    matches is not kept: the same backstop the observation gets on key names.
+    """
+    command = getattr(result, "result", None)
+    error = getattr(command, "error", None)
+    if not isinstance(error, Mapping):
+        raw = getattr(command, "raw", None)
+        body = raw.get("body") if isinstance(raw, Mapping) and isinstance(raw.get("body"), Mapping) else {}
+        error = body.get("error") if isinstance(body.get("error"), Mapping) else {}
+    text = " ".join(str(error.get("message") or "").split())
+    if not text or _SECRET_KEY_RE.search(text):
+        return None
+    return text[:MAX_MESSAGE_CHARS]
 
 
 def about_action(outcome: Any) -> bool:
@@ -268,8 +289,13 @@ class TransitionLog:
         for turn, result in decided_results(self._actions, report):
             if validated_turns is not None and (turn not in validated_turns or turn in self._validated_labels):
                 continue
+            outcome = outcome_of(result)
             row = {"v": SCHEMA_VERSION, "kind": OUTCOME_KIND, "label": "TELEMETRY", "session": self.session,
-                   "turn": turn, **outcome_of(result)}
+                   "turn": turn, **outcome}
+            if not outcome["ok"]:
+                message = refusal_message(result)
+                if message:
+                    row["message"] = message
             rows.append(row)
         if rows:
             self._write(rows)
