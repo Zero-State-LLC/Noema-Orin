@@ -34,7 +34,8 @@ between them, reduce to `NOT_COMPUTABLE` with a `reason` (`boot_changed`, `no_in
 - `sched_v1.stall` (TEXT, nullable): the reduced measures from queueing to finish, written when a call ends as DONE,
   NO_RESULT, CALL_ERROR or DEADLINE_MISSED. Rows the reaper abandons get none. It is added to an existing database
   on first open. A failing probe stores NULL and never changes the call. The default probe is on only where
-  `/proc/schedstat` exists.
+  `/proc/schedstat` exists. The first snapshot is taken just before the call is queued, before its deadline is set,
+  so measuring never spends the call's deadline. One snapshot costs about 0.5 ms on the Orin (p50 of 200; max 2.4 ms).
 - `summarize()` gives each class a `stall` entry labelled `INFERRED`: `measured`, p50 and p95 of `runq_wait_share`,
   `allocstall_per_s`, `pgscan_direct_per_s` and `max_disk_busy_share`, their Spearman rank correlation with total
   latency and with running time, and `by_outcome` (mean `runq_wait_share` for DEADLINE_MISSED against DONE).
