@@ -1,0 +1,231 @@
+# CW-3 and step 2's deploy: the exact commands (2026-12-09)
+
+**Status: ready to run. Neither step has run.** These are the next two live steps of the phase in [NEXT.md](NEXT.md):
+- step 1, CW-3 (#425);
+- step 2, deploying `main` and then client 0.3.7.
+
+D-135 pre-authorizes both, and D-140 item 5 approves the client install. Both are attended only: one live change at a time, never inside another window. Commands marked "on the Orin" run there, through `ssh -4 -o BatchMode=yes orin '...' < /dev/null` from the Mac.
+
+**What is printed.** Only key names, counts and aggregates (OPERATIONS.md §4). An env file's values are never printed.
+
+**Unit logs.**
+- The residents and `maint` write to `~/noema-players/logs/<unit>.log` (`StandardOutput=append`). `journalctl --user` holds none of their lines.
+- `L=~/noema-players/logs` throughout.
+- Every log count below uses the mark and count snippets in [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines). They count only lines written after the mark, and they also read a log that rotated since.
+
+## Step 1: CW-3 (#425)
+
+**Starts** once the before reading is merged. The scheduled task `noema-cycle-wait-before-reading` fires at 2026-12-09T20:40Z. It writes `docs/evidence/CYCLE-WAIT-BEFORE-2026-12-09.md` and opens a docs PR. Merge it when its checks pass.
+
+**1a. Pre-check (read-only, on the Orin).**
+
+```bash
+C=~/.config/noema-orin; U="noema-player@m01 noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06 noema-maint-patrol"
+for u in $U noema-dashboard; do echo "$u $(systemctl --user is-active $u) restarts=$(systemctl --user show -p NRestarts --value $u)"; done
+grep MemAvailable /proc/meminfo
+grep -o '^[A-Z_][A-Z0-9_]*=' $C/runtime-overrides.env $C/maint-overrides.env | tr -d =   # key names only
+grep -c '^NOEMA_CYCLE_WAIT' $C/runtime-overrides.env $C/maint-overrides.env              # expect 0 and 0
+for f in $C/runtime-overrides.env $C/maint-overrides.env; do [ -z "$(tail -c1 "$f")" ] || echo "$f: no final newline"; done
+```
+
+- Every unit must be `active`.
+- `maint-overrides.env` must hold `NOEMA_TRANSITION_LOG` (D-134).
+- A file with no final newline gets one (`echo >> FILE`) before the append, or the new line would join its last line.
+
+**1b. Back up, append, mark, roll (on the Orin).**
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ); C=~/.config/noema-orin; L=~/noema-players/logs
+cp -p $C/runtime-overrides.env ~/backups/runtime-overrides.pre-cw3.$TS.env
+cp -p $C/maint-overrides.env   ~/backups/maint-overrides.pre-cw3.$TS.env
+printf 'NOEMA_CYCLE_WAIT=1\n' | tee -a $C/runtime-overrides.env >> $C/maint-overrides.env
+grep -c '^NOEMA_CYCLE_WAIT=1$' $C/runtime-overrides.env $C/maint-overrides.env   # expect 1 and 1
+for u in noema-player@m0{1..6} noema-maint-patrol; do echo "$u $(stat -c %s $L/$u.log)"; done > ~/backups/log-marks.$TS
+cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.cw3.$TS.log 2>&1 < /dev/null &
+```
+
+- **The roll.** `rolling-restart.sh` restarts its default seven units, m01 to m06 and `noema-maint-patrol`, and each must log a fresh turn within 180 s. Wait for `[rolling-restart] done`; the log should show 7 `took a turn`.
+- **If it stops** ("took no turn" or "not active"), roll back (1e).
+- **Never** `pkill -f rolling-restart` over ssh.
+- **The after window starts** at the `done` time, rounded up to the minute: `T0`.
+
+**1c. Confirm it took effect (on the Orin).** Each process's environment must hold the line. This prints a count, never a value:
+
+```bash
+for u in noema-player@m0{1..6} noema-maint-patrol; do p=$(systemctl --user show -p MainPID --value $u); echo "$u $(tr '\0' '\n' < /proc/$p/environ | grep -c '^NOEMA_CYCLE_WAIT=1$')"; done   # expect 1 each
+```
+
+Forced WAITs appear only after a Controller has taken 3 turns and spent 900 s in one cycle (the defaults). So a zero count of `"cycle_wait_replaced"` lines in the first hour is not a failure. The environment check above is the proof.
+
+**1d. The after window: T0 to T0 + 24 h. Readings, all read-only, so a scheduled task may take them.**
+
+Reading times are my proposal; change them if you like: +1 h, then every 3 h from +6 h to +24 h.
+
+```bash
+~/noema-players/.venv/bin/python ~/noema-orin-src/scripts/cycle_rate.py --window <T0> <now> \
+  | ~/noema-players/.venv/bin/python -c 'import json,sys; w=json.load(sys.stdin)["windows"][0]; print(w["turns"], w["m1_cycle_rate"], w["m4_cost"])'
+grep -c '^NOEMA_CYCLE_WAIT=1$' ~/.config/noema-orin/runtime-overrides.env ~/.config/noema-orin/maint-overrides.env   # still 1 and 1
+```
+
+Each reading also takes, through the count snippet with the marks from 1b:
+- `Traceback`, which should be 0;
+- `"cycle_wait_replaced"`, the forced WAITs;
+- each unit's `NRestarts`, which should be unchanged.
+
+**The kiosk toggle drops the line (`OBSERVED` in source).**
+- The deployed dashboard (`1114be6`) rewrites `runtime-overrides.env` when its inference-mode toggle is used, and drops the other keys. #434 fixed this, but the fix ships only with step 2.
+- So nobody uses the toggle during this window.
+- If the line is gone at a reading, re-append it to the file it is missing from, then roll the residents again. Exclude the restart from the window (`--exclude`) and record it in the receipt.
+
+**Stop rule (#425).** Roll back (1e) if any of these holds:
+- **A Controller raises.** That is any `Traceback` after the mark, or a unit whose `NRestarts` climbs.
+- **Displaced role work** is above 2% of turns over 6 h. From +6 h, each reading also runs `--window <now − 6 h> <now>`. Stop if `m4_cost.displaced_role_share` is above `0.02`.
+- **The owner says stop.**
+
+**1e. Rollback (on the Orin).**
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ); C=~/.config/noema-orin
+sed -i 's/^NOEMA_CYCLE_WAIT=1$/NOEMA_CYCLE_WAIT=0/' $C/runtime-overrides.env $C/maint-overrides.env
+cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.cw3-rollback.$TS.log 2>&1 < /dev/null &
+```
+
+**1f. Close.**
+- **The receipt.** Write `docs/evidence/CYCLE-WAIT-AFTER-<date>.md` with M1 to M5 before and after, `TELEMETRY`, any exclusions with their reasons, and the counts from 1d.
+- **The decision record.** A D-NNN records the live step and its result.
+- **The hand-off.** Update NEXT.md, comment on #425, and close #425 when the receipt is merged.
+
+## Step 2: deploy `main`, then client 0.3.7
+
+**Starts** when CW-3's after receipt is merged, about 2026-12-10 21:00Z at the earliest.
+
+**What it ships.**
+- **The commit.** `main` as it stands then; call it `D`, and record it in the receipt.
+- **The changes.** From `1114be6` (deployed) to `8058e17` (`main` on 2026-12-09): 5 source files added, 16 changed, none deleted, and the `maint` unit file from #431, which D-134 already installed. The PRs are #431, #434, #436–#438, #440, #443, #447–#450, #453, #454 and #458.
+- **New behaviour that starts with no setting:**
+  - refused outcome rows keep the world's message (D-136);
+  - each resident captures goal boundaries to `mind/goal_boundaries.jsonl`, at mode 0600 and at most 1 MiB each (D-138);
+  - the dashboard fixes (#434, #440).
+- **Everything else is behind a flag that stays unset:** the four v1 flags, `NOEMA_SCHED_RECEIPTS` and `NOEMA_SCHED_RECEIPTS_KEEP_S`.
+- **`NOEMA_CYCLE_WAIT`** stays as CW-3's result left it.
+
+**2a. Pre-check.** Run 1a's unit, memory and key-name checks, plus these three:
+
+```bash
+# on the Mac, in a checkout of this repo after git fetch: the expected digests (W is a scratch folder)
+W=$(mktemp -d); D=$(git rev-parse origin/main); mkdir $W/old $W/new
+git archive 1114be6 | tar -x -C $W/old; git archive $D | tar -x -C $W/new
+for t in old new; do (cd $W/$t/src/noema_orin && find . -type f \( -name '*.py' -o -name '*.js' -o -name '*.html' -o -name '*.css' \) | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256); done
+git diff --name-status 1114be6 $D | grep -c '^D'   # expect 0: rsync below deletes nothing
+```
+
+```bash
+# on the Orin: the installed package's digest (expect the "old" digest), and no code pins (FACTS.md)
+PKG=$(~/noema-players/.venv/bin/python -c 'import noema_orin, os; print(os.path.dirname(noema_orin.__file__))')
+(cd "$PKG" && find . -type f \( -name '*.py' -o -name '*.js' -o -name '*.html' -o -name '*.css' \) | LC_ALL=C sort | xargs sha256sum | sha256sum)
+for u in noema-player@m0{1..6} noema-maint-patrol; do p=$(systemctl --user show -p MainPID --value $u); echo "$u dropins=[$(systemctl --user show -p DropInPaths --value $u)] pythonpath=$(tr '\0' '\n' < /proc/$p/environ | grep -c '^PYTHONPATH=')"; done
+df -h ~ | tail -1
+```
+
+- **The digests.** If the installed digest does not equal the old one, compare the two sorted lists with `diff` before going on.
+- **Code pins.** No unit may have a code-pinning drop-in, and none may set `PYTHONPATH`. D-131 retired the last pins.
+
+**2b. Back up (on the Orin).**
+
+```bash
+S=$(date -u +%Y%m%d); PKG=$(~/noema-players/.venv/bin/python -c 'import noema_orin, os; print(os.path.dirname(noema_orin.__file__))')
+cp -a ~/noema-orin-src ~/backups/noema-orin-src.1114be6.$S && cp -a "$PKG" ~/backups/noema_orin-site.1114be6.$S
+diff -rq ~/noema-orin-src ~/backups/noema-orin-src.1114be6.$S && diff -rq "$PKG" ~/backups/noema_orin-site.1114be6.$S && echo backups-equal
+```
+
+**2c. Sync and install.**
+
+```bash
+# on the Mac
+rsync -rc --itemize-changes -e 'ssh -4 -o BatchMode=yes' $W/new/ orin:noema-orin-src/ | grep -c '^<f'   # files changed
+```
+
+```bash
+# on the Orin
+cd ~/noema-orin-src && ~/noema-players/.venv/bin/pip install --no-deps --force-reinstall .
+```
+
+Then rerun 2a's digest on the Orin. It must now equal the "new" digest.
+
+**2d. Restart (on the Orin).**
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ); L=~/noema-players/logs
+systemctl --user restart noema-dashboard
+for u in noema-player@m0{1..6} noema-maint-patrol; do echo "$u $(stat -c %s $L/$u.log)"; done > ~/backups/log-marks.$TS
+cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.deploy.$TS.log 2>&1 < /dev/null &
+```
+
+Wait for `done` and 7 `took a turn`. Then check:
+- **Tracebacks.** With the count snippet, `Traceback` is 0 for every unit.
+- **Restarts.** `NRestarts` is unchanged.
+- **The `maint` unit** matches the repo:
+  ```bash
+  diff "$(systemctl --user show -p FragmentPath --value noema-maint-patrol)" ~/noema-orin-src/deploy/systemd/noema-maint-patrol.service && echo maint-unit-matches
+  ```
+
+If a check fails, roll back (2g).
+
+**2e. Client 0.3.7, one unit first (on the Orin).**
+
+**Why after the deploy.** `1114be6`'s allow-lists end at 0.3.6. They are in `official_client.py`, the T4a loopback proof, and `official_isolated.py`, the offline-spark client, and #437 adds 0.3.7 to both. The residents' own path checks no client version (`OBSERVED` in `players.py` and `orin_adapter.py`); 0.3.7's only runtime change is in `noema_client/auth.py`, which Noema-Orin's `src/` never imports (#437).
+
+The file, from PyPI's JSON API:
+
+| | |
+|---|---|
+| File | `noema_client-0.3.7-py3-none-any.whl` |
+| Size | 89,698 bytes |
+| sha256 | `955796e15f257452da91c578cfefe9745e9b5577bfd8554047dee062ceee4239` |
+| Uploaded | 2026-12-08T00:43Z |
+
+Its declared dependencies equal 0.3.6's: none outside the `ws` and `dev` extras. So `--no-deps` changes nothing else in the shared venv.
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ); V=~/noema-players/.venv/bin; L=~/noema-players/logs
+printf 'noema-client==0.3.7 --hash=sha256:955796e15f257452da91c578cfefe9745e9b5577bfd8554047dee062ceee4239\n' > ~/backups/client-0.3.7.req
+$V/pip freeze > ~/backups/pip-freeze.pre-0.3.7.$TS
+$V/pip install --no-cache-dir --no-deps --only-binary=:all: --require-hashes -r ~/backups/client-0.3.7.req
+$V/pip freeze | diff ~/backups/pip-freeze.pre-0.3.7.$TS -   # expect only the noema-client line to change
+for u in noema-player@m0{1..6} noema-maint-patrol; do echo "$u $(stat -c %s $L/$u.log)"; done > ~/backups/log-marks.$TS
+cd ~/noema-orin-src && UNITS="noema-player@m01" nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.client-m01.$TS.log 2>&1 < /dev/null &
+```
+
+**Why one unit first.** The venv is shared, so any unit that restarts from now on loads 0.3.7. Check m01 first, then roll the rest:
+
+```bash
+cd ~/noema-orin-src && UNITS="noema-player@m02 noema-player@m03 noema-player@m04 noema-player@m05 noema-player@m06 noema-maint-patrol" \
+  nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.client-rest.$TS.log 2>&1 < /dev/null &
+```
+
+**m01 is checked when all of these hold** (my proposal; change it if you like):
+- it took a turn;
+- with the count snippet, `Traceback` is 0;
+- at 15 min, it has taken 3 or more turns (`"turn":`).
+
+**2f. Close.**
+- **The receipt.** Write `docs/evidence/DEPLOY-<D short>-<date>.md` in the form of [DEPLOY-CYCLE-WAIT-2026-12-08.md](../evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md). It holds the digests, the changed-file count, the download's name, source, size and sha256, the `pip freeze` diff and the counts.
+- **The decision record.** A D-NNN.
+- **The hand-off.** Update NEXT.md, and comment on #426 and #437.
+- **Next.** Step 3, the 24 h #355 soak, starts right after.
+
+**2g. Rollback (on the Orin).**
+
+```bash
+# the client: 0.3.6, by hash (noema_client-0.3.6-py3-none-any.whl, 89,688 bytes)
+printf 'noema-client==0.3.6 --hash=sha256:9674acbb258e58ea1375f11935183e7afe1734c6719dbbf0f33ff5ef1d93fd26\n' > ~/backups/client-0.3.6.req
+~/noema-players/.venv/bin/pip install --no-cache-dir --no-deps --only-binary=:all: --require-hashes -r ~/backups/client-0.3.6.req
+# the code: from 2b's backups (--delete drops the files added since 1114be6)
+S=<2b's date>
+rsync -rc --delete ~/backups/noema-orin-src.1114be6.$S/ ~/noema-orin-src/
+cd ~/noema-orin-src && ~/noema-players/.venv/bin/pip install --no-deps --force-reinstall .
+systemctl --user restart noema-dashboard
+nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.rollback.$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 < /dev/null &
+```
+
+Roll back the client alone if only 2e failed. Code `1114be6` must not run with client 0.3.7.
