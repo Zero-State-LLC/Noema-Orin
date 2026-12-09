@@ -1,6 +1,39 @@
 # Next work — v1 work order and CW-3 rollout
 
-Updated 2026-12-08. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
+Updated 2026-12-09. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
+
+## Next phase: the plan from the board (2026-12-09)
+
+This plan was read from the LCA Roadmap board (org project 18) and this repo's open issues on 2026-12-09 at 01:45Z. Before that day, none of this repo's 12 open issues were on the board; now each one is, with Status, Priority, Workstream, the `M3-Orin-Agency` milestone and Blocker Class. The board's other open items are Noema-Specs `ready-for-human` work: the PSR-1 cohort, tier-3 enrollment, the natural-play evidence pack and the STUDY gate (#321, #362, #363, #383 and #421 to #423). None of those is this repo's to do while G-003 stays `BLOCKED`.
+
+The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and the agent work below. Steps 3 to 5 each need one yes from the owner before they start. At the earliest, the phase takes about a week: CW-3 needs two days, and step 3 and each of the four flags need a 24 h window.
+
+| Step | What | Issues | Starts | Gate | Done when |
+|---|---|---|---|---|---|
+| 1. Finish CW-3 | Merge the before reading, turn the rule on, run the 24 h after window, apply the stop rule | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
+| 2. Deploy `main`, then client 0.3.7 | A flags-off deploy of #434, #436, #440, #443 and whatever else has merged by then; then 0.3.7 on one unit, then on the rest (item 8) | #426, #437 | When the after window closes, about 2026-12-10 21:00Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
+| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | Right after step 2 | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause |
+| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | After step 3 | One owner yes per flag (item 2) | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
+| 5. Qualification inputs, then the bundle | The T-9 bake-off batch, in a gap between step-4 windows. T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Owner yes for each T-9 download and for the window; the D-125 lift; #337's closure needs the owner's explicit yes (D-124) | `V1-HARDWARE-QUALIFICATION.md` exists, with every item `OBSERVED`, `NOT_COMPUTABLE` with a cause, or owner-gated |
+
+**Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
+
+1. **Log the refusal message, not only the code, in the turn log.** m02's SUPPLY race (#355) is `INFERRED` only because the message is missing.
+2. **Find why residents submit actions the observation already marks unavailable,** and fix it with fixtures. These were 498 refusals in the T-11 Stage 1 report.
+3. **Add a T-9 harness mode that replays goal boundaries,** so a candidate model's GoalProposal validity can be scored offline.
+4. **Diagnose the `MOVE_REJECTED` burst of 12-03 to 12-05,** read-only.
+5. **Draft the T-12 bundle skeleton** with today's statuses.
+
+**Owner decisions this phase needs.** Each is asked once, when its step comes up:
+1. **Each v1 flag, scheduler first (step 4).** The summary and rollback are in [DECISION-BRIEF-2026-12-08.md](DECISION-BRIEF-2026-12-08.md) item 2.
+2. **Lifting D-125's pause for the #337/D-124 receipts only (step 5).** This unblocks T-13.
+3. **The T-9 downloads (step 5):** each file, its source and size, and the window that stops the residents.
+4. **Posting the cycle-rate question to the engine owners.** Ask after step 1: its after reading makes the question concrete.
+
+**Board items that belong to other owners, left as found:**
+- Noema#1062 is closed without a merge but is still on the board, with no status.
+- Specs #321 and the draft "Gate B phase5 verify delegation to Galadriel" have no status.
+- Specs #362 and #363 read Blocked on this board and Todo on the Noema-Specs Kanban (project 17).
 
 ## In progress: v1 architecture work order (updated 2026-12-08)
 
@@ -98,18 +131,23 @@ Not in this batch:
 
 ## Verified production state
 
+- **2026-12-09 01:45Z (OBSERVED, read-only):** unchanged from the 2026-12-08 entry below. The file hashes match `1114be6`, `noema-client` is 0.3.6, all eight units are active, and no flag is set in either overrides file.
 - **2026-12-08 (OBSERVED, D-133 and D-134).** All eight units run `noema_orin` at `1114be6` from the shared venv, with `noema-client` 0.3.6. Every v1 flag is off and `NOEMA_CYCLE_WAIT` is unset. `NOEMA_TRANSITION_LOG=1` is on for the six residents (since 2026-11-27) and for `maint` (since 2026-12-08T20:30Z, through `maint-overrides.env`). Receipts: [DEPLOY-CYCLE-WAIT-2026-12-08.md](../evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md) and [MAINT-TRANSITION-LOG-2026-12-08.md](../evidence/MAINT-TRANSITION-LOG-2026-12-08.md).
 - `main` has moved past the deployed commit (#434, #436, #437, #438, #440, #443 and later docs). None of it is on the Orin; the next deploy waits until CW-3's "after" window ends.
 - Earlier: `da8b032` on 2026-12-08 16:46Z (D-131, [receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)); before that the m06 and m04 canary pins, now retired.
 
-## Cross-repo check (2026-12-08 22:15Z)
+## Cross-repo check (2026-12-09 01:45Z)
 
-- **Engine:** `Zero-State-LLC/Noema` `main` is `acfac76`, the commit the cycle-wait spec was checked against. No drift.
-- **Client:** `noema-client` `main` is `v0.3.7` (`7c9cae9e`), CI's pin since #437. The Gateway's `/version` advertises `noema-client==0.3.7`. The Orin runs 0.3.6 until the held install (item 8).
-- **Specs:** `main` is `e42851f6`, 123 commits past the `619d0674` source pin. The vocabulary links in AGENTS.md and GLOSSARY.md now point at `e42851f6` (#441): Tier-3 Operator, Steward and StudyAdmin are new, and the client path moved to `Zero-State-LLC`. The approved specs' source pins stay at `619d0674`. OD-05 is recorded in D-125, ADR-015 / OD-10 is the work order's authority, and the useful-outcomes definition (Specs #492) is in `outcome_memory.py`.
-- **Stale on the Specs side:** Specs' `docs/handoff/NEXT.md` names Noema-Orin `5787cfc` as the pinned Orin. Updating it is a change to another repo, which needs the owner's yes.
-- **A CI flake found on the way, fixed (#443, `aaefa32`).** The inference scheduler checked the deadline before admission, so a slow enqueue recorded `queued` for a call admission held. The scheduler is off in production. This Mac's local review gate could not pass during that work: only the real-process timing tests failed, at load averages of 71 to 187. The same gate passed on GitHub through the manual review-gate dispatch (run 48179468146).
-- **Not adopted yet:** Specs drafted controller enrollment portability and RFC-0151/0152 (device redeem, CONNECT approver provenance). All are Draft; none names the Orin residents.
+- **Engine:** `Zero-State-LLC/Noema` `main` is still `acfac76`, from 2026-12-08 08:56Z. The Gateway's public `/version` reports Worker `d841ac46`, the Worker that `acfac76` pins (#1159). No drift.
+- **Client:** `noema-client` `main` is `v0.3.7` (`7c9cae9e`). PyPI's latest is 0.3.7, and the Gateway advertises `noema-client==0.3.7`. CI has been pinned to it since #437. The Orin runs 0.3.6 until step 2.
+- **Specs:** `main` is `4268334b`, one commit past `e42851f6`, the commit the vocabulary links point at. That commit is Specs #527, which moved Specs' Noema-Orin pin from `5787cfc` to `0775c3e`. GLOSSARY has not changed, so the links are current. Specs' pin is now one docs-only commit behind (#445), which is not worth a change in another repo on its own.
+- **The Gateway's Specs commit:** `/version` reports `specs_git` `9ab9887a`, 6 commits behind Specs `main`. Specs' own `current-state.v1.yaml` records `production_implements_specs: 9ab9887a`, so the two agree. The six commits are pin syncs, handoff notes, field notes, and the Draft RFC-0151 and RFC-0152; none of them changes a contract the Orin uses.
+- **The Orin (read-only):** the installed `noema_orin` is `1114be6`; the hashes of `dashboard/state.py` and `inference_scheduler.py` match that commit, not `main`. All eight units are active, and so are the kiosk, llama and embed servers. Neither overrides file sets a v1 flag or `NOEMA_CYCLE_WAIT`. The load average is 1.4.
+- **Fixed in this repo the same day:**
+  - three stale lines in FACTS.md: client 0.2.0, "kiosk NOT installed", and the old merge-grant wording;
+  - the work order's gate that said this repo has "no standing grant", which now notes D-135.
+- **Still not adopted:** Specs' Draft controller enrollment portability, RFC-0151 and RFC-0152.
+- **Earlier check (2026-12-08 22:15Z):** it found the stale Specs pin (fixed by Specs #527) and a CI flake in the inference scheduler. The scheduler checked the deadline before admission, so a slow enqueue recorded `queued` for a call admission held. Fixed in #443 (`aaefa32`); the scheduler is off in production. This Mac's local review gate failed only its real-process timing tests, at load averages of 71 to 187. The same gate passed on GitHub (run 48179468146).
 
 ## Boundaries
 
