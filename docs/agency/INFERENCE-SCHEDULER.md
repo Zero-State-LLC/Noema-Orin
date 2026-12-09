@@ -77,7 +77,8 @@ pause for them. They ship behind a second flag.
   or `NOEMA_SCHED_RECEIPTS_DB`. Opening it never creates it. Provision it once with
   `python3 -m noema_orin.inference_scheduler init-receipts`, which refuses to replace an existing file. It must
   be schema 2, the first schema that can hold `FAILED`. A missing store or a schema-1 store makes every
-  scheduled chat call abstain without running.
+  scheduled chat call abstain without running. `python3 -m noema_orin.inference_scheduler receipts-summary`
+  prints the store's state counts, `total`, `held`, `limit` and `used_pct`: aggregates only (D-142).
 - **The key.**
   - scope: the member;
   - backend: `llama-server-resident`;
@@ -124,8 +125,9 @@ pause for them. They ship behind a second flag.
   The last case needs an operator, who must confirm by hand that the worker is gone before writing `FAILED`.
 - **No pruning yet.** D-124 records pruning as undecided, so receipts are never deleted. The store holds at most
   `NOEMA_SCHED_RECEIPTS_LIMIT` rows (default 300, at most 100,000). Once full, it fails closed: every scheduled
-  chat call abstains. At one call a second across the host, 300 rows last five minutes and 100,000 about a day. **Open owner decision
-  before the flag can stay on:** the limit to use, and a pruning rule.
+  chat call abstains. At one call a second across the host, 300 rows last five minutes and 100,000 about 28 hours.
+  **#337's native run (D-142):** limit 100,000, no pruning, 24 h at most, ended early at `used_pct` 90. **Open owner
+  decision before the flag can stay on:** a pruning rule.
 - **Embeddings** stay untimed and unreceipted (O-1). The D-124 hold covers chat calls only.
 
 ## What it does not do

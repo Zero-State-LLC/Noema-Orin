@@ -594,6 +594,31 @@ class FlagTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()), self.assertRaises(FileExistsError):
             main(["init-receipts", "--receipts-db", str(path)])
 
+    def test_receipts_summary_prints_counts_against_the_limit_and_never_creates_a_store(self):
+        # D-142: the native run's stop rule reads only these aggregate counts on the Orin.
+        from noema_orin.inference_scheduler import main
+
+        path = self.root / "r.db"
+        store = TerminalReservationStore.initialize(path)
+        done, held = _key("done"), _key("held")
+        self.assertTrue(store.reserve(done) and store.claim(done) and store.record_terminal(done, "COMPLETED"))
+        self.assertTrue(store.reserve(held))
+        buf = io.StringIO()
+        with redirect_stdout(buf), patch.dict(os.environ, {"NOEMA_SCHED_RECEIPTS_LIMIT": "100000"}):
+            self.assertEqual(main(["receipts-summary", "--receipts-db", str(path)]), 0)
+        out = json.loads(buf.getvalue())
+        self.assertEqual((out["COMPLETED"], out["RESERVED"], out["total"], out["held"], out["limit"]),
+                         (1, 1, 2, 1, 100000))
+        self.assertEqual(out["used_pct"], 0.002)
+        self.assertEqual(set(out), {"receipts_db", "limit", "used_pct", "total", "held", "RESERVED", "RUNNING",
+                                    "COMPLETED", "CANCELLED_EXECUTION_ENDED", "NEVER_STARTED", "FAILED"})
+        missing = self.root / "none.db"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(main(["receipts-summary", "--receipts-db", str(missing)]), 1)
+        self.assertEqual(json.loads(buf.getvalue())["status"], "UNKNOWN")
+        self.assertFalse(missing.exists())
+
     def test_embeddings_stay_untimed_and_unreceipted(self):
         from noema_orin.inference_scheduler import ScheduledEmbedder
 

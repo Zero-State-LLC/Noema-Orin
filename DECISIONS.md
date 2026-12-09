@@ -1041,3 +1041,28 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 
   The D-124 text guard stays green.
 - **Live effect.** None. Both flags are off on the Orin, and no store is provisioned there. Provisioning the store and turning `NOEMA_SCHED_RECEIPTS` on are owner-gated steps. So are the store's limit and a pruning rule.
+
+## D-142: The receipt store limit for #337's native run (2026-12-09)
+
+- **The owner's words.** "Yes, 100,000 limit for the native run". This answers the store-limit half of the open decision in D-141.
+- **What is approved.** For #337's native run only:
+  - `NOEMA_SCHED_RECEIPTS_LIMIT=100000`, the store's maximum;
+  - no pruning;
+  - the run lasts 24 h at most;
+  - then `NOEMA_SCHED_RECEIPTS` goes back to `0`.
+- **The stop rule.** End the run early if `receipts-summary` reports `used_pct` at 90 or more, or if the scheduler `summary` shows chat calls requested but none `DONE` across its 15-minute window, which is how a hold stuck fail-closed shows (D-141). A full store would make every chat call abstain.
+  - At one call a second across the host, 24 h is 86,400 calls, so 100,000 rows cover the run at up to about 1.15 calls a second.
+  - NEXT.md's earlier "about 8,600 calls a day" was an arithmetic slip and is corrected.
+- **What it adds.** `python3 -m noema_orin.inference_scheduler receipts-summary` prints the store's state counts, `total`, `held`, `limit` and `used_pct`.
+  - It prints only aggregates, never a key, so its output may leave the Orin (OPERATIONS.md §4).
+  - It exits 1 when the store cannot be read, and never creates a store.
+  - Tested in `tests/test_t13_sched_receipts.py`.
+- **Where the run sits.** The native run needs T-13 deployed and `NOEMA_INFERENCE_SCHEDULER=1` on, so it follows the first v1 flag (D-140 step 3).
+  - It runs attended, in a gap between flag windows, outside any measurement window.
+  - It provisions the store once with `init-receipts`.
+- **Still open.** A pruning rule, before `NOEMA_SCHED_RECEIPTS` can stay on (D-124 records pruning as undecided).
+- **What does not change.**
+  - D-124 and D-141.
+  - The order of live steps.
+  - #337 closes only after the native run, one ADVERSARY pass and Danny's explicit yes (D-124).
+- **Live effect.** None yet. Both flags are off on the Orin, and no store is provisioned there.
