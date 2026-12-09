@@ -1102,3 +1102,30 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 
   The D-124 text guard stays green.
 - **Live effect.** None. Setting `NOEMA_SCHED_RECEIPTS_KEEP_S=86400` on the Orin belongs with a standing `NOEMA_SCHED_RECEIPTS=1`, and the standing flag needs its own yes after #337's native run.
+
+## D-144: Named stall measures replace PSI; there is no spare board (2026-12-09)
+
+- **The owner's words.** "we wont have a spare board. workaround for those issues?", then "Yes, replace PSI". This answers `docs/handoff/NO-SPARE-BOARD-BRIEF.md` (#460).
+- **Why** (`OBSERVED` on the residents' Orin, read-only):
+  - The stock R39.2.2 kernel (`6.8.12-1029-tegra`) has no `CONFIG_PSI` and no `CONFIG_TASK_DELAY_ACCT`.
+  - The boot has no fallback: one `extlinux` entry, and RootFS A/B is off.
+  - So a PSI kernel can be neither qualified off the residents' board (there is no spare) nor booted on it safely.
+- **The decision.** Stall is measured with counters the stock kernel exposes without root. Each measure keeps its own name, and none is named or labelled PSI or "pressure"; a test enforces this. The measures:
+  - `runq_wait_share` and `cpu_busy_share`, from `/proc/schedstat`;
+  - the per-second rates of `allocstall_*`, `pgscan_direct`, `pgsteal_direct`, `compact_stall`, `workingset_refault_*`, `pgmajfault` and `pswpin`, from `/proc/vmstat`;
+  - each whole disk's `busy_share` and `queue_depth`, from `/proc/diskstats`;
+  - optionally, a process's own `pid_wait_share`.
+- **As built.**
+  - **`noema_orin.stall_measures`** is read-only and uses the stdlib only. Its same-boot reducer is #330's design: a changed `boot_id` or no interval gives `NOT_COMPUTABLE`, and a counter reset nulls only its own measure. It has a `sample` CLI.
+  - **`InferenceScheduler`** takes a snapshot when each call is queued and again when it finishes. It stores the reduced measures in a new nullable `sched_v1.stall` column, added by a race-safe `ALTER TABLE`. A failing probe never changes a call's result or state.
+  - **`summarize()`** adds per class `stall`, labelled `INFERRED`: p50 and p95, Spearman against total latency and running time, and `by_outcome`. Each needs at least 5 values. It still reads old databases.
+  - **T-6's `hardware_summary`** takes `stall_samples`; the benchmark has `--stall-samples`.
+  - **The reference doc** is `docs/agency/STALL-MEASURES.md`.
+- **Qualification is on the target, read-only.** It uses flag 1's 24 h window (the summary at +24 h with `--window-s 86400`) and the T-9 window (the sampler beside `tegrastats`). The bundle row `336-psi` becomes `stall-measures`.
+- **Checked.**
+  - 26 new tests, written first. Before the code: 1 failure and 27 errors, for the missing module.
+  - The full suite: 1,524 OK.
+  - The sampler's source, piped to Python on the Orin over stdin (nothing installed or written), gave run-queue wait shares of 0.067 to 0.254 and NVMe busy shares of 0 to 0.012, with no resets.
+- **Issues.** #336 closes as not planned. #330 is re-scoped from PSI to these measures; its terminal-receipt half (#337) is unchanged. #310's target-pressure condition is replaced; its other prerequisites stand.
+- **Not decided here: tracepoint timing.** Measuring time spent in direct reclaim from tracepoints needs root and its own yes, and is only for the case where these counts prove too coarse.
+- **Live effect.** None until step 2's deploy. The scheduler, and so the per-call measures, stay off until flag 1.

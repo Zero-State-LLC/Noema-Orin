@@ -81,12 +81,13 @@ run_one() {   # run_one NAME GGUF GOAL(yes|no) [extra llama-server flags...]
   local W=$!
   for i in $(seq 180); do curl -sf http://127.0.0.1:8091/health >/dev/null && break; sleep 1; done
   tegrastats --interval 1000 --logfile $B/$name.tegrastats & local T=$!
+  $V -m noema_orin.stall_measures sample --interval-s 5 --pid "$(pgrep -n -x llama-server)" > $B/$name.stall.jsonl & local Q=$!   # D-144, read-only
   $V $BENCH --mode live --llama-url http://127.0.0.1:8091/v1 --llama-model "$name" --rounds 2 > $B/$name.json
   if [ "$goal" = yes ]; then
     $V $BENCH --mode goal-replay --goal-policy endpoint --goal-url http://127.0.0.1:8091/v1 \
        --goal-model "$name" > $B/$name.goal.json
   fi
-  kill $T; kill -TERM $W; wait $W
+  kill $T $Q; kill -TERM $W; wait $W
 }
 ```
 
@@ -137,6 +138,7 @@ Then confirm each resident takes a turn after its restart, as the deploy receipt
   - each `<name>.goal.json`, whole: rates, case counts and latency quantiles only;
   - the two `nsys stats` CSVs;
   - minimum free RAM and peak power from each `tegrastats` log.
+  - the named stall measures from each `<name>.stall.jsonl`: p50, p95 and max, from `hardware_summary`'s `stall` section (the benchmark's `--stall-samples`). D-144.
 - **Stays:** the raw logs, the `.nsys-rep` file and the GGUFs.
 - **The write-up.** It goes in `docs/evidence/T9-BAKEOFF-<date>.md`, with a JSON receipt. It moves the T-12 bundle rows `bakeoff-winner`, `nsight-profile` and `memory-power-budget`.
 

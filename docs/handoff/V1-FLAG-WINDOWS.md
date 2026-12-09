@@ -105,6 +105,7 @@ while read -r u off; do f=$L/$u.log
 - **Lines, in both files:** `NOEMA_INFERENCE_SCHEDULER=1` and `NOEMA_SCHED_TURN_DEADLINE_S=5`.
 - **Took effect when** each of the seven units prints `"inference_scheduler": "on"` at start. Check with the count snippet below and `P='"inference_scheduler": "on"'`; each of the seven units should print `1`.
 - **Measure.** From the summary, per class: state counts, `DEADLINE_MISSED`, p95 wait, and Jain's index (overall and per class).
+- **The stall measures (D-144).** This window also qualifies the named stall measures that replace PSI. At +24 h, run the summary with `--window-s 86400` and keep each class's `stall` entry: p50 and p95 of each measure, their Spearman against latency and running time, and `by_outcome`. These are `INFERRED`, and they go in the receipt and the bundle's `stall-measures` row.
 - **Stop.** Roll back if either holds:
   - at the +1 h reading, `turn` `DEADLINE_MISSED` is more than half of its finished calls;
   - `running.running_ms` is above 60,000 on two readings in a row, which means a stuck slot.
