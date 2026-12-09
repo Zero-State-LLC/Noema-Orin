@@ -152,6 +152,9 @@ as before (tested). The native #337 run keeps it unset.
   most 500 rows per pass. Each batch is one short `BEGIN IMMEDIATE` on the store. An error in pruning is swallowed
   and never stops or changes the dead-owner pass; the next pass finishes the batch. While a batch holds the store's
   lock, another resident's reserve can time out, and that one call abstains.
+  - While the store lock is held, the ledger wait is 0.2 s (`PRUNE_LEDGER_WAIT_S`), the store's own reservation
+    wait, not the ledger's usual 5 s. A busy scheduler database rolls the batch back at once.
+  - So a pass never holds the store long enough to make a finished call's `COMPLETED` commit fail.
 - **After a crash.** A ledger row marked `pruning` is never counted again.
   - Crash after the counts, before the store delete: the next pass deletes the store rows and the ledger rows,
     without counting again.

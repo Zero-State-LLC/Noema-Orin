@@ -1066,3 +1066,39 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The order of live steps.
   - #337 closes only after the native run, one ADVERSARY pass and Danny's explicit yes (D-124).
 - **Live effect.** None yet. Both flags are off on the Orin, and no store is provisioned there.
+
+## D-143: Prune terminal #333 receipts 24 h after they resolve (2026-12-09)
+
+- **The owner's words.** "agreed". This answers the recommendation in `docs/handoff/RECEIPT-PRUNING-BRIEF.md` (#457), whose ask was: "Allow pruning of terminal #333 receipts 24 h after they resolve, keeping per-hour counts, as in RECEIPT-PRUNING-BRIEF.md".
+- **Scope.** It settles D-124's "pruning is undecided" for T-13's scheduled-call receipts. D-124's own text is unchanged.
+- **The rule, as built.**
+  - **What is pruned.** Only a store row in a terminal state (`COMPLETED`, `CANCELLED_EXECUTION_ENDED`, `NEVER_STARTED`, `FAILED`) whose T-13 ledger row resolved more than `NOEMA_SCHED_RECEIPTS_KEEP_S` ago, by wall clock, the same clock the ledger writes.
+    - **The approved value is 86,400 s (24 h).** The minimum is 3,600 s. A smaller or malformed value stops the resident at start-up.
+    - **Held rows are never deleted.** Every delete names the terminal states, so a `RESERVED` or `RUNNING` row is never deleted, and its ledger row is kept too.
+    - **A store row with no ledger row is never pruned.**
+  - **Counts first.** Under the store's write lock, one ledger transaction adds the rows to `sched_receipts_pruned`, by UTC hour and state, and marks them `pruning`. Then the store rows are deleted, then their ledger rows.
+    - A row is counted only when it moves from `resolved` to `pruning`. So when several residents prune at once, or a crash interrupts a pass, nothing is counted twice, and the next pass finishes the batch.
+    - Totals can be short, never double. A ledger row whose store row is already gone is deleted uncounted. That covers crash leftovers and calls that abstained before any reservation.
+  - **Where it runs.** In the existing throttled reaper, after the dead-owner pass, one batch of at most 500 rows per pass. A pruning error never blocks the reap.
+  - **When it runs.** Only when `NOEMA_SCHED_RECEIPTS_KEEP_S` is set, with `NOEMA_SCHED_RECEIPTS=1`. Unset means no pruning and no new table, exactly as before.
+  - **The store API.** `TerminalReservationStore.prune_terminal()` is the only delete. `FixtureReservation` has none. The schema is unchanged, and schema 1 and 2 both work.
+  - **`receipts-summary`** adds the pruned totals by state, read-only.
+- **Its cost.** While a batch holds the store's write lock, another resident's reservation can hit its 0.2 s timeout. That one call abstains, which is fail-closed.
+  - **The lock is held briefly.** The ledger wait under the lock is 0.2 s, not the ledger's usual 5 s, so a busy scheduler database rolls the batch back at once.
+  - **Why it matters.** A 5 s hold could make a finished call's `COMPLETED` commit fail and lose its answer.
+  - **Found and fixed before the merge.** The orchestrator's review of the build found this. A test reproduced the 5.4 s hold, and the fix brought it under 1 s.
+- **What does not change.**
+  - D-124's other rules, including the global single hold.
+  - D-141.
+  - D-142: #337's native run keeps `NOEMA_SCHED_RECEIPTS_KEEP_S` unset and prunes nothing. Its store is copied read-only to `~/backups/` before any pruning is turned on.
+- **Tested.** `tests/test_receipt_pruning.py` has 17 tests, written first. The first 16 failed with 16 errors before the code; the 17th, the busy-ledger test, failed at 5.4 s before its fix. They cover:
+  - age, held and missing-ledger rows;
+  - crashes at each step;
+  - the batch bound;
+  - KEEP unset, and bad KEEP values;
+  - v1 stores;
+  - the dead-owner reap with pruning on;
+  - the summary.
+
+  The D-124 text guard stays green.
+- **Live effect.** None. Setting `NOEMA_SCHED_RECEIPTS_KEEP_S=86400` on the Orin belongs with a standing `NOEMA_SCHED_RECEIPTS=1`, and the standing flag needs its own yes after #337's native run.

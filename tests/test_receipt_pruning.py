@@ -139,6 +139,26 @@ class PruneRuleTests(_Fixture):
         self.receipts.reap(force=True)  # nothing more to prune; counts are not added again
         self.assertEqual(_pruned(self.ledger), expected)
 
+    def test_a_busy_ledger_never_holds_the_store_lock_for_long(self):
+        """Under the store's write lock the ledger wait is short: a busy ledger rolls the batch back, never blocks."""
+        self.receipts.reap(force=True)  # the counts table exists, as after any earlier pass
+        self.put("due", "COMPLETED", resolved_ago=2 * HOUR)
+        with closing(sqlite3.connect(self.ledger, isolation_level=None)) as other:
+            other.execute("BEGIN IMMEDIATE")  # another resident's scheduler write, held
+            try:
+                start = time.monotonic()
+                self.receipts.reap(force=True)
+                elapsed = time.monotonic() - start
+            finally:
+                other.execute("ROLLBACK")
+        self.assertLess(elapsed, 1.0)
+        self.assertEqual(self.store.status(self.key("due")), "COMPLETED")
+        self.assertEqual(_ledger_ids(self.ledger), {"due": "resolved"})
+        self.assertEqual(_pruned(self.ledger), {})
+        self.receipts.reap(force=True)  # the ledger is free again: the next pass prunes it, counted once
+        self.assertEqual(self.store.status(self.key("due")), "UNKNOWN")
+        self.assertEqual(sum(_pruned(self.ledger).values()), 1)
+
     def test_rows_inside_keep_stay(self):
         self.put("recent", "COMPLETED", resolved_ago=HOUR - 60)
         self.receipts.reap(force=True)

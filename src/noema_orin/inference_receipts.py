@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS sched_receipts_pruned (
 """
 KEEP_MIN_S = 3600
 PRUNE_BATCH = 500
+PRUNE_LEDGER_WAIT_S = 0.2  # the ledger wait while the store write lock is held: the store's own reservation wait
 
 
 def _keep(value: Any) -> int | None:
@@ -149,9 +150,9 @@ class SchedulerReceipts:
         return out
 
     # -- the ledger ------------------------------------------------------------------------------------------
-    def _ledger(self) -> sqlite3.Connection:
-        con = sqlite3.connect(str(self._ledger_path), timeout=5.0, isolation_level=None)
-        con.execute("PRAGMA busy_timeout=5000")
+    def _ledger(self, busy_s: float = 5.0) -> sqlite3.Connection:
+        con = sqlite3.connect(str(self._ledger_path), timeout=busy_s, isolation_level=None)
+        con.execute(f"PRAGMA busy_timeout={int(busy_s * 1000)}")
         con.execute("PRAGMA synchronous=FULL")  # a lost worker identity would hold the slot forever
         if not self._ledger_ready:
             con.executescript(_LEDGER)
@@ -344,7 +345,9 @@ class SchedulerReceipts:
             """Under the store's lock: count each newly pruned terminal row once, and mark its ledger row."""
             seen.update(present)
             tally: dict[tuple[str, str], int] = {}
-            with closing(self._ledger()) as led:
+            # Under the store's write lock: wait for the ledger no longer than a reservation waits for the store
+            # (0.2 s). A busy ledger raises here, the store rolls the batch back, and the next pass retries it.
+            with closing(self._ledger(busy_s=PRUNE_LEDGER_WAIT_S)) as led:
                 led.execute("BEGIN IMMEDIATE")
                 try:
                     for request_id, state in present.items():
