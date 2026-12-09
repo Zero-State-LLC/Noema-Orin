@@ -44,5 +44,5 @@
 All seven asks were answered on 2026-12-09: "Yes, approve all seven" (D-140). What stays open is evidence, not approval:
 
 - **#310's prerequisites.**
-- **A spare board for a PSI kernel.**
+- **PSI without a spare board.** None is coming (owner, 2026-12-09). The proposal is to replace PSI with named stall measures on the stock kernel: [NO-SPARE-BOARD-BRIEF.md](../handoff/NO-SPARE-BOARD-BRIEF.md). It waits on the owner's yes.
 - **The receipts themselves.** Each arrives in NEXT.md's order: the soak, then the flags one at a time, then T-9 in a gap, then the finalist swap.

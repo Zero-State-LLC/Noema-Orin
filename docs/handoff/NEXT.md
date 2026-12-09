@@ -63,6 +63,12 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
    #310's canary is authorized, but it waits on its own open items.
 
+**No spare board (owner, 2026-12-09).** #336's PSI kernel, #330's PSI-first plan, #310's "target pressure is unqualified" and the bundle's `336-psi` row all assumed one.
+- **Recommendation, waiting on the owner:** [NO-SPARE-BOARD-BRIEF.md](NO-SPARE-BOARD-BRIEF.md).
+- **Measure stall with what the stock kernel already counts,** under each measure's own name: run-queue wait from `/proc/schedstat`, direct-reclaim and refault rates from `/proc/vmstat`, and NVMe busy share. No root is needed.
+- **Qualify them on the residents' Orin, read-only,** in flag 1's window and the T-9 window.
+- **Never boot a PSI kernel there.** It has no boot fallback.
+
 **Board items that belong to other owners, left as found:**
 - Noema#1062 is closed without a merge but is still on the board, with no status.
 - Specs #321 and the draft "Gate B phase5 verify delegation to Galadriel" have no status.
