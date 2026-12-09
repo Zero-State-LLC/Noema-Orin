@@ -6,15 +6,15 @@ Updated 2026-12-09. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md]
 
 This plan was read from the LCA Roadmap board (org project 18) and this repo's open issues on 2026-12-09 at 01:45Z. Before that day, none of this repo's 12 open issues were on the board; now each one is, with Status, Priority, Workstream, the `M3-Orin-Agency` milestone and Blocker Class. Adding them also brought their 18 closed sub-issues onto the board, through the board's sub-issue workflow: CW-1 and CW-2, T-1 to T-11 except T-9, C1 to C5, and T1. Those are marked Done. The board's other open items are Noema-Specs `ready-for-human` work: the PSR-1 cohort, tier-3 enrollment, the natural-play evidence pack and the STUDY gate (#321, #362, #363, #383 and #421 to #423). None of those is this repo's to do while G-003 stays `BLOCKED`.
 
-The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and the agent work below. Step 3 is observation only. Steps 4 and 5 need the owner's yes, item by item, before they start. At the earliest, the phase takes about a week: CW-3 needs two days, and step 3 and each of the four flags need a 24 h window.
+The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and the agent work below. Step 3 is observation only. Steps 4 and 5 were approved on 2026-12-09: "Yes, approve all seven" (D-140). They still run in order, one live change at a time and never inside another window. At the earliest, the phase takes about a week: CW-3 needs two days, and step 3 and each of the four flags need a 24 h window.
 
 | Step | What | Issues | Starts | Gate | Done when |
 |---|---|---|---|---|---|
 | 1. Finish CW-3 | Merge the before reading, turn the rule on, run the 24 h after window, apply the stop rule | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
 | 2. Deploy `main`, then client 0.3.7 | A flags-off deploy of #434, #436, #440, #443 and whatever else has merged by then; then 0.3.7 on one unit, then on the rest (item 8) | #426, #437 | When the after window closes, about 2026-12-10 21:00Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
 | 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | Right after step 2 | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause |
-| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | After step 3 | One owner yes per flag (item 2) | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
-| 5. Qualification inputs, then the bundle | The T-9 bake-off batch, in a gap between step-4 windows. T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Owner yes for each T-9 download and for the window; the D-125 lift; #337's closure needs the owner's explicit yes (D-124) | `V1-HARDWARE-QUALIFICATION.md` exists, with every item `OBSERVED`, `NOT_COMPUTABLE` with a cause, or owner-gated |
+| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | After step 3 | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
+| 5. Qualification inputs, then the bundle | The T-9 bake-off batch, in a gap between step-4 windows. T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
 
@@ -29,11 +29,19 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
    All three are closed, and there has been no `MOVE_REJECTED` since 12-06. The client floor is now 0.3.6. Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](../evidence/MOVE-REJECTED-BURST-2026-12-09.md).
 5. **Done: the T-12 bundle skeleton.** It holds today's statuses: one `PENDING` (the #355 soak), one `NOT_COMPUTABLE` (PSI), one `OBSERVED` (#194's reports) and eight `OWNER_GATED`. `tests/test_t12_qualification_bundle.py` keeps the table and the JSON receipt in step, and refuses a complete bundle with anything pending. Files: [V1-HARDWARE-QUALIFICATION.md](../evidence/V1-HARDWARE-QUALIFICATION.md) and [the receipt](../evidence/v1-hardware-qualification.json).
 
-**Owner decisions this phase needs.** Each is asked once, when its step comes up:
-1. **Each v1 flag, scheduler first (step 4).** The summary and rollback are in [DECISION-BRIEF-2026-12-08.md](DECISION-BRIEF-2026-12-08.md) item 2.
-2. **Lifting D-125's pause for the #337/D-124 receipts only (step 5).** This unblocks T-13.
-3. **The T-9 downloads (step 5):** each file, its source and size, and the window that stops the residents.
-4. **Posting the cycle-rate question to the engine owners.** Ask after step 1: its after reading makes the question concrete.
+**Owner decisions this phase needs: all answered 2026-12-09 (D-140).** The owner's words: "Yes, approve all seven".
+1. **Each v1 flag, scheduler first (step 4).** Approved, one at a time, each after the previous one's 24 h window.
+2. **D-125's pause, lifted for the #337/D-124 receipts only (step 5).** T-13 is now agent work.
+3. **The T-9 batch (step 5).** Approved: Qwen3-4B-Instruct-2507 and Qwen3-1.7B, both Q4_K_M from Hugging Face. Each exact file and size goes in its receipt. One window with residents paused, in a gap between flag windows.
+4. **The cycle-rate questions.** Posted to the engine owners as Zero-State-LLC/Noema#1160 on 2026-12-09.
+5. **Also decided:**
+   - O-1: the D-124 hold covers chat calls only.
+   - Client 0.3.7 goes in with step 2's deploy.
+   - #194 Stage 2: no veto now.
+   - #337 closes after its native run.
+   - The T-9 finalist swap is approved.
+
+   #310's canary is authorized, but it waits on its own open items.
 
 **Board items that belong to other owners, left as found:**
 - Noema#1062 is closed without a merge but is still on the board, with no status.
@@ -111,11 +119,11 @@ Not in this batch:
      - The next attended session merges that PR, then turns the rule on: `NOEMA_CYCLE_WAIT=1` in both `runtime-overrides.env` and `maint-overrides.env`, with one rolling restart of all seven. D-135 pre-authorizes both steps, but they are not done from a scheduled run, because the auto-mode classifier refused that.
      - Then the 24 h "after" window and its receipt.
      - Do not use the dashboard's inference-mode toggle until #434 (merged, `f943abe`) is deployed. Before that fix, the toggle drops the other overrides. Its deploy waits until the "after" window ends.
-     - #426's fix also waits for that deploy. The archivist will INSPECT each target at most once per world cycle; the engine's `creditInspect` makes repeats add no evidence. Deploying it inside a window would change m04's behavior mid-measurement. Still open: posting the cycle-rate question to the engine owners.
+     - #426's fix also waits for that deploy. The archivist will INSPECT each target at most once per world cycle; the engine's `creditInspect` makes repeats add no evidence. Deploying it inside a window would change m04's behavior mid-measurement. The cycle-rate question is posted: Zero-State-LLC/Noema#1160 (D-140).
      - #440 (merged, `181818a`) also waits for that deploy. The kiosk banner read `ALERTS (9)` on 2026-12-08, all `rsi_rollback`, all crit. Eight were `fitness_regression`: the ratchet's canary scored worse and the last good persona and knobs came back, as designed (8 rollbacks against 68 promotions that day). After the deploy those are muted and hard-limit rollbacks warn; no rollback is crit. Until then the kiosk keeps showing them as crit, and they are not a fault. Levels: `docs/DASHBOARD.md`.
      - The one hard-limit rollback (m02, `rejection_rate=0.2609`, 17:32Z) is a race, not a bug (`INFERRED` from m02's transition log, 16:00 to 23:00Z). m02, holding the Reach Compact Quartermaster office, offered `SUPPLY storage` to residents in its room. 13 of 24 were refused `FORBIDDEN`. Every refused recipient was gone by m02's next turn (65 to 133 s later); 10 of the 11 accepted ones were still there. The engine's only `FORBIDDEN` on that path that fits is "They are not here to receive supplies." (Noema `acfac76`, `world-actions.ts` SUPPLY handler); the Controller logs the code, not the message. A refused SUPPLY costs only the turn; fleet-wide on 2026-12-08 it was 21 `SUPPLY`/`HARVEST` `FORBIDDEN` in 8,629 turns. No code change. Revisit after CW-3, which changes how often residents move: preferring recipients seen in the room on two consecutive turns would cut these, as would logging the refusal message.
   2. **v1 flags.** One at a time: scheduler, then local reflection (it needs the scheduler), then the goal planner, then grounded speech. Set `NOEMA_SCHED_TURN_DEADLINE_S=5` first: the 2 s default covers queue wait plus the whole call, and measured cold turn calls take 2.3–4.5 s.
-  3. **D-125.** Lift the pause for #337/D-124 receipts only (unblocks T-13).
+  3. **D-125.** Lifted for #337/D-124 receipts only, 2026-12-09 (D-140). T-13 is unblocked.
   4. **O-1.** The hold covers chat calls only.
   5. **T-11. Done (#404).** The code is merged (#438, `9f4511b`). The [Stage 1 report](../evidence/CONSEQUENCE-STAGE1-2026-12-08.md) ran read-only on all seven Controllers. The [Stage 2 packet](../evidence/CONSEQUENCE-STAGE2-PACKET-2026-12-08.md) takes no decision and recommends "do not veto yet".
      - **What the numbers show.** Refusals were a `MOVE_REJECTED` burst on 12-03 to 12-05 (4,254 of 4,451). Since 12-06 they are 0.5% of labelled turns.

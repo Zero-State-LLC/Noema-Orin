@@ -957,3 +957,32 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **The route-candidate gate moves to the release.** `route-candidate.yml` pinned `a3a43227`, the pre-release candidate of #91, which is stamped 0.3.5, so the new floor rejects it. It now pins the v0.3.6 release `f211ef04`. That release shipped the candidate as `122deafd` and added an end-to-end regression (#95), and `tests_optional/test_move_refusal_handoff.py` passes against it. The gate now covers the floor version, and `ci.yml` covers 0.3.7.
 - **What does not change.** D-104 itself, the Worker's marking, `04f29a1`, and the contests Rivet's independent mode permits.
 - **Live effect.** None. The Orin's client is already 0.3.6, and step 2 installs 0.3.7.
+
+## D-140: Seven owner approvals for the v1 plan's gated steps (2026-12-09)
+
+- **Owner decision.** The owner's words, verbatim: "Yes, approve all seven". They answered a list of seven named steps, each with its rollback, which followed "my yes is given where it is needed". The steps take the recommendations in [DECISION-BRIEF-2026-12-08.md](docs/handoff/DECISION-BRIEF-2026-12-08.md). This is each step's own yes under D-135's "Needs me, once per occurrence". The grant tiers in `.agents/machine.json` do not change.
+- **The seven:**
+  1. **D-125, for #337/D-124 receipts only** (brief 3; O-3, option A). The pause is lifted for #337/D-124 terminal receipts and nothing else, so T-13 (#411) may start. Adding `FAILED` to the #333 fixture and making the Orin the first D-124 consumer are approved, source first.
+  2. **O-1, a D-124 clarification** (brief 4). The single hold covers chat calls only. Embeddings stay untimed and recorded, which is what the code does now. Revisit if one CUDA context ever serves both.
+  3. **The v1 flags** (brief 2). One at a time, each after the previous one's 24 h window:
+     1. `NOEMA_INFERENCE_SCHEDULER=1`, with `NOEMA_SCHED_TURN_DEADLINE_S=5`;
+     2. `NOEMA_REFLECT_LOCAL_FALLBACK=1`;
+     3. `NOEMA_GOAL_PLANNER=1`;
+     4. `NOEMA_GROUNDED_SPEECH=1`.
+
+     Each one's rollback is to set it to `0` and do one rolling restart.
+  4. **The T-9 batch** (brief 6). Two downloads to `~/models/cand/` on the Orin, both Q4_K_M GGUF from Hugging Face: Qwen3-4B-Instruct-2507 (about 2.5 GB) and Qwen3-1.7B (about 1.1 GB). Each exact file and size goes in its receipt. Then one window of 1 to 2 hours with residents paused, holding `-fa on`, the `jetson_clocks` A/B and the `nsys` profile, in a gap between flag windows.
+  5. **Client 0.3.7** (brief 8). Installed with step 2's deploy, one unit first. Rollback is to reinstall 0.3.6.
+  6. **Three dispositions:**
+     - **#194 Stage 2.** The packet's recommendation: no veto now. Training on the stripped export (R12) stays undecided.
+     - **#337 closure.** It closes once T-13's native run has durable `COMPLETED` receipts and one ADVERSARY pass (D-124).
+     - **The T-9 finalist.** It moves onto the resident server in its own window, with rollback to Qwen2.5-3B.
+  7. **The cycle-rate questions** (brief 1). Posted to the engine owners as Zero-State-LLC/Noema#1160.
+- **Not covered:**
+  - **#310's m03 canary.** It stays blocked on its own open items: the 2026-12-01 disposition's independent reproduction and cancellation-contract review, and an inactive canary manifest.
+  - **A PSI kernel.** It needs a spare non-resident board (#336), so PSI stays `NOT_COMPUTABLE`.
+  - **Other repositories' PRs.** The owner's reply was "No, Orin only".
+- **Unchanged.**
+  - **Sequencing.** Live Orin changes stay one at a time, and none starts inside a measurement window that its plan does not cover. The order is CW-3, then the deploy with 0.3.7, then the soak, then the flags, with T-9 in a gap.
+  - **Attended only (D-135).** Scheduled runs read, measure and open PRs.
+  - **Also unchanged:** the stop states and the evidence labels.
