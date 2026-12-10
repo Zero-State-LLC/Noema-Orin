@@ -1180,8 +1180,12 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - llama-server's output goes to `~/noema-players/logs/llama-server.log`, rotated by `noema-logrotate`;
 - journald gets `ForwardToSyslog=no`.
 
-**Not decided here:**
-- what to do with the existing 4.3 GB `/var/log/syslog`;
-- the AP's channel, which is on the owner's router.
+**The old syslog: compress, decided later the same day.**
+- **The owner's answer, quoted:** "Yes, compress it".
+- **Why keep it.** It is the Orin's only system history since 2026-07-01. That history shows no kernel or systemd-oomd OOM kill and no llama-server allocation error (#405).
+- **When.** At 2d, right after the forward stops, it is renamed and compressed with zstd. The expected ratio is about 10.5, so about 410 MB. It is tested before the uncompressed copy is gone.
+- **logrotate** is not installed. Nothing new reaches syslog once the forward is off.
+
+**Not decided here:** the AP's channel, which is on the owner's router.
 
 **Live effect.** The two changes above. No Controller was touched.
