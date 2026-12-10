@@ -1,8 +1,9 @@
-# CW-3 and step 2's deploy: the exact commands (2026-12-09)
+# CW-3, step 2's deploy and step 3's soak: the exact commands (2026-12-09)
 
-**Status: step 1 is running (CW-3 on since 2026-12-09T23:25Z; after window T0 23:33Z, see NEXT.md). Step 2 has not run.** These are the next two live steps of the phase in [NEXT.md](NEXT.md):
+**Status: step 1 is running (CW-3 on since 2026-12-09T23:25Z; after window T0 23:33Z, see NEXT.md). Steps 2 and 3 have not run.** These are the next three steps of the phase in [NEXT.md](NEXT.md):
 - step 1, CW-3 (#425);
-- step 2, deploying `main` and then client 0.3.7.
+- step 2, deploying `main` and then client 0.3.7;
+- step 3, the #355 soak, which only reads.
 
 D-135 pre-authorizes both, and D-140 item 5 approves the client install. Both are attended only: one live change at a time, never inside another window. Commands marked "on the Orin" run there, through `ssh -4 -o BatchMode=yes orin '...' < /dev/null` from the Mac.
 
@@ -111,7 +112,7 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 - **Everything else is behind a flag that stays unset:**
   - the four v1 flags;
   - `NOEMA_SCHED_RECEIPTS` and `NOEMA_SCHED_RECEIPTS_KEEP_S` (pruning, D-143);
-  - the per-call stall measures (D-144, #461 and #464), which run only inside the scheduler. `scheduler_from_env` returns None unless `NOEMA_INFERENCE_SCHEDULER=1`, so they start with flag 1. The `stall_measures` sampler CLI runs only when someone invokes it.
+  - the per-call stall measures (D-144, #461 and #464), which run only inside the scheduler. `scheduler_from_env` returns None unless `NOEMA_INFERENCE_SCHEDULER=1`, so they start with flag 1. The `stall_measures` sampler CLI and step 3's `soak_outcomes` CLI run only when someone invokes them.
 - **`NOEMA_CYCLE_WAIT`** stays as CW-3's result left it.
 
 **2a. Pre-check.** Run 1a's unit, memory and key-name checks, plus these three:
@@ -217,7 +218,7 @@ cd ~/noema-orin-src && UNITS="noema-player@m02 noema-player@m03 noema-player@m04
 - **The receipt.** Write `docs/evidence/DEPLOY-<D short>-<date>.md` in the form of [DEPLOY-CYCLE-WAIT-2026-12-08.md](../evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md). It holds the digests, the changed-file count, the download's name, source, size and sha256, the `pip freeze` diff and the counts.
 - **The decision record.** A D-NNN.
 - **The hand-off.** Update NEXT.md, and comment on #426 and #437.
-- **Next.** Step 3, the 24 h #355 soak, starts right after.
+- **Next.** Step 3, the 24 h #355 soak, starts right after: [below](#step-3-the-355-soak-observation-only).
 
 **2g. Rollback (on the Orin).**
 
@@ -234,3 +235,34 @@ nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.rollback.$(d
 ```
 
 Roll back the client alone if only 2e failed. Code `1114be6` must not run with client 0.3.7.
+
+## Step 3: the #355 soak (observation only)
+
+**Starts** when 2e's second roll reaches `done` and every unit is active with its `NRestarts` unchanged. It changes nothing on the Orin: no setting, no restart, no install. It lasts 24 h and is also flag 1's baseline ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md)).
+
+**The count.** A canonical receipt carries no time and no session key (POSTDEPLOY-REPORT.md item 4). So the soak counts a journal delta with `noema_orin.soak_outcomes`, which step 2 ships:
+- **`mark`** saves each resident's receipt ids and settled-row counters to a file. The file stays on the Orin, at mode 0600, and is never overwritten.
+- **`report`** counts, per role, the receipts that are new since a mark. It prints counts only, never an id.
+- **Exact or a lower bound.** The journal keeps its last 256 receipts, and every receipt write comes with one `accepted` or `rejected` increment. So a count is `EXACT` when that member's settled rows rose by 256 or fewer since the mark (`processed_delta`). Otherwise it is `LOWER_BOUND`: that still proves "at least one", but a zero under it is `UNKNOWN`.
+- **So readings are every 3 h, chained.** At the +1 h CW-3 reading the fleet took about 67 turns per unit per hour, so a 3 h window holds about 200. Each reading writes the next mark from the same journal reads, so there is no gap between windows. If a window reads `LOWER_BOUND` for a member, shorten the next one.
+
+```bash
+# on the Orin, right after 2e's second roll is done: mark 0
+D=~/backups/soak-355; mkdir -p -m 700 $D; P=~/noema-players/.venv/bin/python
+$P -m noema_orin.soak_outcomes mark --out $D/mark-0.json
+for u in noema-player@m0{1..6} noema-maint-patrol; do echo "$u $(stat -c %s ~/noema-players/logs/$u.log)"; done > $D/log-marks
+# every 3 h, reading n = 1 to 8: the window since mark n-1, and mark n
+n=1; $P -m noema_orin.soak_outcomes report --mark $D/mark-$((n-1)).json --next-mark $D/mark-$n.json > $D/report-$n.json
+~/noema-players/.venv/bin/python -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["roles"]); print({m["member"]: (m["status"], m["new_receipts"], m["useful"], m["count"], m["processed_delta"]) for m in r["members"]})' $D/report-$n.json
+```
+
+With each reading, also record health: `Traceback` with the count snippet against `$D/log-marks`, and each unit's `NRestarts`. Keep the evidence classes apart, as POSTDEPLOY-REPORT.md says: accepted, refused and unknown turns come from `noema_orin.postdeploy`, and useful outcomes only from these reports.
+
+**Reading the result, per role over the 24 h:**
+- `AT_LEAST_ONE` if any window says so;
+- `ZERO` only if every window is `EXACT` with 0 useful;
+- otherwise `UNKNOWN`.
+
+Step 3 is done when every role is `AT_LEAST_ONE`, or each other role has a cause observed from its own verbs and refusals (#355). A traceback or a restart is reported with the soak, and handled as an incident outside this runbook.
+
+**Close.** Write `docs/evidence/SOAK-355-<date>.md`, with per role the verdict, per window the counts and `EXACT` or `LOWER_BOUND`, and the health counts. Comment on #355, update NEXT.md, then start step 4 ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md)).

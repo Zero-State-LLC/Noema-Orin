@@ -1129,3 +1129,13 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Issues.** #336 closes as not planned. #330 is re-scoped from PSI to these measures; its terminal-receipt half (#337) is unchanged. #310's target-pressure condition is replaced; its other prerequisites stand.
 - **Not decided here: tracepoint timing.** Measuring time spent in direct reclaim from tracepoints needs root and its own yes, and is only for the case where these counts prove too coarse.
 - **Live effect.** None until step 2's deploy. The scheduler, and so the per-call measures, stay off until flag 1.
+
+## D-145: Step 3's soak counts useful outcomes from a journal mark, exact or a lower bound (2026-12-10)
+
+- **The problem.** NEXT.md's step 3 is done when "every role at 1 or more, or each zero explained", over a 24 h soak. A canonical receipt in `outcome-journal.json` is `{id, useful, kind}`, with no time or session key, and the journal keeps only its last 256 (`MAX_PROCESSED`). So the journal's totals cannot say what happened inside a window, and the soak had no count.
+- **The decision.** Count a journal delta. `noema_orin.soak_outcomes mark` saves each resident's receipt ids and its `accepted` plus `rejected` counter total. `report` counts the receipts new since that mark with `compute_useful_outcomes`'s validity rules, per role from `replay_eval.DEFAULT_ROLES`.
+- **Exact or a lower bound.** In `OutcomeJournal.reconcile` every receipt write sits in the same `if not duplicate` block as one `accepted` or `rejected` increment, so the counters' rise bounds the receipts written. A new receipt leaves the ring only after 256 later writes. So a count is `EXACT` when the rise is 256 or less, and `LOWER_BOUND` otherwise. A lower bound still proves "at least one"; a zero under it is `UNKNOWN`. A receipt scored again after the mark is not new. A journal missing, unreadable, or with counters that went back is `NOT_COMPUTABLE`.
+- **The cadence.** Readings are every 3 h, and each writes the next mark from the same reads, so the windows chain without a gap. The +1 h CW-3 reading gave about 67 turns per unit per hour, about 200 in 3 h.
+- **Privacy.** A mark holds receipt ids, so it stays on the Orin at mode 0600 and is never overwritten. The CLI prints counts only, and a test checks that no 64-character id is printed.
+- **Checked.** 10 new tests, written first, failed on the missing module before the code and pass after.
+- **Live effect.** None. It ships with step 2's deploy and runs only when invoked. No unit calls it.
