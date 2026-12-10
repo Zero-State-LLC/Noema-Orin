@@ -219,6 +219,10 @@ class ConcurrentReaderTests(unittest.TestCase):
         with patch.object(Path, "iterdir", iterdir), self.assertRaisesRegex(RuntimeError, "kept rotating"):
             self.read()
 
+    def test_a_missing_mind_directory_still_raises_file_not_found(self):
+        with self.assertRaises(FileNotFoundError):
+            list(_rows(self.mind / "absent"))
+
     def test_newest_segments_still_limits_the_read(self):
         log = self.logged()
         with self.during_listing(log._rotate, before=True):

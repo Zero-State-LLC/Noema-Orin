@@ -376,18 +376,24 @@ def _rows(mind: Path, newest_segments: int | None = None) -> Iterator[dict]:
 
 
 def _open_snapshot(mind: Path, newest_segments: int | None) -> list | None:
-    """Open handles on the chosen segments and then the live file, or None if a rotation raced."""
-    opened = []
+    """Open handles on the chosen segments and then the live file, or None if a rotation raced.
+
+    A missing `mind` directory still raises FileNotFoundError, as it did before.
+    """
     try:
-        try:
-            live = (mind / LIVE_NAME).open("r", encoding="utf-8")
-        except FileNotFoundError:  # rotated, and nothing written since
-            live = None
-        else:
-            opened.append(live)
+        live = (mind / LIVE_NAME).open("r", encoding="utf-8")
+    except FileNotFoundError:  # rotated, and nothing written since (or no directory: iterdir raises)
+        live = None
+    opened = [live] if live is not None else []
+    try:
         segments = sorted(p for p in mind.iterdir() if _SEGMENT_RE.match(p.name))
-        if newest_segments is not None:
-            segments = segments[-newest_segments:] if newest_segments > 0 else []
+    except BaseException:
+        for fh in opened:
+            fh.close()
+        raise
+    if newest_segments is not None:
+        segments = segments[-newest_segments:] if newest_segments > 0 else []
+    try:
         head = _first_line(live) if live is not None else ""
         for segment in segments:
             fh = gzip.open(segment, "rt", encoding="utf-8")
@@ -399,6 +405,10 @@ def _open_snapshot(mind: Path, newest_segments: int | None) -> list | None:
         for fh in opened:
             fh.close()
         return None
+    except BaseException:
+        for fh in opened:
+            fh.close()
+        raise
 
 
 def _first_line(fh) -> str:
