@@ -122,21 +122,29 @@ while read -r u off; do f=$L/$u.log
    - **Which journal.** This reads the system journal of the Wi-Fi daemons. The units' own lines are only in the files above.
    - **The time zone.** The Orin's clock is `America/Los_Angeles`, and `journalctl --since` reads local time, so set `TZ=UTC`:
 
+   - **Band moves (D-149).** The router can move the Orin between 5 GHz and 2.4 GHz without a disconnect. Each move logs `CTRL-EVENT-STARTED-CHANNEL-SWITCH`, then a reassociation and a DHCP restart. The snippet prints each move's new frequency.
+
    ```bash
    TZ=UTC journalctl --since "<mark time, UTC, YYYY-MM-DD HH:MM:SS>" -t wpa_supplicant -t NetworkManager -q --no-pager -o short-iso \
-     | grep -E 'CTRL-EVENT-DISCONNECTED|activated -> failed|CTRL-EVENT-CONNECTED' \
-     | sed -E 's/^([^ ]+) .*(CTRL-EVENT-[A-Z]+|activated -> failed).*/\1 \2/'
+     | grep -E 'CTRL-EVENT-DISCONNECTED|activated -> failed|CTRL-EVENT-CONNECTED|CTRL-EVENT-STARTED-CHANNEL-SWITCH' \
+     | sed -E 's/^([^ ]+) .*(CTRL-EVENT-[A-Z-]+).*freq=([0-9]+).*/\1 \2 \3/;t;s/^([^ ]+) .*(CTRL-EVENT-[A-Z-]+|activated -> failed).*/\1 \2/'
    ```
 
 **Reading it.**
-- **A network drop** is when every line from (1) is `ConnectionClosedError 1011-keepalive` and (2) shows a `CTRL-EVENT-DISCONNECTED` or `activated -> failed` in the same window. Record the drop times. It is not a Controller raising.
-- **Anything else counts as a raise.** That means another exception class, or a 1011 with no disconnect in (2).
+- **A network drop.** Every line from (1) is `ConnectionClosedError 1011-keepalive`, and (2) shows a `CTRL-EVENT-DISCONNECTED`, an `activated -> failed` or a `CTRL-EVENT-STARTED-CHANNEL-SWITCH` in the same window. Record the drop times. It is not a Controller raising.
+  - **A band move's span** runs from the switch away from the usual frequency to the switch back.
+- **Anything else counts as a raise.** That means another exception class, or a 1011 with none of those three events in (2).
 - **Restarts are checked separately.** `NRestarts` climbing is a failure whatever the shape.
 - **How far back the journal reaches.**
   - **Since 2026-12-10T07:33:46Z** the Orin's system journal is on the NVMe (`/var/log/journal`, max 4.0 G), about 4 days at today's rate (D-148).
   - **Before that** it was in RAM and held about 3.5 h, because llama-server writes about 1,400 lines a minute into it. For CW-3's window, the capture log on the Mac fills that gap: `~/noema-release-evidence/cw3-after/wifi-events.log`.
   - **After step 2** sends llama-server's output to a file (2d), the journal holds system events for much longer.
 - **Tested.** Both snippets ran read-only on the Orin on 2026-12-10 against CW-3's mark. (1) gave 28 lines, all `1011-keepalive`. (2) gave disconnects at 03:15:42Z, 03:16:31Z and 05:05:10Z.
+- **Band moves, tested.** The band-move form of (2) ran read-only on the Orin on 2026-12-10, from CW-3's mark. The journal reaches back to 03:54:10Z.
+  - **What it gave.** 26 switches, in 13 round trips from 5 GHz to 2.4 GHz and back, from 03:54:10Z to 14:17:31Z. Each round trip lasted from 12 s to 306 s.
+  - **The 5 GHz channel changed.** Before 05:05Z the round trips ran 5805 ↔ 2412 MHz; after it, 5260 ↔ 2437 MHz.
+  - **Tracebacks.** Only the moves between 11:33Z and 14:33Z match new 1011s, the +15 h reading's 2 (m01, m05). The 6 other round trips after the 05:05Z drop added none.
+  - **Turn gaps.** From 11:33Z to 14:33Z, every member's longest turn gap was at most 115 s, which is normal pacing.
 
 ## Flag 1: the scheduler, with a 5 s turn deadline
 

@@ -81,6 +81,7 @@ Each reading also takes, through the count snippet with the marks from 1b:
 **Stop rule (#425).** Roll back (1e) if any of these holds:
 - **A Controller raises.** That is a `Traceback` after the mark that is a raise by [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), or a unit whose `NRestarts` climbs. A network drop is not a stop. Record two things, and carry them into the receipt's exclusions (D-147): the Wi-Fi journal's disconnect and reconnect times, in UTC, and the turn time lost.
   - **2026-12-10, +6 h reading.** It counted 28 Tracebacks, all network drops from two Wi-Fi drops, at 03:15Z and 05:05Z. The owner said "Keep it on" (#425), so CW-3 stayed on.
+  - **2026-12-10, +15 h reading.** It counted 2 more 1011 keepalive Tracebacks (m01, m05), with no disconnect. In that time the router moved the Orin between 5 GHz and 2.4 GHz 14 times. The owner said "Yes, keep it on" and agreed band moves count as network drops (D-149).
 - **Displaced role work** is above 2% of turns over 6 h. From +6 h, each reading also runs `--window <now − 6 h> <now>`. Stop if `m4_cost.displaced_role_share` is above `0.02`.
 - **The owner says stop.**
 
@@ -95,6 +96,12 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 **1f. Close.**
 - **The receipt.** Write `docs/evidence/CYCLE-WAIT-AFTER-<date>.md` with M1 to M5 before and after, `TELEMETRY`, any exclusions with their reasons, and the counts from 1d.
   - **Network drops are exclusions (D-147).** For each disconnect-to-reconnect span from the Wi-Fi check in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), in UTC, run `cycle_rate.py` with `--exclude <disconnect − 60 s> <reconnect + 300 s>`. Give each span's turn time lost. So far, on 2026-12-10: 03:15:42–03:17:21Z and 05:05:10–05:10:25Z. The journal was in RAM until 07:33Z and held only about 3.5 h. So take the drops from the capture log on the Mac, `~/noema-release-evidence/cw3-after/wifi-events.log`, which covers the whole window (#470).
+  - **Band moves are exclusions too (D-149).**
+    - **Where to find them.** Take them from the Orin's journal with the band-move form of the Wi-Fi check. The journal is on the NVMe since 07:33:46Z, and every move so far came after that.
+    - **The span.** Exclude from the switch away − 60 s to the switch back + 300 s, merging spans that overlap.
+    - **The ones so far.** There were 13 round trips from 03:54:10Z to 14:17:31Z. Merged with the two drops, they give 11 spans, about 100 min in all: 03:14:42–03:22:21Z (drop), 03:53:10–03:59:42Z, 04:02:26–04:10:09Z, 05:04:10–05:19:05Z (drop and band move), 08:44:05–08:50:17Z, 09:23:24–09:34:30Z, 09:53:00–09:59:32Z, 12:27:09–12:41:13Z, 13:16:13–13:27:19Z, 14:00:56–14:08:45Z and 14:15:59–14:22:31Z.
+    - **Before 03:15:10Z** no Wi-Fi event was kept. The RAM journal had wrapped, and the capture log starts there. So drops and band moves from 23:33Z to 03:15Z are `NOT_COMPUTABLE`. As the check for that span, give each member's longest turn gap.
+    - **Turn time lost.** Give it for each span. At +15 h no member had a turn gap above 115 s from 11:33Z to 14:33Z, so for band moves it may be close to zero.
   - **Two live changes inside the window, by the owner's choice (D-148).** List them: 07:33:46Z, the journal moved to the NVMe; 07:34:13Z, Wi-Fi `autoconnect-retries` set to 0. Neither restarted a unit, so neither is an exclusion.
 - **The decision record.** A D-NNN records the live step and its result.
 - **The hand-off.** Update NEXT.md, comment on #425, and close #425 when the receipt is merged.

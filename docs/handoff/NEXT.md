@@ -30,6 +30,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 **CW-3's +6 h reading (2026-12-10T05:33Z): kept on by the owner.**
 - **The readings.** 22 cycles were committed, 88 per 24 h; before CW-3 it was 0. The displaced share was 0.0.
 - **The Tracebacks.** All 28 were 1011 keepalive drops from two Orin Wi-Fi outages, at 03:15Z and 05:05Z, with no restarts (D-146).
+- **+15 h (14:33Z).** There were 2 more 1011s (m01, m05), with no disconnect.
+  - **The band moves.** Since 03:54Z the router has moved the Orin from 5 GHz to 2.4 GHz and back 13 times.
+  - **The owner's call.** "Yes, keep it on": band moves count as network drops (D-149).
+  - **Exclusions.** The receipt excludes 11 spans, about 100 min, listed in the runbook's 1f.
+  - **The router.** Fixing its 5 GHz channel is the owner's, after 23:33Z.
 - **The decision.** The owner said "Keep it on". From then on, network drops are not a stop (D-147). The after receipt lists them as exclusions with their lost turn time.
 
 **The Orin's network and logs (#470, D-148).**
