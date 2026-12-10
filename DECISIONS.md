@@ -1189,3 +1189,25 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 **Not decided here:** the AP's channel, which is on the owner's router.
 
 **Live effect.** The two changes above. No Controller was touched.
+
+## D-149: A Wi-Fi band move is a network drop too; CW-3 stays on (owner, 2026-12-10)
+
+- **The question.** The +15 h reading counted 2 new Tracebacks (m01, m05). Both were `ConnectionClosedError 1011-keepalive`, but the Wi-Fi logged no disconnect. Read literally, D-146's check called them a raise, which is a stop under D-147.
+- **What the Wi-Fi journal showed (OBSERVED, event types only).**
+  - Since CW-3's mark, the router moved the Orin from 5 GHz to 2.4 GHz and back 13 times. That was 26 switches, from 03:54:10Z to 14:17:31Z. The journal before 03:54Z is gone.
+  - Each switch was a `CTRL-EVENT-STARTED-CHANNEL-SWITCH`, then a reassociation and a DHCP restart.
+  - None of them logs a disconnect.
+  - **The AP's 5 GHz channel changed around the 05:05Z drop.** Before it, the moves ran between 5805 MHz (channel 161) and 2412 MHz (channel 1). After it, they ran between 5260 MHz (channel 52, a DFS channel) and 2437 MHz (channel 6).
+  - **Most moves cost nothing visible.** Only the moves between 11:33Z and 14:33Z match new 1011s, the 2 at +15 h. The 6 other round trips after the 05:05Z drop added none.
+- **The turn record (OBSERVED).**
+  - From 11:33Z to 14:33Z, every member's longest turn gap was at most 115 s, which is normal pacing.
+  - No unit restarted, and the 6 h displaced share was 0.0.
+- **The owner's answer, quoted.** "Yes, keep it on" (2026-12-10, #425). The question was whether to count these band moves as network drops and keep CW-3 on.
+- **The rule from now on.**
+  - **Check (2).** D-146's check (2) also lists `CTRL-EVENT-STARTED-CHANNEL-SWITCH`. A 1011 keepalive with a band move in the same window is a network drop under D-147, not a raise.
+  - **Exclusions.** Band moves are exclusions in the after receipt, like other network drops. Each span runs from the switch away − 60 s to the switch back + 300 s, merged where spans overlap.
+  - **Unchanged.** Any other exception class, and a 1011 with none of the three network events, is still a raise.
+- **The likely cause, not decided here.** The router picks its own channels, and since about 05:10Z its 5 GHz has been on DFS channel 52. A fixed non-DFS channel, for example 161 as before 05:05Z, or 36–48, may cut the moves.
+  - **Not proven.** Moves also happened on channel 161, at 03:54Z and 04:03Z.
+  - **Whose call.** The channel is set on the owner's router, after 23:33Z (D-148).
+- **Live effect.** None. CW-3 stays as it was, on since 2026-12-09T23:25Z.
