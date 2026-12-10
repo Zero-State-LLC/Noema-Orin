@@ -41,6 +41,7 @@ MAX_MESSAGE_CHARS = 200
 
 DEFAULT_MAX_MB = 16
 DEFAULT_KEEP = 32
+_READ_ATTEMPTS = 5  # each retry needs another rotation inside one read
 
 _WORLD_SERVER_CODES = frozenset({
     "INCIDENT", "PAUSED", "NOT_ACTIVE", "STALE_HEAD",
@@ -352,17 +353,72 @@ def decided_results(actions: list[str], report: Any) -> Iterator[tuple[int, Any]
 
 
 def _rows(mind: Path, newest_segments: int | None = None) -> Iterator[dict]:
+    """Every row of the retained segments, oldest first, then the live file's.
+
+    The writer is another process, so the live file can rotate while this reads. The live file is
+    opened first: a rotation after that cannot take its rows away. Then every segment is opened
+    before any is read: a prune after that cannot remove one. A rotation between the two copies the
+    open live file into a new segment; reading both would count its rows twice, so read again.
+    """
     mind = Path(mind)
-    segments = sorted(p for p in mind.iterdir() if _SEGMENT_RE.match(p.name))
+    for _attempt in range(_READ_ATTEMPTS):
+        opened = _open_snapshot(mind, newest_segments)
+        if opened is None:
+            continue
+        try:
+            for fh in opened:
+                yield from _parse(fh)
+        finally:
+            for fh in opened:
+                fh.close()
+        return
+    raise RuntimeError(f"the transition log in {mind} kept rotating while it was read")
+
+
+def _open_snapshot(mind: Path, newest_segments: int | None) -> list | None:
+    """Open handles on the chosen segments and then the live file, or None if a rotation raced.
+
+    A missing `mind` directory still raises FileNotFoundError, as it did before.
+    """
+    try:
+        live = (mind / LIVE_NAME).open("r", encoding="utf-8")
+    except FileNotFoundError:  # rotated, and nothing written since (or no directory: iterdir raises)
+        live = None
+    opened = [live] if live is not None else []
+    try:
+        segments = sorted(p for p in mind.iterdir() if _SEGMENT_RE.match(p.name))
+    except BaseException:
+        for fh in opened:
+            fh.close()
+        raise
     if newest_segments is not None:
         segments = segments[-newest_segments:] if newest_segments > 0 else []
-    for segment in segments:
-        with gzip.open(segment, "rt", encoding="utf-8") as fh:
-            yield from _parse(fh)
-    live = mind / LIVE_NAME
-    if live.exists():
-        with live.open("r", encoding="utf-8") as fh:
-            yield from _parse(fh)
+    try:
+        head = _first_line(live) if live is not None else ""
+        for segment in segments:
+            fh = gzip.open(segment, "rt", encoding="utf-8")
+            opened.insert(len(opened) - (live is not None), fh)
+            if head and _first_line(fh) == head:
+                raise _Rotated  # this segment is a copy of the live file already open
+        return opened
+    except (FileNotFoundError, _Rotated):  # pruned after listing, or rotated after the live open
+        for fh in opened:
+            fh.close()
+        return None
+    except BaseException:
+        for fh in opened:
+            fh.close()
+        raise
+
+
+def _first_line(fh) -> str:
+    line = fh.readline()
+    fh.seek(0)
+    return line
+
+
+class _Rotated(Exception):
+    pass
 
 
 def _parse(lines) -> Iterator[dict]:
