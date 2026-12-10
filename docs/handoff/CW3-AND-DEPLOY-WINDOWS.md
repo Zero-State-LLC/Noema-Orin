@@ -97,16 +97,21 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 
 ## Step 2: deploy `main`, then client 0.3.7
 
-**Starts** when CW-3's after receipt is merged, about 2026-12-10 21:00Z at the earliest.
+**Starts** when CW-3's after receipt is merged. The after window ends 2026-12-10T23:33Z and its receipt task runs at 23:45Z, so about 2026-12-11 00:15Z at the earliest.
 
 **What it ships.**
 - **The commit.** `main` as it stands then; call it `D`, and record it in the receipt.
-- **The changes.** From `1114be6` (deployed) to `8058e17` (`main` on 2026-12-09): 5 source files added, 16 changed, none deleted, and the `maint` unit file from #431, which D-134 already installed. The PRs are #431, #434, #436–#438, #440, #443, #447–#450, #453, #454 and #458.
+- **The changes.** From `1114be6` (deployed) to `57d2671` (`main` on 2026-12-10 00:10Z): 6 source files added, 17 changed, none deleted. Outside `src/`: `pyproject.toml` (the client floor), three offline scripts, and the `maint` unit file from #431, which D-134 already installed. The runtime PRs are #431, #434, #436–#438, #440, #443, #447–#450, #453, #458, #461 and #464. Recount with `git diff --stat 1114be6..D -- src` if `main` has moved.
 - **New behaviour that starts with no setting:**
+  - **m04's INSPECT loop ends (#436, #426).** The archivist INSPECTs each target at most once per world cycle. This changes a resident's actions, so the step 3 soak and any later cycle-rate reading must treat the deploy as a break: never compare across it without saying so.
   - refused outcome rows keep the world's message (D-136);
   - each resident captures goal boundaries to `mind/goal_boundaries.jsonl`, at mode 0600 and at most 1 MiB each (D-138);
+  - the consequence shadow keys a command by the offer for its resource (D-137). `NOEMA_CONSEQUENCE_SHADOW` is already set, so this changes the shadow's records only, never an action;
   - the dashboard fixes (#434, #440).
-- **Everything else is behind a flag that stays unset:** the four v1 flags, `NOEMA_SCHED_RECEIPTS` and `NOEMA_SCHED_RECEIPTS_KEEP_S`.
+- **Everything else is behind a flag that stays unset:**
+  - the four v1 flags;
+  - `NOEMA_SCHED_RECEIPTS` and `NOEMA_SCHED_RECEIPTS_KEEP_S` (pruning, D-143);
+  - the per-call stall measures (D-144, #461 and #464), which run only inside the scheduler. `scheduler_from_env` returns None unless `NOEMA_INFERENCE_SCHEDULER=1`, so they start with flag 1. The `stall_measures` sampler CLI runs only when someone invokes it.
 - **`NOEMA_CYCLE_WAIT`** stays as CW-3's result left it.
 
 **2a. Pre-check.** Run 1a's unit, memory and key-name checks, plus these three:
