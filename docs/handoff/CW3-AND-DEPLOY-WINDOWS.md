@@ -112,7 +112,7 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 
 **What it ships.**
 - **The commit.** `main` as it stands then; call it `D`, and record it in the receipt.
-- **The changes.** From `1114be6` (deployed) to `57d2671` (`main` on 2026-12-10 00:10Z): 6 source files added, 17 changed, none deleted. Outside `src/`: `pyproject.toml` (the client floor), three offline scripts, and the `maint` unit file from #431, which D-134 already installed. The runtime PRs are #431, #434, #436–#438, #440, #443, #447–#450, #453, #458, #461 and #464. Recount with `git diff --stat 1114be6..D -- src` if `main` has moved.
+- **The changes.** From `1114be6` (deployed) to `ca2e3d6` (`main` on 2026-12-10 17:30Z): 7 source files added, 17 changed, none deleted. Outside `src/`: `pyproject.toml` (the client floor), three offline scripts, and the `maint` unit file from #431, which D-134 already installed. The runtime PRs are #431, #434, #436–#438, #440, #443, #447–#450, #453, #458, #461, #464 and #467. Recount with `git diff --stat 1114be6..D -- src` if `main` has moved.
 - **New behaviour that starts with no setting:**
   - **m04's INSPECT loop ends (#436, #426).** The archivist INSPECTs each target at most once per world cycle. This changes a resident's actions, so the step 3 soak and any later cycle-rate reading must treat the deploy as a break: never compare across it without saying so.
   - refused outcome rows keep the world's message (D-136);
@@ -144,7 +144,12 @@ df -h ~ | tail -1
 ```
 
 - **The digests.** If the installed digest does not equal the old one, compare the two sorted lists with `diff` before going on.
+  - **The preflight, 2026-12-10T17:30Z, read-only.**
+    - The installed digest was `631157c5…8f9ab8`, the old one.
+    - `ca2e3d6` gives a new digest of `a53938c2…3c683350`. It stays that while no commit touches `src/`.
+    - The deploy deletes no file.
 - **Code pins.** No unit may have a code-pinning drop-in, and none may set `PYTHONPATH`. D-131 retired the last pins.
+  - **m03's drop-in is expected.** `psr1-independent.conf` sets its independent mode and is not a pin. It stays. The preflight showed it and no other drop-in, and `PYTHONPATH` set in no unit.
 
 **2b. Back up (on the Orin).**
 
