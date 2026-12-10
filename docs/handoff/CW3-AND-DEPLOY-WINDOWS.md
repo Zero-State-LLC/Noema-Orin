@@ -94,6 +94,7 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 
 **1f. Close.**
 - **The receipt.** Write `docs/evidence/CYCLE-WAIT-AFTER-<date>.md` with M1 to M5 before and after, `TELEMETRY`, any exclusions with their reasons, and the counts from 1d.
+  - **Network drops are exclusions (D-147).** For each disconnect-to-reconnect span from the Wi-Fi check in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), in UTC, run `cycle_rate.py` with `--exclude <disconnect − 60 s> <reconnect + 300 s>`. Give each span's turn time lost. So far, on 2026-12-10: 03:15:42–03:17:21Z and 05:05:10–05:10:25Z.
 - **The decision record.** A D-NNN records the live step and its result.
 - **The hand-off.** Update NEXT.md, comment on #425, and close #425 when the receipt is merged.
 
