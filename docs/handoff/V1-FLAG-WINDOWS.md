@@ -132,7 +132,10 @@ while read -r u off; do f=$L/$u.log
 - **A network drop** is when every line from (1) is `ConnectionClosedError 1011-keepalive` and (2) shows a `CTRL-EVENT-DISCONNECTED` or `activated -> failed` in the same window. Record the drop times. It is not a Controller raising.
 - **Anything else counts as a raise.** That means another exception class, or a 1011 with no disconnect in (2).
 - **Restarts are checked separately.** `NRestarts` climbing is a failure whatever the shape.
-- **Read the journal within 3 h.** The Orin's system journal is volatile (`/run/log/journal`, about 150 MB). It holds only about 3.5 h, because llama-server writes about 1,750 lines a minute (`OBSERVED` 2026-12-10). So run check (2) at least every 3 h, or keep a capture log. CW-3 keeps one on the Mac, `~/noema-release-evidence/cw3-after/wifi-events.log`, filled every 30 min, read-only. The fixes are in #470.
+- **How far back the journal reaches.**
+  - **Since 2026-12-10T07:33:46Z** the Orin's system journal is on the NVMe (`/var/log/journal`, max 4.0 G), about 4 days at today's rate (D-148).
+  - **Before that** it was in RAM and held about 3.5 h, because llama-server writes about 1,400 lines a minute into it. For CW-3's window, the capture log on the Mac fills that gap: `~/noema-release-evidence/cw3-after/wifi-events.log`.
+  - **After step 2** sends llama-server's output to a file (2d), the journal holds system events for much longer.
 - **Tested.** Both snippets ran read-only on the Orin on 2026-12-10 against CW-3's mark. (1) gave 28 lines, all `1011-keepalive`. (2) gave disconnects at 03:15:42Z, 03:16:31Z and 05:05:10Z.
 
 ## Flag 1: the scheduler, with a 5 s turn deadline

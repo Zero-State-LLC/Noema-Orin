@@ -94,7 +94,8 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 
 **1f. Close.**
 - **The receipt.** Write `docs/evidence/CYCLE-WAIT-AFTER-<date>.md` with M1 to M5 before and after, `TELEMETRY`, any exclusions with their reasons, and the counts from 1d.
-  - **Network drops are exclusions (D-147).** For each disconnect-to-reconnect span from the Wi-Fi check in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), in UTC, run `cycle_rate.py` with `--exclude <disconnect − 60 s> <reconnect + 300 s>`. Give each span's turn time lost. So far, on 2026-12-10: 03:15:42–03:17:21Z and 05:05:10–05:10:25Z. The journal keeps only about 3.5 h, so take later drops from the capture log on the Mac, `~/noema-release-evidence/cw3-after/wifi-events.log` (#470).
+  - **Network drops are exclusions (D-147).** For each disconnect-to-reconnect span from the Wi-Fi check in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), in UTC, run `cycle_rate.py` with `--exclude <disconnect − 60 s> <reconnect + 300 s>`. Give each span's turn time lost. So far, on 2026-12-10: 03:15:42–03:17:21Z and 05:05:10–05:10:25Z. The journal was in RAM until 07:33Z and held only about 3.5 h. So take the drops from the capture log on the Mac, `~/noema-release-evidence/cw3-after/wifi-events.log`, which covers the whole window (#470).
+  - **Two live changes inside the window, by the owner's choice (D-148).** List them: 07:33:46Z, the journal moved to the NVMe; 07:34:13Z, Wi-Fi `autoconnect-retries` set to 0. Neither restarted a unit, so neither is an exclusion.
 - **The decision record.** A D-NNN records the live step and its result.
 - **The hand-off.** Update NEXT.md, comment on #425, and close #425 when the receipt is merged.
 
@@ -161,6 +162,32 @@ cd ~/noema-orin-src && ~/noema-players/.venv/bin/pip install --no-deps --force-r
 Then rerun 2a's digest on the Orin. It must now equal the "new" digest.
 
 **2d. Restart (on the Orin).**
+
+**First, llama-server's output off the journal (#470, D-148).**
+- **Why.** llama-server writes about 1,400 INFO lines a minute to the journal. `ForwardToSyslog=yes` then copies them to `/var/log/syslog`, which has never rotated because `logrotate` is not installed (4.3 GB on 2026-12-10).
+- **The change.** A drop-in sends llama-server's output to `~/noema-players/logs/llama-server.log`, which `noema-logrotate` already rotates (8 MB × 5). A journald drop-in stops the syslog copy.
+- **Order.** Both restart something, so they run here, before the residents roll.
+- **Out of the repo.** The llama-server unit itself is not in the repo (`~/.config/systemd/user/noema-llama-server.service`); the drop-in is the only change to it.
+
+```bash
+D=~/.config/systemd/user/noema-llama-server.service.d; mkdir -p $D
+printf '[Service]\nStandardOutput=append:%%h/noema-players/logs/llama-server.log\nStandardError=inherit\n' > $D/log-file.conf
+systemctl --user daemon-reload && systemctl --user restart noema-llama-server
+sleep 2; PID=$(systemctl --user show -p MainPID --value noema-llama-server)   # the port is ${NOEMA_LLAMA_PORT} in the unit, so read it from the socket
+P=$(until ss -ltnp | grep -q "pid=$PID,"; do sleep 5; done; ss -ltnp | grep "pid=$PID," | awk '{print $4}' | sed 's/.*://' | head -1)
+until curl -sf "localhost:$P/health" > /dev/null; do sleep 5; done; echo llama-ready
+sudo mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nStorage=persistent\nForwardToSyslog=no\n' | sudo tee /etc/systemd/journald.conf.d/noema.conf > /dev/null
+sudo systemctl restart systemd-journald
+```
+
+Checked when all of these hold:
+- `llama-ready` printed. The drop-in passed `systemd-analyze --user verify`, and the port-and-health lookup was tried read-only on the Orin on 2026-12-10;
+- `journalctl -t llama-server --since -1min | wc -l` is about 0;
+- `~/noema-players/logs/llama-server.log` grows;
+- `stat -c %s /var/log/syslog` stays the same over a minute.
+
+**Then the deploy's restart:**
 
 ```bash
 TS=$(date -u +%Y%m%dT%H%M%SZ); L=~/noema-players/logs
@@ -235,6 +262,8 @@ cd ~/noema-orin-src && ~/noema-players/.venv/bin/pip install --no-deps --force-r
 systemctl --user restart noema-dashboard
 nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.rollback.$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 < /dev/null &
 ```
+
+**The log change, if it alone misbehaves:** `rm ~/.config/systemd/user/noema-llama-server.service.d/log-file.conf && systemctl --user daemon-reload && systemctl --user restart noema-llama-server`, then `sudo rm /etc/systemd/journald.conf.d/noema.conf && sudo systemctl restart systemd-journald`. The journal stays on the NVMe either way.
 
 Roll back the client alone if only 2e failed. Code `1114be6` must not run with client 0.3.7.
 

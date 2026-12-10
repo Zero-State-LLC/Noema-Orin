@@ -1158,3 +1158,30 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **The owner's answer, quoted.** "Keep it on" (2026-12-10, #425).
 - **The rule from now on.** A `Traceback` stops CW-3 only if it is a raise by D-146's checks. A network drop is not a stop. Record two things, and list them as exclusions in the after receipt: the Wi-Fi journal's disconnect and reconnect times, in UTC, and the turn time lost, from each member's turn gaps. `NRestarts` climbing, a 6 h displaced share above 0.02, and the owner saying stop are unchanged.
 - **Live effect.** None. CW-3 stays as it was, on since 2026-12-09T23:25Z.
+
+## D-148: The Orin stays on Wi-Fi; its logs move to the NVMe (owner, 2026-12-10)
+
+**The findings (#470, `OBSERVED`).**
+- **The network.** The Orin's default route is Wi-Fi, on 5260 MHz (channel 52, a DFS channel) at −50 dBm. Its Ethernet port has no cable. NetworkManager blocks a failed connection for 300 s after 4 retries, which fits the 05:05Z drop exactly.
+- **The journal.** It was in RAM (`/run/log/journal`, about 150 MB of the 7.5 GB that the GPU shares) and held about 3.5 h, because llama-server writes about 1,400 INFO lines a minute into it.
+- **syslog.** `ForwardToSyslog=yes` copied everything to `/var/log/syslog`: 4.3 GB, never rotated, because `logrotate` is not installed.
+
+**The owner's answers, quoted:**
+- "Keep Wi-Fi";
+- "yess is fine for all of that. cant we move the logs to the nvmw drive instead of gpu? makes more sense";
+- "Apply both now", to applying the two changes that restart nothing inside CW-3's window.
+
+**Done, 2026-12-10, no restarts:**
+- **07:33:46Z.** The journal moved to the NVMe: `mkdir /var/log/journal`, `systemd-tmpfiles --create`, `journalctl --flush`. It is now max 4.0 G. Shared memory went from 151 to 49 MB.
+- **07:34:13Z.** The Wi-Fi profile's `connection.autoconnect-retries` went from −1 to 0, so it retries forever. The link stayed connected.
+- **Units.** All 9 were active with NRestarts 0, before and after.
+
+**Planned at step 2 (2d), since both restart something:**
+- llama-server's output goes to `~/noema-players/logs/llama-server.log`, rotated by `noema-logrotate`;
+- journald gets `ForwardToSyslog=no`.
+
+**Not decided here:**
+- what to do with the existing 4.3 GB `/var/log/syslog`;
+- the AP's channel, which is on the owner's router.
+
+**Live effect.** The two changes above. No Controller was touched.

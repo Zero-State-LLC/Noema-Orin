@@ -32,6 +32,12 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **The Tracebacks.** All 28 were 1011 keepalive drops from two Orin Wi-Fi outages, at 03:15Z and 05:05Z, with no restarts (D-146).
 - **The decision.** The owner said "Keep it on". From then on, network drops are not a stop (D-147). The after receipt lists them as exclusions with their lost turn time.
 
+**The Orin's network and logs (#470, D-148).**
+- **Wi-Fi stays.** The owner said "Keep Wi-Fi".
+- **Applied on 2026-12-10, no restarts.** At 07:33:46Z the system journal moved from RAM to the NVMe; at 07:34:13Z Wi-Fi was set to retry forever.
+- **Step 2 (2d) also** sends llama-server's output to a file and stops the syslog copy.
+- **Still open:** the AP's channel, on the owner's router.
+
 **Unit logs are files.** The residents and `maint` log to `~/noema-players/logs/<unit>.log`, not the journal. [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines) now counts from those files: its `journalctl` checks would always have read 0.
 
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
