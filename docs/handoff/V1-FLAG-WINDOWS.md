@@ -100,6 +100,40 @@ while read -r u off; do f=$L/$u.log
 - **Tested on the Orin** on 2026-12-09 with `P='"turn":'`, both branches, read-only.
 - **The limit.** A log that rotates twice, or regrows past its mark after rotating, between the mark and the count would be under-counted. At today's growth that takes days.
 
+## Telling a network drop from a raise
+
+**Why.** The Orin is on Wi-Fi. When the Wi-Fi drops, the websockets library's keepalive task in every unit logs a `Traceback` for `ConnectionClosedError` 1011 ("keepalive ping timeout"). Each unit reconnects and goes on taking turns, with no restart. So a nonzero `Traceback` count alone does not show that a Controller raised. On 2026-12-10 it came from two Wi-Fi drops, not from CW-3 (`OBSERVED`, #425).
+
+**The unit logs carry no timestamps, so check two things.**
+
+1. **The shape, per unit, since the mark.** It prints the exception class and whether the line is a 1011 keepalive timeout, never the message:
+
+   ```bash
+   M=~/backups/log-marks.<TS>; L=~/noema-players/logs
+   while read -r u off; do f=$L/$u.log
+     { if [ "$(stat -c %s "$f")" -ge "$off" ]; then tail -c +$((off+1)) "$f"
+       else zcat "$f.1.gz" | tail -c +$((off+1)); cat "$f"; fi; } \
+     | awk -v u="${u#noema-}" '/Traceback/ {t=1; next}
+         t && /^[^ \t]/ {c=$0; sub(/:.*/, "", c); k=($0 ~ /1011/ && $0 ~ /keepalive/) ? "1011-keepalive" : "other"; print u, c, k; t=0}'
+   done < $M | sort | uniq -c
+   ```
+
+2. **The Wi-Fi events since the mark, in UTC.**
+   - **Which journal.** This reads the system journal of the Wi-Fi daemons. The units' own lines are only in the files above.
+   - **The time zone.** The Orin's clock is `America/Los_Angeles`, and `journalctl --since` reads local time, so set `TZ=UTC`:
+
+   ```bash
+   TZ=UTC journalctl --since "<mark time, UTC, YYYY-MM-DD HH:MM:SS>" -t wpa_supplicant -t NetworkManager -q --no-pager -o short-iso \
+     | grep -E 'CTRL-EVENT-DISCONNECTED|activated -> failed|CTRL-EVENT-CONNECTED' \
+     | sed -E 's/^([^ ]+) .*(CTRL-EVENT-[A-Z]+|activated -> failed).*/\1 \2/'
+   ```
+
+**Reading it.**
+- **A network drop** is when every line from (1) is `ConnectionClosedError 1011-keepalive` and (2) shows a `CTRL-EVENT-DISCONNECTED` or `activated -> failed` in the same window. Record the drop times. It is not a Controller raising.
+- **Anything else counts as a raise.** That means another exception class, or a 1011 with no disconnect in (2).
+- **Restarts are checked separately.** `NRestarts` climbing is a failure whatever the shape.
+- **Tested.** Both snippets ran read-only on the Orin on 2026-12-10 against CW-3's mark. (1) gave 28 lines, all `1011-keepalive`. (2) gave disconnects at 03:15:42Z, 03:16:31Z and 05:05:10Z.
+
 ## Flag 1: the scheduler, with a 5 s turn deadline
 
 - **Lines, in both files:** `NOEMA_INFERENCE_SCHEDULER=1` and `NOEMA_SCHED_TURN_DEADLINE_S=5`.
