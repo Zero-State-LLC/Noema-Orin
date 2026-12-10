@@ -69,7 +69,7 @@ grep -c '^NOEMA_CYCLE_WAIT=1$' ~/.config/noema-orin/runtime-overrides.env ~/.con
 ```
 
 Each reading also takes, through the count snippet with the marks from 1b:
-- `Traceback`, which should be 0. On a nonzero count, run the checks in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise);
+- `Traceback`, which should be 0. On a nonzero count, run the checks in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), and take the Wi-Fi events in UTC;
 - `"cycle_wait_replaced"`, the forced WAITs;
 - each unit's `NRestarts`, which should be unchanged.
 
@@ -79,8 +79,8 @@ Each reading also takes, through the count snippet with the marks from 1b:
 - If the line is gone at a reading, re-append it to the file it is missing from, then roll the residents again. Exclude the restart from the window (`--exclude`) and record it in the receipt.
 
 **Stop rule (#425).** Roll back (1e) if any of these holds:
-- **A Controller raises.** That is any `Traceback` after the mark, or a unit whose `NRestarts` climbs.
-  - **2026-12-10, +6 h reading.** It counted 28 Tracebacks. By [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise) all were network drops: two Wi-Fi drops, at 03:15Z and 05:05Z. There were no restarts, and the displaced share was 0.0. The owner decides whether they count toward this rule (#425). CW-3 stays on until then.
+- **A Controller raises.** That is a `Traceback` after the mark that is a raise by [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), or a unit whose `NRestarts` climbs. A network drop is not a stop. Record two things, and carry them into the receipt's exclusions (D-147): the Wi-Fi journal's disconnect and reconnect times, in UTC, and the turn time lost.
+  - **2026-12-10, +6 h reading.** It counted 28 Tracebacks, all network drops from two Wi-Fi drops, at 03:15Z and 05:05Z. The owner said "Keep it on" (#425), so CW-3 stayed on.
 - **Displaced role work** is above 2% of turns over 6 h. From +6 h, each reading also runs `--window <now − 6 h> <now>`. Stop if `m4_cost.displaced_role_share` is above `0.02`.
 - **The owner says stop.**
 
@@ -94,6 +94,7 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 
 **1f. Close.**
 - **The receipt.** Write `docs/evidence/CYCLE-WAIT-AFTER-<date>.md` with M1 to M5 before and after, `TELEMETRY`, any exclusions with their reasons, and the counts from 1d.
+  - **Network drops are exclusions (D-147).** For each disconnect-to-reconnect span from the Wi-Fi check in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), in UTC, run `cycle_rate.py` with `--exclude <disconnect − 60 s> <reconnect + 300 s>`. Give each span's turn time lost. So far, on 2026-12-10: 03:15:42–03:17:21Z and 05:05:10–05:10:25Z.
 - **The decision record.** A D-NNN records the live step and its result.
 - **The hand-off.** Update NEXT.md, comment on #425, and close #425 when the receipt is merged.
 

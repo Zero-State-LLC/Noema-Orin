@@ -1148,6 +1148,13 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - every one is `ConnectionClosedError` 1011 keepalive;
   - the journal shows a Wi-Fi disconnect in the same window.
   Anything else is a raise, and `NRestarts` climbing is still a failure. The checks are in V1-FLAG-WINDOWS.md, "Telling a network drop from a raise". Neither prints a message or a value.
-- **Not decided here: CW-3's stop rule.** CW-3's stop rule is the owner's (#425). The +6 h reading is recorded there as a literal trigger with this diagnosis, and CW-3 stays on until the owner decides. Its rollback needs an attended session anyway.
+- **Not decided here: CW-3's stop rule.** That was the owner's call. See D-147.
 - **Watch out.** The Orin's clock is `America/Los_Angeles`, so `journalctl --since` must run with `TZ=UTC`, or a UTC time is read as local and the result is silently empty.
 - **Live effect.** None. These are runbook checks only.
+
+## D-147: CW-3 stays on; a network drop is not a stop (owner, 2026-12-10)
+
+- **The question.** CW-3's +6 h reading tripped the stop rule's literal trigger with 28 Tracebacks. All of them were network drops by D-146's checks: two Orin Wi-Fi drops, at 03:15Z and 05:05Z. No unit restarted, and the displaced share was 0.0.
+- **The owner's answer, quoted.** "Keep it on" (2026-12-10, #425).
+- **The rule from now on.** A `Traceback` stops CW-3 only if it is a raise by D-146's checks. A network drop is not a stop. Record two things, and list them as exclusions in the after receipt: the Wi-Fi journal's disconnect and reconnect times, in UTC, and the turn time lost, from each member's turn gaps. `NRestarts` climbing, a 6 h displaced share above 0.02, and the owner saying stop are unchanged.
+- **Live effect.** None. CW-3 stays as it was, on since 2026-12-09T23:25Z.
