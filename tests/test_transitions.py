@@ -8,8 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from noema_orin.transitions import TransitionLog, iter_transitions
+from noema_orin.transitions import TransitionLog, _rows, iter_transitions
 
 try:
     import noema_client  # noqa: F401
@@ -133,6 +134,96 @@ class TransitionLogTests(unittest.TestCase):
         self.assertGreater(len(paths), 1)
         for path in paths:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path.name)
+
+
+
+class ConcurrentReaderTests(unittest.TestCase):
+    """A reader runs in another process than the writer, so the log can rotate while it reads.
+
+    On the Orin, `cycle_rate` once listed m04's segments just before m04 rotated, then opened the new
+    live file. It lost the 96 rows that had just moved into the new segment, without an error.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.mind = Path(self._tmp.name) / "mind"
+        self.mind.mkdir()
+
+    def write(self, log, seqs):
+        for seq in seqs:
+            log.append(canonical=_obs(seq), proposal=_prop("WAIT"), source="planner")
+
+    def read(self, **kwargs):
+        return [r["obs"]["sequence"] for r in _rows(self.mind, **kwargs) if r.get("kind") != "outcome"]
+
+    def during_listing(self, action, *, before):
+        """Run `action` once, just before or just after the reader lists the segments."""
+        listing = Path.iterdir
+        armed = [True]
+
+        def iterdir(path):
+            if path != self.mind or not armed[0]:
+                return listing(path)
+            armed[0] = False
+            if before:
+                action()
+                return listing(path)
+            found = list(listing(path))
+            action()
+            return iter(found)
+
+        return patch.object(Path, "iterdir", iterdir)
+
+    def logged(self, keep=100):
+        log = TransitionLog(self.mind, max_bytes=1 << 30, keep=keep)
+        log.new_session()
+        self.write(log, range(0, 5))
+        log._rotate()
+        self.write(log, range(5, 10))
+        log._rotate()
+        self.write(log, range(10, 15))  # left in the live file
+        return log
+
+    def test_a_rotation_just_after_listing_loses_no_row(self):
+        log = self.logged()
+        with self.during_listing(log._rotate, before=False):
+            self.assertEqual(self.read(), list(range(15)))
+
+    def test_a_rotation_just_before_listing_reads_no_row_twice(self):
+        log = self.logged()
+        with self.during_listing(log._rotate, before=True):
+            self.assertEqual(self.read(), list(range(15)))
+
+    def test_a_segment_pruned_after_listing_does_not_fail_the_read(self):
+        log = self.logged(keep=2)
+        with self.during_listing(log._rotate, before=False):
+            rows = self.read()
+        self.assertEqual(rows, self.read(), "the read matches a quiet read after the prune")
+        self.assertEqual(rows, list(range(5, 15)))
+
+    def test_a_read_that_keeps_racing_rotations_fails_instead_of_undercounting(self):
+        log = self.logged()
+        listing = Path.iterdir
+
+        def iterdir(path):
+            if path == self.mind and not getattr(iterdir, "inside", False):
+                iterdir.inside = True
+                try:
+                    log._rotate()  # every read attempt races a rotation of the live file it holds,
+                    self.write(log, [99])  # and finds a new live file to hold on the next attempt
+                finally:
+                    iterdir.inside = False
+            return listing(path)
+
+        with patch.object(Path, "iterdir", iterdir), self.assertRaisesRegex(RuntimeError, "kept rotating"):
+            self.read()
+
+    def test_newest_segments_still_limits_the_read(self):
+        log = self.logged()
+        with self.during_listing(log._rotate, before=True):
+            self.assertEqual(self.read(newest_segments=1), list(range(10, 15)))
+        self.assertEqual(self.read(newest_segments=0), [])
 
 
 def _turn(action, ok=True, code=None, reason=None, failure=None):

@@ -68,6 +68,10 @@ Reading times are my proposal; change them if you like: +1 h, then every 3 h fro
 grep -c '^NOEMA_CYCLE_WAIT=1$' ~/.config/noema-orin/runtime-overrides.env ~/.config/noema-orin/maint-overrides.env   # still 1 and 1
 ```
 
+**One reader at a time, and check its count (2026-12-10).**
+- **Memory.** `cycle_rate` and anything else that calls `load_turns` holds about 1.9 GB on the Orin while it runs. Two at once took `MemAvailable` from about 4 GB to 70 MB at 20:41–20:46Z, inside CW-3. Nothing restarted, nothing was OOM-killed and no turn gap went above 104 s. So run one reader at a time, and only with `MemAvailable` at 3 GB or more (`grep MemAvailable /proc/meminfo`).
+- **The count.** Until step 2, the installed reader loses rows when a resident's log rotates during the read. It lists the segments, then opens the live file, so rows rotated in between are lost without an error. At 20:40Z a read gave 9,762 turns for the window instead of 9,858: m04 had rotated at 20:39:45Z, taking 96 rows. The fix ships with step 2. Until then, read every count that goes into a receipt twice, and rerun if the two differ.
+
 Each reading also takes, through the count snippet with the marks from 1b:
 - `Traceback`, which should be 0. On a nonzero count, run the checks in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), and take the Wi-Fi events in UTC;
 - `"cycle_wait_replaced"`, the forced WAITs;
