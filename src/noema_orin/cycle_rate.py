@@ -142,6 +142,7 @@ def _m2(turns: list[dict], first_seen: dict[int, int], closed: dict[int, int], l
         return {"status": NOT_COMPUTABLE, "reason": "no_cycle_in_window"}
     acting: dict[int, set] = {}
     waited: dict[int, dict[str, int]] = {}
+    last_wait: dict[int, dict[str, int]] = {}
     for t in turns:
         c = t["cycle"]
         if c is None:
@@ -150,13 +151,19 @@ def _m2(turns: list[dict], first_seen: dict[int, int], closed: dict[int, int], l
         if t["action"] == "WAIT" and t["confirmed"]:
             seen = waited.setdefault(c, {})
             seen[t["member"]] = min(t["ts"], seen.get(t["member"], t["ts"]))
+            latest = last_wait.setdefault(c, {})
+            latest[t["member"]] = max(t["ts"], latest.get(t["member"], t["ts"]))
     holdouts, outside, covered = {}, [], 0
+    explained: dict[str, list[str]] = {}
     last_waiter: dict[str, int] = {}
     slowest = None
     for c in sorted(closed):
         missing = acting.get(c, set()) - set(waited.get(c, {}))
         if missing:
             holdouts[str(c)] = sorted(missing)
+            late = _late_waiters(c - 1, acting, waited, last_wait)
+            if missing & late:
+                explained[str(c)] = sorted(missing & late)
             continue
         covered += 1
         member, at = max(waited[c].items(), key=lambda kv: (kv[1], kv[0]))
@@ -174,6 +181,15 @@ def _m2(turns: list[dict], first_seen: dict[int, int], closed: dict[int, int], l
         "holdouts": holdouts,
         "last_waiter": dict(sorted(last_waiter.items())),
         "slowest_last_wait": slowest if slowest is not None else NOT_COMPUTABLE,
+        "late_waits": {
+            "label": "INFERRED",
+            "rule": "a confirmed WAIT filed under cycle c-1 but sent after c-1's last first-WAIT most likely "
+                    "reached the world after c-1 committed, so it covers c",
+            "holdouts_explained": explained,
+            "share_counting_late_waits": round(
+                (covered + sum(1 for c, m in explained.items() if m == holdouts[c])) / len(closed), 4)
+            if closed else NOT_COMPUTABLE,
+        },
         "open_cycle": {"cycle": last, "acting": sorted(acting.get(last, set())),
                        "waited": sorted(waited.get(last, {}))},
         "held_after_fleet_waited": {
@@ -182,6 +198,19 @@ def _m2(turns: list[dict], first_seen: dict[int, int], closed: dict[int, int], l
             "cycles": outside,
         },
     }
+
+
+def _late_waiters(c: int, acting: dict[int, set], waited: dict[int, dict[str, int]],
+                  last_wait: dict[int, dict[str, int]]) -> set[str]:
+    """Members whose confirmed WAIT filed under cycle c came after c's last first-WAIT (its likely commit).
+
+    Only for a cycle every acting member WAITed in; otherwise its commit time is not estimated.
+    """
+    firsts = waited.get(c)
+    if not firsts or acting.get(c, set()) - set(firsts):
+        return set()
+    commit = max(firsts.values())
+    return {m for m, ts in last_wait.get(c, {}).items() if ts > commit}
 
 
 def _m3(rows: list[dict], per_day: float) -> dict:

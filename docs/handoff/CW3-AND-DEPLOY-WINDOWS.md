@@ -95,6 +95,16 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 
 **1f. Close.**
 - **The receipt.** Write `docs/evidence/CYCLE-WAIT-AFTER-<date>.md` with M1 to M5 before and after, `TELEMETRY`, any exclusions with their reasons, and the counts from 1d.
+  - **M2's holdouts.** Report `share`, and beside it `late_waits.share_counting_late_waits`, marked `INFERRED`. A lone holdout is not a Controller holding the clock if `late_waits` explains it.
+    - **Where to compute it.** The Orin's installed `cycle_rate` has no `late_waits` until step 2. So for CW-3 compute it from a temporary copy of `main`'s module. This is read-only, and only the aggregate leaves:
+
+    ```bash
+    # on the Mac, in a checkout of main
+    ssh -4 -o BatchMode=yes orin 'rm -rf /tmp/lw && mkdir -p /tmp/lw && cp -r ~/noema-orin-src/src/noema_orin /tmp/lw/ && cat > /tmp/lw/noema_orin/cycle_rate.py' < src/noema_orin/cycle_rate.py
+    ssh -4 -o BatchMode=yes orin 'cd /tmp && ~/noema-players/.venv/bin/python -W ignore -c "import sys, json; sys.path.insert(0, \"/tmp/lw\"); from pathlib import Path; from noema_orin.cycle_rate import load_turns, measure, parse_time; r = measure(load_turns(Path.home()/\"noema-players\"), parse_time(\"2026-12-09T23:33:00Z\"), parse_time(\"2026-12-10T23:33:00Z\")); print(json.dumps(r[\"m2_wait_coverage\"][\"late_waits\"]))"; rm -rf /tmp/lw' < /dev/null
+    ```
+
+    - **Tested** at 2026-12-10T18:00Z. It explained the only holdout, 24711 (m02 and m06), and gave a share of 1.0 counting late WAITs, against 0.9855.
   - **Network drops are exclusions (D-147).** For each disconnect-to-reconnect span from the Wi-Fi check in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), in UTC, run `cycle_rate.py` with `--exclude <disconnect − 60 s> <reconnect + 300 s>`. Give each span's turn time lost. So far, on 2026-12-10: 03:15:42–03:17:21Z and 05:05:10–05:10:25Z. The journal was in RAM until 07:33Z and held only about 3.5 h. So take the drops from the capture log on the Mac, `~/noema-release-evidence/cw3-after/wifi-events.log`, which covers the whole window (#470).
   - **Band moves are exclusions too (D-149).**
     - **Where to find them.** Take them from the Orin's journal with the band-move form of the Wi-Fi check. The journal is on the NVMe since 07:33:46Z, and every move so far came after that.

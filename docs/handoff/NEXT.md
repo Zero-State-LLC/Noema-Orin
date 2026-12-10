@@ -35,6 +35,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
   - **The owner's call.** "Yes, keep it on": band moves count as network drops (D-149).
   - **Exclusions.** The receipt excludes 11 spans, about 100 min, listed in the runbook's 1f.
   - **The router.** Fixing its 5 GHz channel is the owner's, after 23:33Z.
+- **M2's one holdout, cycle 24711, is a WAIT that straddled a commit (`INFERRED`).** m02 and m06 WAITed under 24710 about 30 s after its last first-WAIT, so in the world those WAITs covered 24711. `cycle_rate` now reports this as `late_waits` beside `share`, and the receipt gives both (runbook 1f).
 - **The decision.** The owner said "Keep it on". From then on, network drops are not a stop (D-147). The after receipt lists them as exclusions with their lost turn time.
 
 **The Orin's network and logs (#470, D-148).**
