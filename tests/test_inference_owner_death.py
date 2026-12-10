@@ -43,6 +43,80 @@ inference_deadline.run_request(request, timeout=.8, **options)
 '''
 
 
+PROC = Path('/proc')
+# Linux task states once exit is complete. Z is a zombie. X (x on 2.6.33-3.13)
+# is a zombie its reaper is releasing: /proc can show X just *after* Z.
+EXITED = ('Z', 'X', 'x')
+# include/linux/sched.h: set as a thread enters do_exit, which never returns
+# to user mode.
+PF_EXITING = 0x4
+
+
+def linux_tasks(pid, proc=PROC):
+    """Kernel start ticks and each task's (state, flags), or None once gone.
+
+    A task released between the listing and its read has fully exited. Skip
+    it; do not take the whole process for gone.
+    """
+    try:
+        raw = (proc / str(pid) / 'stat').read_text()
+        names = os.listdir(proc / str(pid) / 'task')
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    tasks = []
+    for name in names:
+        try:
+            task_raw = (proc / str(pid) / 'task' / name / 'stat').read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        fields = task_raw[task_raw.rfind(')') + 2:].split()
+        tasks.append((fields[0], int(fields[6])))
+    # cmdline becomes empty during exit before descriptors close.
+    # Kernel start ticks remain stable through that exit window.
+    return raw[raw.rfind(')') + 2:].split()[19], tasks
+
+
+def linux_identity(pid, proc=PROC):
+    found = linux_tasks(pid, proc)
+    # Linux can expose a zombie leader while another thread is still exiting
+    # and retains the shared file table/flock: that has not terminated.
+    if found is None or all(state in EXITED for state, _ in found[1]):
+        return None
+    return (found[0],)
+
+
+def linux_executing(pid, recorded, proc=PROC):
+    """Can a task of the recorded process still run its own code?
+
+    The kernel drops a flock in do_exit, when the last thread closes the
+    shared file table; that thread still shows R or D until it is a zombie.
+    Every thread sets PF_EXITING on entering do_exit, before the table closes.
+    """
+    found = linux_tasks(pid, proc)
+    return (found is not None and (found[0],) == recorded
+            and any(state not in EXITED and not flags & PF_EXITING
+                    for state, flags in found[1]))
+
+
+def linux_holds_flock(pid, lock_path, proc=PROC):
+    """Does the process hold a descriptor on the file carrying lock_path's flock?"""
+    inode = str(os.stat(lock_path).st_ino)
+    fdinfo = proc / str(pid) / 'fdinfo'
+    for name in os.listdir(fdinfo):
+        try:
+            text = (fdinfo / name).read_text()
+        except FileNotFoundError:
+            continue
+        for line in text.splitlines():
+            # lock:  1: FLOCK  ADVISORY  WRITE <pid> <major>:<minor>:<inode> 0 EOF
+            # A waiter reads "1: -> FLOCK", so it does not match.
+            fields = line.split()
+            if (fields[:1] == ['lock:'] and fields[2:3] == ['FLOCK'] and 'WRITE' in fields
+                    and fields[-3].rsplit(':', 1)[-1] == inode):
+                return True
+    return False
+
+
 def identity(pid):
     """A zombie is terminated, not a running orphan. Include start and command.
 
@@ -51,26 +125,7 @@ def identity(pid):
     command, without treating a zombie as an executing worker.
     """
     if sys.platform == 'linux':
-        try:
-            raw = Path('/proc/%d/stat' % pid).read_text()
-            fields = raw[raw.rfind(')') + 2:].split()
-            if fields[0] == 'Z':
-                # Linux can expose a zombie leader while another thread is
-                # still exiting and retains the shared file table/flock.
-                for task in Path('/proc/%d/task' % pid).iterdir():
-                    try:
-                        task_raw = (task / 'stat').read_text()
-                    except FileNotFoundError:
-                        continue
-                    state = task_raw[task_raw.rfind(')') + 2:].split()[0]
-                    if state != 'Z':
-                        return (fields[19],)
-                return None
-            # cmdline becomes empty during exit before descriptors close.
-            # Kernel start ticks remain stable through that exit window.
-            return (fields[19],)
-        except (FileNotFoundError, ProcessLookupError):
-            return None
+        return linux_identity(pid)
     result = subprocess.run(['ps', '-p', str(pid), '-o', 'stat=', '-o', 'lstart=',
                              '-o', 'command='], capture_output=True, text=True,
                             timeout=2, check=False)
@@ -78,6 +133,17 @@ def identity(pid):
     if len(fields) < 7 or fields[0].startswith('Z'):
         return None
     return tuple(fields[1:])
+
+
+def executing(pid, recorded):
+    """Could the recorded worker still run its own code?
+
+    Linux reads PF_EXITING (linux_executing). Darwin has no such view, so any
+    process with the recorded identity counts as executing.
+    """
+    if sys.platform == 'linux':
+        return linux_executing(pid, recorded)
+    return recorded is not None and identity(pid) == recorded
 
 
 def cleanup_worker(worker, worker_identity):
@@ -124,6 +190,81 @@ class WorkerCleanupTests(unittest.TestCase):
              patch(__name__ + '.os.kill', side_effect=PermissionError), \
              self.assertRaises(PermissionError):
             cleanup_worker(123, ('fixture-start',))
+
+
+class LinuxProcOracleTests(unittest.TestCase):
+    """The Linux /proc reading behind identity() and executing(), on a fake /proc."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.proc = Path(temporary.name)
+
+    def task(self, tid, state, flags=0, pid=123):
+        line = '%d (python3) %s 1 1 1 0 -1 %d 0 0 0 0 0 0 0 0 20 0 2 0 777 0\n' % (
+            tid, state, flags)
+        (self.proc / str(pid) / 'task' / str(tid)).mkdir(parents=True, exist_ok=True)
+        (self.proc / str(pid) / 'task' / str(tid) / 'stat').write_text(line)
+        if tid == pid:
+            (self.proc / str(pid) / 'stat').write_text(line)
+
+    def test_reaped_zombie_reads_as_terminated_before_and_during_its_reap(self):
+        # CI saw Z (terminated) and then X, which the old helper read as alive.
+        for state in ('Z', 'X'):
+            with self.subTest(state=state):
+                self.task(123, state, PF_EXITING)
+                self.assertIsNone(linux_identity(123, self.proc))
+                self.assertFalse(linux_executing(123, ('777',), self.proc))
+
+    def test_thread_in_do_exit_has_not_terminated_but_cannot_execute(self):
+        # Its flock is already dropped. The old helper read that as overlap.
+        self.task(123, 'Z', PF_EXITING)
+        self.task(124, 'R', PF_EXITING)
+        self.assertEqual(linux_identity(123, self.proc), ('777',))
+        self.assertFalse(linux_executing(123, ('777',), self.proc))
+
+    def test_task_outside_do_exit_is_executing(self):
+        for leader, thread in (('T', 'T'), ('Z', 'R')):
+            with self.subTest(leader=leader, thread=thread):
+                self.task(123, leader, PF_EXITING if leader == 'Z' else 0)
+                self.task(124, thread)
+                self.assertEqual(linux_identity(123, self.proc), ('777',))
+                self.assertTrue(linux_executing(123, ('777',), self.proc))
+                self.assertFalse(linux_executing(123, ('778',), self.proc),
+                                 'a reused PID is not the recorded worker')
+
+    def test_task_released_while_listed_does_not_end_the_process(self):
+        self.task(123, 'Z', PF_EXITING)
+        self.task(124, 'Z', PF_EXITING)
+        self.task(125, 'S')
+        released = self.proc / '123' / 'task' / '124' / 'stat'
+        read_text = Path.read_text
+
+        def read(path, *args, **kwargs):
+            if path == released:
+                raise ProcessLookupError
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, 'read_text', read):
+            self.assertEqual(linux_identity(123, self.proc), ('777',))
+            self.assertTrue(linux_executing(123, ('777',), self.proc))
+
+    def test_gone_process(self):
+        self.assertIsNone(linux_identity(123, self.proc))
+        self.assertFalse(linux_executing(123, ('777',), self.proc))
+
+    def test_flock_holder_is_found_by_the_lock_file_inode(self):
+        lock = self.proc / 'lock'
+        lock.write_text('')
+        inode = lock.stat().st_ino
+        fdinfo = self.proc / '123' / 'fdinfo'
+        fdinfo.mkdir(parents=True)
+        held = 'pos:\t0\nlock:\t1: FLOCK  ADVISORY  WRITE 9 00:3f:%d 0 EOF\n'
+        (fdinfo / '3').write_text(held % (inode + 1))
+        (fdinfo / '4').write_text('lock:\t2: -> FLOCK  ADVISORY  WRITE 9 00:3f:%d 0 EOF\n' % inode)
+        self.assertFalse(linux_holds_flock(123, lock, self.proc), 'other file or waiter only')
+        (fdinfo / '5').write_text(held % inode)
+        self.assertTrue(linux_holds_flock(123, lock, self.proc))
 
 
 @unittest.skipUnless(sys.platform in ('linux', 'darwin'), 'POSIX host gate qualification')
@@ -180,6 +321,12 @@ class OwnerDeathTests(unittest.TestCase):
                     body += chunk
                 worker_identity = identity(worker)
                 self.assertIsNotNone(worker_identity, 'actual HTTP worker must be alive')
+                if sys.platform == 'linux':
+                    # PDEATHSIG kills the worker within moments of its owner's
+                    # death, before admission can be tried. Prove first that the
+                    # worker holds the flock, so owner death alone cannot drop it.
+                    self.assertTrue(linux_holds_flock(worker, root / HostAdmission.filename),
+                                    'worker must hold the host flock itself')
                 self.assertLess(time.monotonic() - started, .8,
                                 'fixture must kill Controller before original deadline')
                 # Hold the worker only in the death case. Linux PDEATHSIG may
@@ -192,7 +339,7 @@ class OwnerDeathTests(unittest.TestCase):
                 acquired = gate.acquire()
                 # Admission is legal if the kernel has already killed the
                 # worker. Only admission overlapping actual execution fails.
-                exclusion = not acquired.granted or identity(worker) != worker_identity
+                exclusion = not acquired.granted or not executing(worker, worker_identity)
                 if acquired.granted:
                     gate.release(acquired.lease)
                     acquired = None
@@ -201,9 +348,12 @@ class OwnerDeathTests(unittest.TestCase):
                         os.kill(worker, signal.SIGCONT)
                     except ProcessLookupError:
                         pass
-                while time.monotonic() < started + 1.3 and identity(worker) == worker_identity:
+                # The observation that ends the wait is the result: never re-read.
+                while True:
+                    terminated = identity(worker) != worker_identity
+                    if terminated or time.monotonic() >= started + 1.3:
+                        break
                     time.sleep(.01)
-                terminated = identity(worker) != worker_identity
                 self.assertEqual((exclusion, terminated), (True, True),
                                  'host exclusion while worker alive and termination by original '
                                  '.8s deadline (+.5s scheduling allowance) are both required')
