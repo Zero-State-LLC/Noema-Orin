@@ -1136,6 +1136,18 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **The decision.** Count a journal delta. `noema_orin.soak_outcomes mark` saves each resident's receipt ids and its `accepted` plus `rejected` counter total. `report` counts the receipts new since that mark with `compute_useful_outcomes`'s validity rules, per role from `replay_eval.DEFAULT_ROLES`.
 - **Exact or a lower bound.** In `OutcomeJournal.reconcile` every receipt write sits in the same `if not duplicate` block as one `accepted` or `rejected` increment, so the counters' rise bounds the receipts written. A new receipt leaves the ring only after 256 later writes. So a count is `EXACT` when the rise is 256 or less, and `LOWER_BOUND` otherwise. A lower bound still proves "at least one"; a zero under it is `UNKNOWN`. A receipt scored again after the mark is not new. A journal missing, unreadable, or with counters that went back is `NOT_COMPUTABLE`.
 - **The cadence.** Readings are every 3 h, and each writes the next mark from the same reads, so the windows chain without a gap. The +1 h CW-3 reading gave about 67 turns per unit per hour, about 200 in 3 h.
+  - **Measured on 2026-12-10, 01:52Z to 04:52Z** (counts only, #355): each resident settled 64 to 161 receipts in 3 h. That is at most 63% of the ring, with the v1 flags off and client 0.3.6.
 - **Privacy.** A mark holds receipt ids, so it stays on the Orin at mode 0600 and is never overwritten. The CLI prints counts only, and a test checks that no 64-character id is printed.
 - **Checked.** 10 new tests, written first, failed on the missing module before the code and pass after.
 - **Live effect.** None. It ships with step 2's deploy and runs only when invoked. No unit calls it.
+
+## D-146: A Traceback that is a Wi-Fi drop is not a Controller raise in steps 2 and 3 (2026-12-10)
+
+- **The problem.** Steps 2 and 3 pass only if `Traceback` is 0 after the mark. CW-3's +6 h reading counted 28 Tracebacks. All of them were `websockets` `ConnectionClosedError` 1011 "keepalive ping timeout", logged by the library's keepalive task while the Orin's Wi-Fi was down. They came in two groups, each in all seven units, at 03:15Z and 05:05–05:10Z, matching `CTRL-EVENT-DISCONNECTED` and `activated -> failed` in the NetworkManager and wpa_supplicant journal (`OBSERVED`). Every unit reconnected and kept taking turns, with no restart. The same 1011 shape appears before the mark too, 7 to 27 per unit. A "0 Tracebacks" check would roll back a deploy for a Wi-Fi drop.
+- **The decision.** For steps 2 and 3, a `Traceback` counts as a network drop, not a raise, only when both hold:
+  - every one is `ConnectionClosedError` 1011 keepalive;
+  - the journal shows a Wi-Fi disconnect in the same window.
+  Anything else is a raise, and `NRestarts` climbing is still a failure. The checks are in V1-FLAG-WINDOWS.md, "Telling a network drop from a raise". Neither prints a message or a value.
+- **Not decided here: CW-3's stop rule.** CW-3's stop rule is the owner's (#425). The +6 h reading is recorded there as a literal trigger with this diagnosis, and CW-3 stays on until the owner decides. Its rollback needs an attended session anyway.
+- **Watch out.** The Orin's clock is `America/Los_Angeles`, so `journalctl --since` must run with `TZ=UTC`, or a UTC time is read as local and the result is silently empty.
+- **Live effect.** None. These are runbook checks only.

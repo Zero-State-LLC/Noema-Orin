@@ -69,7 +69,7 @@ grep -c '^NOEMA_CYCLE_WAIT=1$' ~/.config/noema-orin/runtime-overrides.env ~/.con
 ```
 
 Each reading also takes, through the count snippet with the marks from 1b:
-- `Traceback`, which should be 0;
+- `Traceback`, which should be 0. On a nonzero count, run the checks in [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise);
 - `"cycle_wait_replaced"`, the forced WAITs;
 - each unit's `NRestarts`, which should be unchanged.
 
@@ -80,6 +80,7 @@ Each reading also takes, through the count snippet with the marks from 1b:
 
 **Stop rule (#425).** Roll back (1e) if any of these holds:
 - **A Controller raises.** That is any `Traceback` after the mark, or a unit whose `NRestarts` climbs.
+  - **2026-12-10, +6 h reading.** It counted 28 Tracebacks. By [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise) all were network drops: two Wi-Fi drops, at 03:15Z and 05:05Z. There were no restarts, and the displaced share was 0.0. The owner decides whether they count toward this rule (#425). CW-3 stays on until then.
 - **Displaced role work** is above 2% of turns over 6 h. From +6 h, each reading also runs `--window <now − 6 h> <now>`. Stop if `m4_cost.displaced_role_share` is above `0.02`.
 - **The owner says stop.**
 
@@ -168,7 +169,7 @@ cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolli
 ```
 
 Wait for `done` and 7 `took a turn`. Then check:
-- **Tracebacks.** With the count snippet, `Traceback` is 0 for every unit.
+- **Tracebacks.** With the count snippet, `Traceback` is 0 for every unit, or every one is a network drop by [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise). Record each drop's time.
 - **Restarts.** `NRestarts` is unchanged.
 - **The `maint` unit** matches the repo:
   ```bash
@@ -211,7 +212,7 @@ cd ~/noema-orin-src && UNITS="noema-player@m02 noema-player@m03 noema-player@m04
 
 **m01 is checked when all of these hold** (my proposal; change it if you like):
 - it took a turn;
-- with the count snippet, `Traceback` is 0;
+- with the count snippet, `Traceback` is 0, or every one is a network drop by [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise);
 - at 15 min, it has taken 3 or more turns (`"turn":`).
 
 **2f. Close.**
@@ -256,7 +257,7 @@ n=1; $P -m noema_orin.soak_outcomes report --mark $D/mark-$((n-1)).json --next-m
 ~/noema-players/.venv/bin/python -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["roles"]); print({m["member"]: (m["status"], m["new_receipts"], m["useful"], m["count"], m["processed_delta"]) for m in r["members"]})' $D/report-$n.json
 ```
 
-With each reading, also record health: `Traceback` with the count snippet against `$D/log-marks`, and each unit's `NRestarts`. Keep the evidence classes apart, as POSTDEPLOY-REPORT.md says: accepted, refused and unknown turns come from `noema_orin.postdeploy`, and useful outcomes only from these reports.
+With each reading, also record health: `Traceback` with the count snippet against `$D/log-marks`, sorted into network drops and raises by [Telling a network drop from a raise](V1-FLAG-WINDOWS.md#telling-a-network-drop-from-a-raise), and each unit's `NRestarts`. Keep the evidence classes apart, as POSTDEPLOY-REPORT.md says: accepted, refused and unknown turns come from `noema_orin.postdeploy`, and useful outcomes only from these reports.
 
 **Reading the result, per role over the 24 h:**
 - `AT_LEAST_ONE` if any window says so;

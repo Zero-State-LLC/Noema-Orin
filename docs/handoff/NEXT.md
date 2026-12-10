@@ -27,6 +27,12 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Watch out during CW-3.** The deployed kiosk's inference-mode toggle drops other overrides. #434 fixes this, but only from step 2. Every reading rechecks the flag line.
 
+**Waiting on the owner: CW-3's +6 h reading (2026-12-10T05:33Z).**
+- **The readings.** 22 cycles were committed, 88 per 24 h; before CW-3 it was 0. The displaced share was 0.0.
+- **The stop rule's literal trigger fired:** 28 Tracebacks.
+- **The cause.** All 28 were 1011 keepalive drops from two Orin Wi-Fi outages, at 03:15Z and 05:05Z, with no restarts (D-146).
+- **What happens now.** CW-3 stays on until the owner decides on #425. Rollback, if chosen, needs an attended session.
+
 **Unit logs are files.** The residents and `maint` log to `~/noema-players/logs/<unit>.log`, not the journal. [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines) now counts from those files: its `journalctl` checks would always have read 0.
 
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
