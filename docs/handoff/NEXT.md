@@ -12,11 +12,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 |---|---|---|---|---|---|
 | 1. Finish CW-3 | Merge the before reading, turn the rule on, run the 24 h after window, apply the stop rule | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
 | 2. Deploy `main`, then client 0.3.7 | A flags-off deploy of #434, #436, #440, #443 and whatever else has merged by then; then 0.3.7 on one unit, then on the rest (item 8) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
-| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | Right after step 2 | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause |
+| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | Right after step 2 | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
 | 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | After step 3 | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
 | 5. Qualification inputs, then the bundle | The T-9 bake-off batch, in a gap between step-4 windows. T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
-**Steps 1 and 2: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
+**Steps 1 to 3: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
 - the pre-checks;
 - turning CW-3 on in both override files;
 - proving it took effect from each process's environment;
@@ -41,6 +41,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
    All three are closed, and there has been no `MOVE_REJECTED` since 12-06. The client floor is now 0.3.6. Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](../evidence/MOVE-REJECTED-BURST-2026-12-09.md).
 5. **Done: the T-12 bundle skeleton.** When it shipped it held one `PENDING` (the #355 soak), one `NOT_COMPUTABLE` (PSI), one `OBSERVED` (#194's reports) and eight `OWNER_GATED`; D-140 has since moved the owner-gated items to `PENDING` or `OBSERVED`. `tests/test_t12_qualification_bundle.py` keeps the table and the JSON receipt in step, and refuses a complete bundle with anything pending. Files: [V1-HARDWARE-QUALIFICATION.md](../evidence/V1-HARDWARE-QUALIFICATION.md) and [the receipt](../evidence/v1-hardware-qualification.json).
+6. **Done in source (D-145): step 3's soak counter.** A receipt carries no time, so `noema_orin.soak_outcomes` counts the receipts new since a mark, per role, and says whether each count is `EXACT` or a `LOWER_BOUND`. Readings are every 3 h, chained. It ships with step 2 and runs only when invoked. The commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md#step-3-the-355-soak-observation-only).
 
 **Owner decisions this phase needs: all answered 2026-12-09 (D-140).** The owner's words: "Yes, approve all seven".
 1. **Each v1 flag, scheduler first (step 4).** Approved, one at a time, each after the previous one's 24 h window. The exact procedure is [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md): override files, rolling restart, readings, stop rules, rollback, and #337's native run after flag 1.
