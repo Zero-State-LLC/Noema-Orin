@@ -173,16 +173,32 @@ cp -a ~/noema-orin-src ~/backups/noema-orin-src.1114be6.$S && cp -a "$PKG" ~/bac
 diff -rq ~/noema-orin-src ~/backups/noema-orin-src.1114be6.$S && diff -rq "$PKG" ~/backups/noema_orin-site.1114be6.$S && echo backups-equal
 ```
 
-**2c. Sync and install.**
+**2c. Sync and install, from a wheel built on the Mac.**
+- **Why a wheel.** `pip install .` on the Orin would download an unpinned setuptools from PyPI. The Orin's venv has no setuptools, pip has no built wheel cached there (read-only, 2026-12-10T21:20Z), and `pyproject.toml` needs `setuptools>=61` to build. That would be a download with no receipt. The 12-08 deploy most likely made one too: its receipt names none (INFERRED).
+- **So:**
+  - build the pure-Python wheels on the Mac from uv's local cache only (`--offline` fails rather than download);
+  - check each wheel's package digest;
+  - install on the Orin with `--no-index`, so nothing is downloaded there.
+- **Tested 2026-12-10T21:25Z, on the Mac only.**
+  - Offline wheels built from `332c4d8` and `1114be6`, with setuptools 84.2.1 from uv's cache, gave exactly `b7b4ce40…314e0750f` (the new digest) and `631157c5…8f9ab8` (the installed one).
+  - The source sync stays as it was, because the scripts and `deploy/` run from `~/noema-orin-src`.
 
 ```bash
-# on the Mac
+# on the Mac, with W and D from 2a. Expect the old digest, then the new one
+for t in old new; do
+  mkdir -p $W/whl-$t && (cd $W/$t && uv build --wheel --offline --out-dir $W/whl-$t . > $W/build-$t.log 2>&1) || { tail $W/build-$t.log; break; }
+  rm -rf $W/chk && mkdir $W/chk && (cd $W/chk && unzip -q $W/whl-$t/noema_orin-*.whl && cd noema_orin \
+    && find . -type f \( -name '*.py' -o -name '*.js' -o -name '*.html' -o -name '*.css' \) | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
+done
+ssh -4 -o BatchMode=yes orin "mkdir -p backups/wheel-1114be6 backups/wheel-${D:0:7}" < /dev/null
+scp -4 -o BatchMode=yes $W/whl-old/noema_orin-*.whl orin:backups/wheel-1114be6/
+scp -4 -o BatchMode=yes $W/whl-new/noema_orin-*.whl orin:backups/wheel-${D:0:7}/
 rsync -rc --itemize-changes -e 'ssh -4 -o BatchMode=yes' $W/new/ orin:noema-orin-src/ | grep -c '^<f'   # files changed
 ```
 
 ```bash
-# on the Orin
-cd ~/noema-orin-src && ~/noema-players/.venv/bin/pip install --no-deps --force-reinstall .
+# on the Orin, D7 = the first 7 characters of D
+~/noema-players/.venv/bin/pip install --no-index --no-deps --force-reinstall ~/backups/wheel-<D7>/noema_orin-*.whl
 ```
 
 Then rerun 2a's digest on the Orin. It must now equal the "new" digest.
@@ -297,9 +313,9 @@ printf 'noema-client==0.3.6 --hash=sha256:9674acbb258e58ea1375f11935183e7afe1734
 # the code: from 2b's backups (--delete drops the files added since 1114be6)
 S=<2b's date>
 rsync -rc --delete ~/backups/noema-orin-src.1114be6.$S/ ~/noema-orin-src/
-cd ~/noema-orin-src && ~/noema-players/.venv/bin/pip install --no-deps --force-reinstall .
+~/noema-players/.venv/bin/pip install --no-index --no-deps --force-reinstall ~/backups/wheel-1114be6/noema_orin-*.whl   # from 2c; no download
 systemctl --user restart noema-dashboard
-nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.rollback.$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 < /dev/null &
+cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.rollback.$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 < /dev/null &
 ```
 
 **The log change, if it alone misbehaves:** `rm ~/.config/systemd/user/noema-llama-server.service.d/log-file.conf && systemctl --user daemon-reload && systemctl --user restart noema-llama-server`, then `sudo rm /etc/systemd/journald.conf.d/noema.conf && sudo systemctl restart systemd-journald`. The journal stays on the NVMe either way.

@@ -64,6 +64,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
    - **The fix.** The reader now opens the live file first and every segment before reading any. If a rotation lands in between, it reads again; if every attempt races, it raises.
    - **Until it ships.** It reaches the Orin with step 2. Until then, read every count that goes into a receipt twice, and run one reader at a time: each holds about 1.9 GB (runbook 1d).
 
+8. **Done in the runbook: step 2 downloads nothing on the Orin.** `pip install .` there would have fetched an unpinned setuptools from PyPI, because the venv has none. So 2c now builds the wheels for `1114be6` and `D` on the Mac from uv's cache only (`--offline`), and checks each one's package digest. Tested: they give `631157c5…` and `b7b4ce40…`. The Orin then installs with `--no-index`, and 2g's rollback installs the `1114be6` wheel the same way.
+
 **Owner decisions this phase needs: all answered 2026-12-09 (D-140).** The owner's words: "Yes, approve all seven".
 1. **Each v1 flag, scheduler first (step 4).** Approved, one at a time, each after the previous one's 24 h window. The exact procedure is [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md): override files, rolling restart, readings, stop rules, rollback, and #337's native run after flag 1.
 2. **D-125's pause, lifted for the #337/D-124 receipts only (step 5).** T-13 is done in source (D-141): `NOEMA_SCHED_RECEIPTS`, off by default.
