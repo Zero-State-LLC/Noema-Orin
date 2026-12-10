@@ -170,6 +170,57 @@ class Measures(unittest.TestCase):
             self.assertNotIn(leaked, text)
 
 
+def _straddle(root: Path, with_m06: bool):
+    """Cycle 200: m04's WAIT at T0+100 is the last first-WAIT, so 200 commits then. m02 WAITs again at
+    T0+130, filed under 200 but after that commit, so in the world it covers 201. In 201 m02 only HARVESTs.
+    m06 (optional) WAITs under 200 only before the commit, then only HARVESTs in 201."""
+    m01 = _Log(root, "m01")
+    m01.turn_row(T0, 200, "WAIT").turn_row(T0 + 150, 201, "MOVE").turn_row(T0 + 160, 201, "WAIT")
+    m01.turn_row(T0 + 400, 202, "LOOK").write()
+    m04 = _Log(root, "m04")
+    m04.turn_row(T0 + 100, 200, "WAIT").turn_row(T0 + 170, 201, "WAIT").turn_row(T0 + 410, 202, "LOOK").write()
+    m02 = _Log(root, "m02")
+    m02.turn_row(T0 + 50, 200, "WAIT").turn_row(T0 + 130, 200, "WAIT", consequence="You wait.")
+    m02.turn_row(T0 + 180, 201, "HARVEST").turn_row(T0 + 420, 202, "LOOK").write()
+    if with_m06:
+        m06 = _Log(root, "m06")
+        m06.turn_row(T0 + 20, 200, "WAIT").turn_row(T0 + 190, 201, "HARVEST").turn_row(T0 + 430, 202, "LOOK").write()
+
+
+class LateWaits(unittest.TestCase):
+    """A WAIT filed under cycle c but sent after c's last first-WAIT most likely reached the world after
+    c committed, so it covers c+1 (D-132: one applied WAIT covers the cycle it is applied in). INFERRED."""
+
+    def _m2(self, with_m06):
+        with tempfile.TemporaryDirectory() as tmp:
+            _straddle(Path(tmp), with_m06)
+            turns = load_turns(Path(tmp), ("m01", "m02", "m04", "m06"))
+            return measure(turns, T0, T0 + 600)["m2_wait_coverage"]
+
+    def test_a_holdout_with_a_late_wait_is_explained_and_share_is_unchanged(self):
+        m2 = self._m2(with_m06=False)
+        self.assertEqual((m2["closed_cycles"], m2["covered"], m2["share"]), (2, 1, 0.5))
+        self.assertEqual(m2["holdouts"], {"201": ["m02"]})
+        late = m2["late_waits"]
+        self.assertEqual(late["label"], "INFERRED")
+        self.assertEqual(late["holdouts_explained"], {"201": ["m02"]})
+        self.assertEqual(late["share_counting_late_waits"], 1.0)
+
+    def test_a_wait_before_the_commit_explains_nothing(self):
+        m2 = self._m2(with_m06=True)
+        self.assertEqual(m2["holdouts"], {"201": ["m02", "m06"]})
+        self.assertEqual(m2["late_waits"]["holdouts_explained"], {"201": ["m02"]},
+                         "m06 WAITed under 200 only before its commit, so 201 still lacks m06")
+        self.assertEqual(m2["late_waits"]["share_counting_late_waits"], 0.5)
+
+    def test_the_fleet_fixture_has_no_late_waits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _fleet(Path(tmp))
+            m2 = measure(load_turns(Path(tmp), ("m01", "m04")), T0, T0 + 7200)["m2_wait_coverage"]
+        self.assertEqual(m2["late_waits"]["holdouts_explained"], {})
+        self.assertEqual(m2["late_waits"]["share_counting_late_waits"], m2["share"])
+
+
 class Cli(unittest.TestCase):
     def test_two_windows_offline(self):
         with tempfile.TemporaryDirectory() as tmp:

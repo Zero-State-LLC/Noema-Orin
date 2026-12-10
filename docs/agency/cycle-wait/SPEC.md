@@ -95,7 +95,7 @@ The rule works only when every fleet Controller runs it. A single holdout gates 
 | # | Measure | Notes |
 |---|---|---|
 | M1 | Cycles committed per 24 h, and the longest wall time any cycle was held | |
-| M2 | WAIT coverage: the share of cycles in which every acting fleet Controller has a confirmed WAIT | |
+| M2 | WAIT coverage: the share of cycles in which every acting fleet Controller has a confirmed WAIT | `share` counts WAITs by the cycle the Controller saw. A WAIT sent just as a cycle commits covers the next cycle. `late_waits` (`INFERRED`) lists holdouts whose member sent a confirmed WAIT under the previous cycle after that cycle's last first-WAIT, and gives the share that counts them |
 | M3 | Accepted RECHARGE and HARVEST per 24 h | From the outcome rows |
 | M4 | Cost: forced WAITs as a share of fleet turns, and the share of turns whose replaced verb was role work | |
 | M5 | Median energy per resident at session end | |
