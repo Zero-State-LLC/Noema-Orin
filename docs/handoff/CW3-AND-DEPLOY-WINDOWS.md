@@ -181,11 +181,24 @@ printf '[Journal]\nStorage=persistent\nForwardToSyslog=no\n' | sudo tee /etc/sys
 sudo systemctl restart systemd-journald
 ```
 
+**Then compress the old syslog (owner: "Yes, compress it", D-148).**
+- **What it holds.** `/var/log/syslog` holds the Orin's only system history since 2026-07-01: about 2.8 M system lines beside the llama-server flood. Keep it, compressed. Nothing is deleted.
+- **How `--rm` works.** zstd removes the uncompressed file only after the compressed one is written. The file is then tested.
+- **The estimate.** A ratio of about 10.5, from two read-only 200 MB samples on 2026-12-10, so about 4.29 GB becomes about 410 MB. Each sample took under 1 s.
+
+```bash
+N=/var/log/syslog.20260701-$(date -u +%Y%m%d)
+sudo mv /var/log/syslog $N && sudo systemctl kill -s HUP rsyslog
+sudo nice -n 19 ionice -c3 zstd -q -T2 --rm $N && sudo zstd -q -t $N.zst && ls -l $N.zst
+```
+
+
 Checked when all of these hold:
 - `llama-ready` printed. The drop-in passed `systemd-analyze --user verify`, and the port-and-health lookup was tried read-only on the Orin on 2026-12-10;
 - `journalctl -t llama-server --since -1min | wc -l` is about 0;
 - `~/noema-players/logs/llama-server.log` grows;
-- `stat -c %s /var/log/syslog` stays the same over a minute.
+- `/var/log/syslog`, if rsyslog recreated it, stays the same size over a minute;
+- `zstd -t` passed, and `$N.zst` is about 410 MB.
 
 **Then the deploy's restart:**
 
