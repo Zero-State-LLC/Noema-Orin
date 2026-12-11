@@ -1314,3 +1314,24 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
     - **What it measures.** Only the swap.
     - **What it gives.** The bundle's peak-RAM row under the real v1 configuration.
     - **Why not between flags.** A model change there would confound the flag windows: flag 2's stop rule compares against flag 1's reading, and a different model changes call times.
+
+## D-154: A journal snapshot keeps the action's target in a long entity or scar list (#355, 2026-12-11)
+
+- **The bug.** The outcome journal stores a reduced copy of each observation. That copy dropped any list longer than 24 items, so in a room listing more than 24 entities the copy had no entities at all.
+  - **Uncredited repairs.** A REPAIR there could never be credited as `infra_repaired`, because the target was in neither the before nor the after copy.
+  - **Stuck goals.** A REPAIR_INFRA goal there could never complete, because `agenda._consequence` reads the same copies.
+  - **Scars.** Scar lists longer than 24 blocked RECONSTRUCT credit and INSPECT_SCAR goals the same way.
+- **Found by** the #355 soak, which read every role at zero.
+  - **The data.** Accepted REPAIRs from 2026-12-10T15:00Z to 2026-12-11 ~03:20Z, read from the Orin's transition logs (`INFERRED`: counts only, read-only).
+  - **What it showed.** m03 had 15, m04 24 and m06 15. Every one raised its target's condition in the raw observations. Every one was in a room listing more than 24 entities. None was credited.
+- **The fix.** When a room's entity list or a scar list is longer than 24, the copy keeps only the row of the action's own target.
+  - **Before** uses the proposal's target; **after** uses the row's target.
+  - **Why only those two lists.** Every reader of them only looks up that target or intersects before with after, so the kept row preserves exactly what they read.
+  - **Every other long list stays all-or-nothing.** That covers contracts, listings, inventory and exits. A partial copy there would read as fulfilled or new rows by set difference.
+  - **The size cap.** When the 8 KB cap trims a copy, it also keeps the target's entity row.
+  - **A marker.** A filtered copy is marked `snapshot_filtered`.
+- **Checks.**
+  - **Tests.** 12 new tests in `tests/test_snapshot_long_lists_355.py`, plus 68 existing ones in the outcome, goal and role suites. One existing assertion changed: a long list without the target is now stored as `[]`, not `None`. Both mean the target is absent.
+  - **Replay on the Orin.** The patched code ran over the same 12 h of real rows. It changed the score of exactly 54 of 4,517 accepted turns, all REPAIR from not useful to `infra_repaired`. No other verb changed in either direction.
+- **The effect is behavioural, not only a count.** Repair goals in busy rooms can now complete, so residents move on to their next goal. The deploy therefore needs a slot outside every measurement window.
+- **Not changed.** Scar remediation (REMEDIATE) has no useful kind: it was accepted 60 times and weakened a scar 55 times, and none of it counts. Whether it should count is a question for the useful-outcomes spec (Noema-Specs), not for this fix.

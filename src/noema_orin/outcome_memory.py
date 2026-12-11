@@ -376,14 +376,33 @@ def observation_identity_conflicts(before: Mapping, after: Mapping) -> bool:
                for key in ("self", "world", "world_id", "genesis_id", "genesis_hash"))
 
 
-def _snapshot(value: Any) -> dict:
+_MAX_LIST = 24
+# Long lists whose readers only look up the action's own target, or intersect before with after:
+# the useful-outcome rules for REPAIR/CONSTRUCT and RECONSTRUCT, and the REPAIR_INFRA and
+# INSPECT_SCAR goal rules. Keeping just the target's row preserves exactly what they read (#355).
+# Every other long list stays all-or-nothing: a partial contract, listing or inventory list would
+# read as fulfilled or new rows by set difference.
+_TARGET_LISTS = {"entities": "entity_id", "scars": "scar_id"}
+
+
+def _snapshot(value: Any, keep_ids: Any = ()) -> dict:
+    keep = frozenset(k for k in keep_ids if isinstance(k, str) and k)
+    filtered: set[str] = set()
+
     def clean(v, depth=0, key=None):
         if depth > 5:
             return None
         if isinstance(v, Mapping):
             return {k: clean(item, depth + 1, k) for k, item in v.items() if k in _FIELDS}
         if isinstance(v, (list, tuple)):
-            return [clean(item, depth + 1) for item in v] if len(v) <= 24 else None
+            if len(v) <= _MAX_LIST:
+                return [clean(item, depth + 1) for item in v]
+            id_key = _TARGET_LISTS.get(key)
+            if id_key is None or not keep:
+                return None
+            filtered.add(key)
+            return [clean(item, depth + 1) for item in v
+                    if isinstance(item, Mapping) and item.get(id_key) in keep]
         if isinstance(v, str):
             if key in {"profile", "protocol", "protocol_version", "controller_id"}:
                 return v if len(v) <= 256 else None
@@ -401,9 +420,18 @@ def _snapshot(value: Any) -> dict:
         result = {k: result[k] for k in ("sequence", "cycle", "self", "world", "world_id", "genesis_id",
                                         "genesis_hash", "profile", "protocol", "protocol_version",
                                         "controller_id", "resources", "location") if k in result}
-        if isinstance(result.get("location"), dict):
-            result["location"] = {"room_id": result["location"].get("room_id")}
+        location = result.get("location")
+        if isinstance(location, dict):
+            result["location"] = {"room_id": location.get("room_id")}
+            # The size cap must not drop the action's own target either.
+            entities = location.get("entities")
+            if keep and isinstance(entities, list):
+                result["location"]["entities"] = [
+                    e for e in entities if isinstance(e, Mapping) and e.get("entity_id") in keep]
+                filtered.add("entities")
         result["snapshot_truncated"] = True
+    if filtered:
+        result["snapshot_filtered"] = sorted(filtered)
     return result
 
 
@@ -676,7 +704,7 @@ class OutcomeJournal:
             return None
         identity = _identity(proposal)
         eid = _digest([self.session, len(self.rows), identity])
-        before = _snapshot(canonical)
+        before = _snapshot(canonical, keep_ids=(_get(proposal, "target_id"),))
         self.rows.append({"id": eid, "identity": identity, "before": before,
                           "action": _identifier(_get(proposal, "action")) or "UNKNOWN",
                           "target_id": _identifier(_get(proposal, "target_id")),
@@ -784,7 +812,7 @@ class OutcomeJournal:
                         raw_after["resources"] = raw_after["budgets"]
                     if "self" not in raw_after and "player_id" in raw_after:
                         raw_after["self"] = raw_after["player_id"]
-                after = _snapshot(raw_after)
+                after = _snapshot(raw_after, keep_ids=(row.get("target_id"),))
             if after is None and outcome["ok"] and index + 1 < len(self.rows):
                 # A later pre-action observation can corroborate an independently
                 # accepted receipt, never establish acceptance on its own.

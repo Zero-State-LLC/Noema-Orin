@@ -212,7 +212,10 @@ class OutcomeTests(unittest.TestCase):
             for _ in range(MAX_PENDING + 3):
                 j.note({"entities": [{"entity_id": str(i)} for i in range(30)]}, p)
             self.assertEqual(len(j.rows), MAX_PENDING)
-            self.assertIsNone(j.rows[0]["before"]["entities"])
+            # A long list is never stored whole: only the action's own target could be kept (#355),
+            # and "lore.a" is not in it.
+            self.assertEqual(j.rows[0]["before"]["entities"], [])
+            self.assertEqual(j.rows[0]["before"]["snapshot_filtered"], ["entities"])
             self.assertEqual(j.telemetry["evicted_unknown"], 3)
             summary = j.reconcile(None, Memory())
             self.assertEqual(summary["unknown"], MAX_PENDING + 3)
