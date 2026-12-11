@@ -32,4 +32,4 @@ touches:
 
 ## Watch out
 - `cargo_aboard()` and the hold rules ignore item bulk and the cargo rig (+6, so 22). No resident carried either on 2026-12-11; if one starts, model it in `engine_rules.py`.
-- A PR body that writes a closing keyword next to an issue number closes that issue on merge. That is how #337 was closed against D-124.
+- A PR body that puts a closing keyword right before an issue reference closes that issue on merge. The nine keywords are close, closes, closed, fix, fixes, fixed, resolve, resolves and resolved, in any case and with or without a colon, so past tense counts. #337 was closed this way twice, against D-124: by #456's "close" and by #497's "closed". Grep a PR body before creating it, and check `closingIssuesReferences` after (D-159).
