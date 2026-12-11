@@ -106,6 +106,13 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
    - **Still open for #355.**
      - Scar remediation has no useful kind; that is a spec question.
      - Residents never choose the TRADE, AGREEMENT_FORM, CONTRACT_POST and RECONSTRUCT_PUBLISH they are offered; that is a per-role investigation.
+       - **The quartermaster's part is diagnosed** ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md), read-only). In readings 1 to 5, m02 is the only role at ZERO, each window `EXACT`.
+       - **Why it is zero.** Its own verbs are WAIT, SUPPLY, HARVEST, MOVE and RECHARGE, and none of them is a useful kind. Its hold was empty on every turn and its energy was 0 to 6, so the storefront, trade fulfilment and contract steps never fire. CONTRACT_FULFILL, CRAFT, CONVERT and REMEDIATE were never available to it.
+       - **What it means for the soak.** That is an observed cause, which is what step 3 needs. Three options for a fix are written down, and none is built: each changes resident behaviour, so not during the soak or a flag window.
+       - **Readings so far (`~/backups/soak-355-r2/`).** Readings 1 to 5 run to 18:55Z. Reading 6 ran 18:55 to 21:15:55Z.
+         - **The counts.** Every window is `EXACT`. The quartermaster reads ZERO in all six.
+         - **Health since mark 0.** 25 Tracebacks, all 1011 keepalive network drops, and 0 restarts.
+         - **Still to do.** Readings 7 and 8 have no scheduled task, so take them by hand: the last at the soak's end, about 2026-12-12T03:55Z, then the close. A longer window stays `EXACT` for m02, at about 25 settled rows an hour.
      - Five of six residents sit at 0 to 5 energy.
 10. **Done in source (D-155): the founder and speaker can post civic contracts.**
    - **The bug.** The engine shows the home org's treasury only to the quartermaster, so their contract planner read it as empty, and neither had ever posted.
@@ -115,6 +122,9 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
      - The playbooks, not the model, choose almost every turn.
      - Every offered agreement peer already has an agreement.
      - The archivist inspects on most turns; that loop still needs its own look.
+       - **Looked at (same note).** #426's rule holds: 729 INSPECTs over 62 cycles, with no target repeated within a cycle. The share stays near 74% because m04 re-inspects each of 25 targets every cycle.
+       - **Why that adds little (`INFERRED`).** The engine's `creditInspect` only overwrites the target's OPERATING or DESTROYED status, so a re-inspect adds nothing unless the status flipped.
+       - **The fix, not built.** Inspect a target again only when its observed status changed. It changes behaviour, so it waits with the quartermaster options.
 
 **Owner answers of 2026-12-11 (D-153).** The owner's words: "Yes, all nine".
 - **#422.** M2 is re-derived to at least 98% counting late WAITs, and #422 closes.
