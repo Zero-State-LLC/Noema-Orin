@@ -85,6 +85,12 @@ It spent 857 of those 895 turns in `room.civic-exchange`. The steps that would e
 
 All 135 of m02's HARVESTs were treasury harvests (`acting_for`), each advertised available, and each asked no more than the node's observed `stock_amount`. 70 were still refused "Not enough stock available.", 60 of them on nodes showing 4 or more. The engine refuses only when the node's stored stock at submit time is below the amount (Noema `acfac76f`, `world-actions.ts:6805`). So the observation m02 decided on was out of date when its command landed. The likeliest cause is other harvesters taking that stock first. That is `INFERRED`, not measured. These refusals cost turns, not useful outcomes, because a treasury harvest is not a useful kind.
 
+**The mechanism, found later the same day (`OBSERVED` in the code).** Every decision uses an observation that is at least one cooldown old.
+- **The client.** In the pinned noema-client (`7c9cae9e`), `runner.turn()` decides on the observation from the previous command's response (`runner.py:200`). The play loop then sleeps for the cooldown between turns (`client.py`, `play`) and does not observe again.
+- **The Controller.** It passes `--cooldown` (`players.py:285`), and m02 runs with `cooldown_s` 56, as its own start lines show. Its turns averaged about 65 s.
+- **The cause of the refusals (`INFERRED`).** A node's stock or a recipient's presence can change in that gap. That fits both the 70 stock refusals and the 89 SUPPLY refusals, where the recipient had left.
+- **An option, not built.** Observe again before a contested verb (HARVEST, SUPPLY), or shorten the cooldown. Either changes resident behaviour and load, so it waits with the options below.
+
 ## Options, none taken
 
 Each of these changes resident behaviour, so none is built during the soak or inside a flag window.
