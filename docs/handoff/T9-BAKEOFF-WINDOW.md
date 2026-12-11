@@ -146,5 +146,6 @@ Then confirm each resident takes a turn after its restart, as the deploy receipt
 
 - **The finalist swap.** Swapping the finalist onto the resident server is approved (D-140), with rollback to Qwen2.5-3B.
   - It is its own attended step after this window, and never part of it.
+  - **When.** After flag 4's window, as its own 24 h window with all four flags on (D-153).
   - It is the only way to measure peak RAM under the full six-resident load.
 - **If neither candidate beats Qwen2.5-3B,** on GoalProposal validity, decode speed and free RAM together, nothing is swapped.

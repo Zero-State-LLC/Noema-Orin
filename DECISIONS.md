@@ -1303,3 +1303,14 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
    - **The finalist swap stays its own later step.**
 8. **Noema#1160 has its follow-up.** It went to the engine owners, outside this repo, as comment 7606331093. It carries CW-3's before and after numbers and asks whether a cycle about every 16 minutes (median 993 s) is acceptable for the live world.
 9. **T-11's export on live data is deferred** until after the four v1 flags, and so is moving its file off the Orin. Nothing in steps 4 and 5 needs it.
+
+**Two follow-on answers, the same day.** The owner's words: "Yes, both".
+
+10. **Flag 1 starts even if the router's channel is not pinned yet.**
+    - **Wi-Fi.** Band moves stay network drops and exclusion spans (D-149).
+    - **A pin during the window** is a router change, not an Orin change. Its time is recorded, and it does not break "one change at a time".
+    - **Why.** Flag 1's measures are scheduler deadlines and waits, which do not depend on the Wi-Fi band.
+11. **The finalist swap comes after flag 4's window,** as its own 24 h window with all four flags on. It applies only if T-9 finds a candidate that beats Qwen2.5-3B.
+    - **What it measures.** Only the swap.
+    - **What it gives.** The bundle's peak-RAM row under the real v1 configuration.
+    - **Why not between flags.** A model change there would confound the flag windows: flag 2's stop rule compares against flag 1's reading, and a different model changes call times.

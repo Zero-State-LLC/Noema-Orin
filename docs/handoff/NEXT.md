@@ -90,6 +90,9 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **The owner's router.** The owner pins its 5 GHz channel before flag 1.
 - **Unchanged or deferred.** The embed server's log stays in the journal. T-11's live export waits until after flag 4.
 - **Done.** The stalled receipt session is archived, and Noema#1160 has its follow-up.
+- **Two follow-on answers ("Yes, both").**
+  - Flag 1 starts even if the router's channel is not pinned yet; a pin during the window is recorded, not a stop.
+  - The finalist swap, if any, comes after flag 4, as its own 24 h window with all flags on.
 
 **Owner decisions this phase needs: all answered 2026-12-09 (D-140).** The owner's words: "Yes, approve all seven".
 1. **Each v1 flag, scheduler first (step 4).** Approved, one at a time, each after the previous one's 24 h window. The exact procedure is [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md): override files, rolling restart, readings, stop rules, rollback, and #337's native run after flag 1.

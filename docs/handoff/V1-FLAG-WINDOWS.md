@@ -15,7 +15,9 @@ This page is the exact procedure. Nothing here has run yet.
   3. #337's native run, so its 24 h run unbroken (D-153 swapped these two; neither depends on the other);
   4. flag 2, local reflection;
   5. flag 3, the goal planner;
-  6. flag 4, grounded speech.
+  6. flag 4, grounded speech;
+  7. the finalist swap, if T-9 finds a candidate that beats Qwen2.5-3B: its own 24 h window with all four flags on (D-153). Never between flags, where a model change would confound their windows.
+- **The router's channel (D-153).** Flag 1 does not wait for the owner to pin it. A pin during a window is a router change, not an Orin change: record its time.
 - **Judge each flag by its own measure,** not by `useful_outcomes`: none of these flags can create energy (DECISION-BRIEF-2026-12-08 §2).
 
 ## Where flags live
