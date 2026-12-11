@@ -1395,7 +1395,7 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Done before this PR.**
   - 2026-12-11T18:40Z: a one-time `cp -n -p` of all 213 segments (six residents' 32 each, and `maint`'s 21), 333 MB. Each copy was compared byte for byte with its source (0 differ) and passed `gzip -t`.
   - 18:53Z: the script's first run on the Orin (Python 3.12.3) read all 213 as already archived and copied 0.
-- **Install, after this merges.** Copy the script into `~/noema-orin-src/deploy/jetson/` and the two units into `~/.config/systemd/user/`, then `systemctl --user daemon-reload` and `systemctl --user enable --now noema-transition-archive.timer`. Run the service once and record it in a receipt. Rollback: `systemctl --user disable --now noema-transition-archive.timer`; the archive stays.
+- **Installed (2026-12-11T19:04Z).** #490 merged as `69f3881`; the script and both units were copied from it, hashes checked, and the timer enabled. Its first run copied the 2 segments m03 and m04 had rotated since the one-time copy, with no resident restarted ([receipt](docs/evidence/TRANSITION-ARCHIVE-2026-12-11.md)). Rollback: `systemctl --user disable --now noema-transition-archive.timer`; the archive stays.
 - **The cost.** About 85 MB a day compressed at the current rate of about 9,400 turns a day, so a year is about 31 GB against 300 GB free (`INFERRED` from the rate).
 - **Not changed.** Capture, KEEP, the residents and their env files, and what the step 3 soak measures. The timer touches no Controller.
 - **Still owner gates.** Exporting from the archive, moving it off the device, and training on it (D-079, #404). The archive is not a reader input: pointing a reader or the export at it is its own step.
