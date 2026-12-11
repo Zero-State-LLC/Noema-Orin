@@ -83,6 +83,48 @@ class OutcomeTests(unittest.TestCase):
                 self.assertFalse(m.rows)
                 self.assertEqual(counts["rejected"] if mode in ("rejected", "masked") else counts["unknown"], 1)
 
+    def test_already_commemorated_refusal_records_the_world_fact(self):
+        """D-162: the world's own "already commemorated here" refusal settles the memory in that room.
+
+        The observation never shows which memory a MONUMENT commemorates, so without this the founder retries the
+        same attractor on every visit (27 refusals for m01 in the #355 soak). Other refusals still record nothing.
+        """
+        from noema_orin.engine_rules import COMMEMORATED_ALREADY
+        cases = (
+            ("COMMEMORATE", "FORBIDDEN", COMMEMORATED_ALREADY, True),
+            ("COMMEMORATE", "FORBIDDEN", "  That memory has  already been commemorated here. ", True),
+            ("COMMEMORATE", "BUDGET_EXCEEDED", "You need attention 2 and influence 1 to commemorate.", False),
+            ("COMMEMORATE", "NOT_FOUND", "There is no crystallized lore or fossilized scar here to commemorate.", False),
+            ("COMMEMORATE", "FORBIDDEN", "This place cannot be commemorated.", False),
+            ("BOARD", "FORBIDDEN", COMMEMORATED_ALREADY, False),
+        )
+        for action, code, message, expect in cases:
+            with self.subTest(action=action, code=code, message=message):
+                j, m = self.journal(), Memory()
+                p = proposal(action, "lore.a", attractor_id="lore.a", text="hello")
+                j.note({"sequence": 1, "location": {"room_id": "room.a"}}, p)
+                refused = NS(proposal=p, ok=False, failure=None, reason=None,
+                             result=NS(observation=None, settled=True, raw={},
+                                       error={"code": code, "message": message}))
+                counts = j.reconcile(NS(turns=[refused]), m)
+                self.assertEqual(counts["rejected"], 1)
+                self.assertEqual(("lore.a", "commemorated", "room.a") in m.rows, expect)
+                self.assertEqual(counts["markers"], 1 if expect else 0)
+                self.assertEqual(j.reconcile(NS(turns=[refused]), m)["duplicate"], 1)
+                self.assertEqual(len(m.rows), 1 if expect else 0)
+
+    def test_an_unsettled_commemorate_refusal_records_nothing(self):
+        """A transport failure carrying the same text is not the world's answer (D-162 keeps _definitive_rejection)."""
+        from noema_orin.engine_rules import COMMEMORATED_ALREADY
+        j, m, p = self.journal(), Memory(), proposal(attractor_id="lore.a")
+        j.note({"sequence": 1, "location": {"room_id": "room.a"}}, p)
+        lost = NS(proposal=p, ok=False, failure="RETRYABLE_TRANSPORT", reason=None,
+                  result=NS(observation=None, settled=None, raw={},
+                            error={"code": "RETRYABLE_TRANSPORT", "message": COMMEMORATED_ALREADY}))
+        counts = j.reconcile(NS(turns=[lost]), m)
+        self.assertEqual(counts["unknown"], 1)
+        self.assertFalse(m.rows)
+
     def test_restart_never_attributes_previous_session(self):
         with tempfile.TemporaryDirectory() as d:
             mind = Path(d)

@@ -16,7 +16,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .transitions import outcome_of, store_failure
+from .engine_rules import COMMEMORATED_ALREADY
+from .transitions import outcome_of, refusal_message, store_failure
 
 MAX_PENDING = 64
 MAX_PROCESSED = 256
@@ -867,6 +868,13 @@ class OutcomeJournal:
                                        sign=1, sequence=row["before"].get("sequence"))
                 if row.get("track"):
                     confirmed_tracks.append(row["track"])
+            elif (not outcome["ok"] and not duplicate and memory is not None and row["action"] == "COMMEMORATE"
+                  and outcome.get("code") == "FORBIDDEN" and refusal_message(result) == COMMEMORATED_ALREADY):
+                # D-162: the world says this memory already has its monument here. Observed entities never show which
+                # memory a MONUMENT commemorates, so without this fact the founder retries it on every visit.
+                for text, kind, room in row["markers"]:
+                    memory.remember(text, kind=kind, room=room, sequence=row["before"].get("sequence"))
+                    counts["markers"] += 1
             # memory.remember is an upsert on (text,kind,room). A crash before this
             # checkpoint repeats that same fact, not a duplicate. Agenda evidence
             # IDs supply the equivalent idempotency boundary for goal completion.

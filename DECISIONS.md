@@ -1473,3 +1473,18 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - `e42851f6` is the current vocabulary (GLOSSARY.md, AGENTS.md).
 
   Moving the source pin needs a review of Specs since `619d0674` and its own decision.
+
+## D-162: A definitive "already commemorated here" refusal records the commemoration (2026-12-11)
+
+- **Why.** In the #355 soak, all 27 of m01's COMMEMORATEs since mark 0 were refused `FORBIDDEN` with "That memory has already been commemorated here."
+  - **The cause.** The engine refuses when an entity in the room already has the target as its `commemorated_ref` (`world-actions.ts:5279-5281` at `acfac76f`). A MONUMENT was in view on all 27 turns, but observed entities carry no `commemorated_ref`, so the Controller cannot tell which memory it marks.
+  - **Why it looped.** Only an accepted COMMEMORATE wrote the `commemorated` fact the founder's planner checks. A rejection released the attractor, so the founder proposed it again on every visit.
+- **The rule.** `OutcomeJournal.reconcile` writes the row's `commemorated` marker on a rejection only when all of these hold:
+  - the action is COMMEMORATE;
+  - the rejection is definitive (`_definitive_rejection`, so a transport failure never counts);
+  - the code is `FORBIDDEN`;
+  - the world's message equals `engine_rules.COMMEMORATED_ALREADY`.
+  Every other refusal still releases the attractor. A change in the engine's text only brings back today's retries.
+- **The precedent.** D-104 also matches one engine refusal text (`RESTRICTED_ROUTE`).
+- **Deploy.** It ships with D-160 in the next deploy of `main`, in a gap between measurement windows.
+- **Not done: needs the owner.** The cleaner fix is in Noema: show `commemorated_ref` on a MONUMENT, or mark COMMEMORATE unavailable where its target already has one. Filing it there needs the owner.

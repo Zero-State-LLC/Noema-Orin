@@ -25,6 +25,9 @@ HARVEST_WORN_BELOW = 50
 HARVEST_REFINED_AT = 85
 # deep-time.ts:276: a scar fossilizes 40 cycles after it was born (strength above 0.3).
 DEEP_TIME_EPOCH_CYCLES = 40
+# world-actions.ts:5279-5281: COMMEMORATE refuses FORBIDDEN with this text when an entity in the room already has the
+# target as its commemorated_ref. Observed entities carry no commemorated_ref, so this refusal is the only sign (D-162).
+COMMEMORATED_ALREADY = "That memory has already been commemorated here."
 
 
 def cargo_aboard(free_storage: float) -> float:
