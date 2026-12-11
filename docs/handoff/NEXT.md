@@ -63,6 +63,12 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Transition logs are archived (D-157, 2026-12-11).** The KEEP prune had already deleted about 60–75% of all rows. All 213 segments are now copied to `~/noema-archive/transitions/` on the Orin's NVMe, and since 19:04Z an hourly user timer copies each new one ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md)). Neither touches a Controller. Exporting, moving or training on the archive stays an owner gate.
 
+**Cross-repo drift (D-159 onward).** The [drift report](CROSS-REPO-DRIFT-2026-12-11.md) ranked four risks highest, and the owner asked for all four to be fixed, one PR each. Done so far:
+- **D-159.** The route-candidate gate qualifies on client 0.3.7, the Orin's client. A test now holds it to `ci.yml`'s pin.
+- **#337 is reopened.** A keyword in #456's body had auto-closed it, against D-124.
+
+Still to do: the copied engine rules (row 1), and freezing and labelling the Specs pin (rows 3 and 4, the owner's choice).
+
 **Training a Noema model is held (D-158).** The owner said "go", then "Keep them on Orin" for goal-planner cases, then "Hold training" after the [brief](TRAINING-BRIEF.md). The only data that may leave the Orin, the stripped transition export, would train a model that mostly copies the playbooks. Since 19:21Z the hourly archive timer also keeps every goal-boundary and proposal line ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md#update-the-goal-planners-capped-logs-d-158-1916-to-1921z)). Nothing is exported, downloaded or trained. Revisit when O-2 is ruled and D-138 lifted, when llama.cpp's LoRA training lands, or when the v1 flags produce proposals worth learning from.
 
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:

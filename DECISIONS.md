@@ -1428,3 +1428,17 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **So nothing is exported, downloaded or trained.** The archive keeps running.
   - **The T-9 window still runs as approved (D-140).** It scores the two downloaded candidates' goal-planner validity on the Orin, with no training.
   - **Revisit when one of these changes:** Noema-Specs rules on O-2 and the owner lifts D-138 for training; llama.cpp's LoRA training lands and a spike shows it fits the Orin; the v1 flags produce proposals and drafts worth learning from.
+
+## D-159: The route-candidate gate qualifies on client 0.3.7, and #337 is reopened (2026-12-11)
+
+- **Why.** The cross-repo drift report ([CROSS-REPO-DRIFT-2026-12-11.md](docs/handoff/CROSS-REPO-DRIFT-2026-12-11.md), #494) ranked four risks highest. The owner asked for all four to be fixed. This entry covers two of them, rows 2 and 6, plus rows 13 and 14.
+- **Row 2: the gate's client.** `route-candidate.yml` still checked out, installed and asserted noema-client v0.3.6 (`f211ef04`, D-139). But the Orin has run 0.3.7 since D-152, and `ci.yml` pins 0.3.7. Its `candidate` job runs on every pull request and push to `main`, so every route qualification used a client production no longer runs.
+  - **Change.** Both checkouts, both SHA checks and the version assert now use `7c9cae9e2bbb62e33d94163f2d048c7e6afe7ad8` / `0.3.7`.
+  - **Guard.** `tests/test_ci_workflow.py` now reads `route-candidate.yml` too and requires the same pin as `ci.yml`, so the two cannot drift apart again.
+  - **Unchanged.** `pyproject.toml` keeps `noema-client>=0.3.6`: the code still supports 0.3.2 to 0.3.7, and 0.3.6 by hash is D-152's rollback client.
+- **Rows 13 and 14: the client prose.** FACTS.md said the Orin ran 0.3.6, and the README cited v0.3.2. Both now say 0.3.7, `7c9cae9e`, D-152.
+- **Row 6: #337.** It closed at 2026-12-09T04:40:45Z, in the same second #456 merged. #456's body said "Danny's yes to close #337", and GitHub read "close #337" as a closing keyword. Nobody commented, and the board still showed it Blocked. D-124 says #337 "remains open" until three things happen: a native run with durable `COMPLETED` receipts, one ADVERSARY pass, and Danny's explicit yes. That bullet is hash-locked by `tests/test_decisions_d124_authority.py`.
+  - **So it is reopened**, with a comment naming the auto-close. The order ahead is unchanged: flag 1, T-9, the native run (D-142), ADVERSARY, Danny's yes.
+  - **Watch out.** A PR body must not write "close #NNN", "fixes #NNN" or "resolves #NNN" unless it means it. Write "closing #NNN needs …" or name the issue without the verb.
+  - **Not done.** Noema-Specs' ADR-0015 still cites #336 as open bounded work, though #336 closed `NOT_PLANNED`. Telling Specs needs the owner's approval to post there.
+- **Live state.** No Orin change. The gate is CI only.
