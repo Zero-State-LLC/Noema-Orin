@@ -11,8 +11,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 | Step | What | Issues | Starts | Gate | Done when |
 |---|---|---|---|---|---|
 | 1. Finish CW-3 | **Done (D-150).** The rule ran its 24 h and stays on; [after receipt](../evidence/CYCLE-WAIT-AFTER-2026-12-10.md) | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
-| 2. Deploy `main`, then client 0.3.7 | A flags-off deploy of #434, #436, #440, #443 and whatever else has merged by then; then 0.3.7 on one unit, then on the rest (item 8) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
-| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | Right after step 2 | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
+| 2. Deploy `main`, then client 0.3.7 | **Done (D-152), 2026-12-11.** `main` at `f32200e` (package `b7b4ce40…`), flags off, then 0.3.7 on m01, then on the rest; [receipt](../evidence/DEPLOY-f32200e-2026-12-11.md) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
+| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | **Started 2026-12-11T01:09:21Z** (mark 0); reading 1 at +1.5 h, then every 3 h or shorter | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
 | 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | After step 3 | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
 | 5. Qualification inputs, then the bundle | The T-9 bake-off batch, in a gap between step-4 windows. T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
@@ -36,7 +36,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **T-9's two downloads are done (2026-12-10, 23:41–23:55Z).** Both files are in `~/models/cand/` on the Orin and match their pinned sizes and sha256 (receipt on #402). Nothing has loaded them; the bake-off window waits for its gap in step 5.
 
-**Watch out until step 2.** The deployed kiosk's inference-mode toggle drops other overrides, including the CW-3 line. #434 fixes this, but only from step 2.
+**Step 2 is done (D-152, 2026-12-11).** `main` at `f32200e` and client 0.3.7 run on all seven Controllers, flags off and CW-3's rule on.
+- **The checks.** 0 Tracebacks and 0 restarts after the deploy roll. m01 took 16 turns in 16 minutes on 0.3.7 before the rest rolled.
+- **The logs.** llama-server's output goes to a file, and the journal no longer copies to syslog (`zz-noema.conf`). The old syslog is kept as a 427 MB `.zst`.
+- **Found.** The log flood is `noema-embed-server`'s, not `noema-llama-server`'s. Its lines stay in the journal, which caps itself. Moving them to a file would be a separate small live change.
+- **The kiosk toggle** no longer drops other overrides (#434 is deployed).
 
 **CW-3's +6 h reading (2026-12-10T05:33Z): kept on by the owner.**
 - **The readings.** 22 cycles were committed, 88 per 24 h; before CW-3 it was 0. The displaced share was 0.0.

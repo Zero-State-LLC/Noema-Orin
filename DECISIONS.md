@@ -1249,3 +1249,29 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Correction to D-139.** Its check for D-104 lines read the journal, which holds no unit lines. The unit log files show D-104 fired 10 times in the burst, not never, and once on 12-10.
 - **Change.** Docs only. There is no Controller fix and nothing to report to the engine owners: the engine marks restricted exits and the Controller honors the mark. When an exit is not marked in the observation, as in m03's case, D-104 closes it after one refusal.
 - **For Stage 2.** It supports the packet's "do not veto yet": a MOVE veto has nothing left to save.
+
+## D-152: `main` (`f32200e`) and client 0.3.7 are deployed; the journal no longer copies to syslog (2026-12-11)
+
+- **The step.** Step 2 of the v1 phase, right after CW-3's receipt merged (#482, `f32200e`).
+  - **Authorization.** D-135 pre-authorizes the deploy with every new flag off. D-148 approved the log changes and the syslog compression. D-140 approved client 0.3.7.
+  - **Receipt.** [DEPLOY-f32200e-2026-12-11.md](docs/evidence/DEPLOY-f32200e-2026-12-11.md).
+- **What runs now (`OBSERVED`).**
+  - **The package.** `noema_orin` at `f32200e`: package digest `b7b4ce40…314e0750f`, installed from a wheel built offline on the Mac with `--no-index` on the Orin.
+  - **The client.** `noema-client` 0.3.7, installed with `--require-hashes` from PyPI.
+  - **Every Controller.** All seven run them from the shared venv, with `NOEMA_CYCLE_WAIT=1` (D-150) and no other new flag.
+  - **The dashboard.** Restarted on the new code.
+- **The log changes.**
+  - **llama-server.** `noema-llama-server` now writes to `~/noema-players/logs/llama-server.log`.
+  - **The syslog copy.** journald no longer copies to syslog. The file `/etc/systemd/journald.conf.d/zz-noema.conf` has to sort after rsyslog's `/usr/lib/systemd/journald.conf.d/syslog.conf`, which sets `ForwardToSyslog=yes`; under the runbook's name `noema.conf` it lost.
+  - **The old syslog.** 4.53 GB, now kept as a 427 MB `.zst` that passed `zstd -t`.
+- **Corrected from D-148.** The 1,400-lines-a-minute flood is `noema-embed-server`'s, not `noema-llama-server`'s. Both run the `llama-server` binary under the same syslog identifier. The embed server was not changed. Its lines stay in the journal, which journald caps, and no longer reach syslog. Moving its output to a file too would be its own small live change, with a restart of the embed server.
+- **Checks.**
+  - **After the deploy roll.** 0 Tracebacks, 0 restarts and the dashboard answering 200. `maint`'s unit file equals the repo's.
+  - **m01 on 0.3.7.** 16 turns in its first 16 minutes and 0 Tracebacks, before the other six units rolled.
+- **Behaviour that changes with no setting.** It starts with this deploy, so readings must not be compared across it without saying so:
+  - m04's INSPECT loop ends (#436, #426);
+  - refusal messages are kept (D-136);
+  - goal-boundary capture starts (D-138);
+  - the consequence shadow's offer keys change (D-137).
+- **Rollback.** Runbook 2g, from `~/backups/*.1114be6.20261211` and `~/backups/wheel-1114be6/`. The client goes back to 0.3.6 by hash. Code `1114be6` must not run with client 0.3.7.
+- **Next.** Step 3: the 24 h #355 soak, observation only. It starts with mark 0 once the client roll is done.
