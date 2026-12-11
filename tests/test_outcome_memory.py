@@ -113,6 +113,20 @@ class OutcomeTests(unittest.TestCase):
                 self.assertEqual(j.reconcile(NS(turns=[refused]), m)["duplicate"], 1)
                 self.assertEqual(len(m.rows), 1 if expect else 0)
 
+    def test_a_refusal_for_an_unnamed_memory_records_nothing(self):
+        """D-163: with no attractor_id or scar_id the engine checked some other memory, so the target is not done."""
+        from noema_orin.engine_rules import COMMEMORATED_ALREADY
+        j, m = self.journal(), Memory()
+        p = proposal("COMMEMORATE", "scar.x", operation="COMMEMORATE", kind="utility")
+        j.note({"sequence": 1, "location": {"room_id": "room.a"}}, p)
+        refused = NS(proposal=p, ok=False, failure=None, reason=None,
+                     result=NS(observation=None, settled=True, raw={},
+                               error={"code": "FORBIDDEN", "message": COMMEMORATED_ALREADY}))
+        counts = j.reconcile(NS(turns=[refused]), m)
+        self.assertEqual(counts["rejected"], 1)
+        self.assertFalse(m.rows)
+        self.assertEqual(counts["markers"], 0)
+
     def test_an_unsettled_commemorate_refusal_records_nothing(self):
         """A transport failure carrying the same text is not the world's answer (D-162 keeps _definitive_rejection)."""
         from noema_orin.engine_rules import COMMEMORATED_ALREADY

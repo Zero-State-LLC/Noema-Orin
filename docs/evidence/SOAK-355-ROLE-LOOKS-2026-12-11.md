@@ -98,7 +98,7 @@ All 135 of m02's HARVESTs were treasury harvests (`acting_for`), each advertised
 
 | Member | Turns | Refusals | HARVEST | REPAIR | SUPPLY | Other refusals |
 |---|---|---|---|---|---|---|
-| m01 | 976 | 30 | 0 | 1 | 0 | 27 COMMEMORATE (D-162), 1 budget, 1 transport |
+| m01 | 976 | 30 | 0 | 1 | 0 | 27 COMMEMORATE (D-163), 1 budget, 1 transport |
 | m02 | 978 | 164 | 71 | 0 | 92 | 1 transport |
 | m03 | 2,309 | 19 | 13 | 4 | 0 | 2 transport |
 | m04 | 981 | 5 | 0 | 3 | 0 | 2 transport |
@@ -108,7 +108,7 @@ All 135 of m02's HARVESTs were treasury harvests (`acting_for`), each advertised
 
 - **The share.** 255 of the fleet's 294 refusals, 87%, came on an observation that said the action would pass. That is 3.5% of all turns.
 - **What the engine reads.** The observation and the HARVEST check both read the node's stored `stock_amount` (`world-actions.ts:1226` and `:6805` at `acfac76f`), and regeneration only raises it. Likewise, REPAIR's check and the observed `repairable` are the same `isRepairable` (`:1227` and `:6608`). So between the observation and the submit, something else drew the stock down or repaired the target. Who did it is not recorded here.
-- **What the option above would remove.** At most these 255 turns, in this window. It would not touch m01's 27, which D-162 handles.
+- **What the option above would remove.** At most these 255 turns, in this window. It would not touch m01's 27, which D-163 handles.
 
 ## Options, none taken
 

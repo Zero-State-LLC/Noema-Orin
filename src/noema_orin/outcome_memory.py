@@ -557,6 +557,12 @@ def _agreement_evidence(row: Mapping, after: Mapping, result: Any, command: Any)
     return True, _digest(["agreement_formed", world, actor, agreement])
 
 
+def _names_memory(proposal: Any) -> bool:
+    """D-163: whether a proposal names the memory the engine checks (`attractor_id` or `scar_id`)."""
+    args = _get(proposal, "arguments") or {}
+    return isinstance(args, Mapping) and bool(args.get("attractor_id") or args.get("scar_id"))
+
+
 def _one_shot_keys(markers: list, track: str | None = None) -> set[str]:
     # Scheduling keys are not completion facts. Exclude corroborating state/evidence
     # fingerprints: a subject's changing state or evidence does not identify another action.
@@ -869,9 +875,10 @@ class OutcomeJournal:
                 if row.get("track"):
                     confirmed_tracks.append(row["track"])
             elif (not outcome["ok"] and not duplicate and memory is not None and row["action"] == "COMMEMORATE"
-                  and outcome.get("code") == "FORBIDDEN" and refusal_message(result) == COMMEMORATED_ALREADY):
-                # D-162: the world says this memory already has its monument here. Observed entities never show which
-                # memory a MONUMENT commemorates, so without this fact the founder retries it on every visit.
+                  and outcome.get("code") == "FORBIDDEN" and refusal_message(result) == COMMEMORATED_ALREADY
+                  and _names_memory(_get(result, "proposal"))):
+                # D-162, narrowed by D-163: the world says the memory this proposal named already has its monument here.
+                # Without an attractor_id or scar_id the engine checked some other memory, so nothing is recorded.
                 for text, kind, room in row["markers"]:
                     memory.remember(text, kind=kind, room=room, sequence=row["before"].get("sequence"))
                     counts["markers"] += 1

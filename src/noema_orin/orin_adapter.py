@@ -5,6 +5,7 @@ client's FirstValidAffordanceAdapter so a member never stalls a cycle. Every pro
 still passes the client's own validate_proposal and the role policy.
 """
 
+import copy
 import json
 import math
 import os
@@ -13,7 +14,14 @@ import urllib.request
 from contextlib import contextmanager
 from typing import NamedTuple
 
-from .engine_rules import HARVEST_REFINED_AT, HARVEST_WORN_BELOW, MOVE_BASE_COST, STORAGE_CAPACITY, cargo_aboard
+from .engine_rules import (
+    HARVEST_REFINED_AT,
+    HARVEST_WORN_BELOW,
+    MEMORY_REF_VERBS,
+    MOVE_BASE_COST,
+    STORAGE_CAPACITY,
+    cargo_aboard,
+)
 
 
 @contextmanager
@@ -1410,7 +1418,9 @@ class OrinAdapter:
             source = "fallback"
             self.stats["fallback"] += 1
             proposal = self._role_fallback(context, options)
-        if self._pending(raw_canonical, proposal, {"welcome": proposal is getattr(self, "_welcome_proposal", None)}):
+        welcome = proposal is getattr(self, "_welcome_proposal", None)
+        proposal = _with_memory_ref(proposal)  # D-163, before the pending check and the journal see it
+        if self._pending(raw_canonical, proposal, {"welcome": welcome}):
             from noema_client.types import ActionProposal
 
             source, proposal = "pending_wait", ActionProposal(action="WAIT")
@@ -2106,6 +2116,26 @@ def _budget_blocked(aff: dict) -> bool:
     """S4: offered but unaffordable for a budget or cargo reason, so the room still has the work.
     "Not enough stock" means the node is depleted: the work is gone."""
     return "stock" not in str(aff.get("reason") or "").lower()
+
+
+def _with_memory_ref(proposal):
+    """D-163: a COMMEMORATE or REMEDIATE with only a target names it in `scar_id`, where the engine reads it.
+
+    Returns a copy; the caller's proposal is unchanged. An explicit `attractor_id` or `scar_id` is kept as it is.
+    """
+    if proposal is None:
+        return proposal
+    args = getattr(proposal, "arguments", None) or {}
+    verb = str(getattr(proposal, "action", "") or "").upper()
+    operation = str(args.get("operation") or "").upper() if isinstance(args, dict) else ""
+    target = getattr(proposal, "target_id", None)
+    if (verb not in MEMORY_REF_VERBS and operation not in MEMORY_REF_VERBS) or not target or not isinstance(args, dict):
+        return proposal
+    if args.get("attractor_id") or args.get("scar_id"):
+        return proposal
+    named = copy.copy(proposal)
+    named.arguments = {**args, "scar_id": str(target)}
+    return named
 
 
 def _needs_reentry(canonical: dict) -> bool:

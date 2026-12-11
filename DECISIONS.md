@@ -1476,6 +1476,8 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 
 ## D-162: A definitive "already commemorated here" refusal records the commemoration (2026-12-11)
 
+**Corrected by D-163 the same day.** The cause below is wrong: the 27 refusals came from the model's proposals, which never named their memory. As merged, this rule would have recorded an open scar as commemorated. It now applies only to a proposal that names its ref.
+
 - **Why.** In the #355 soak, all 27 of m01's COMMEMORATEs since mark 0 were refused `FORBIDDEN` with "That memory has already been commemorated here."
   - **The cause.** The engine refuses when an entity in the room already has the target as its `commemorated_ref` (`world-actions.ts:5279-5281` at `acfac76f`). A MONUMENT was in view on all 27 turns, but observed entities carry no `commemorated_ref`, so the Controller cannot tell which memory it marks.
   - **Why it looped.** Only an accepted COMMEMORATE wrote the `commemorated` fact the founder's planner checks. A rejection released the attractor, so the founder proposed it again on every visit.
@@ -1488,3 +1490,19 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **The precedent.** D-104 also matches one engine refusal text (`RESTRICTED_ROUTE`).
 - **Deploy.** It ships with D-160 in the next deploy of `main`, in a gap between measurement windows.
 - **Not done: needs the owner.** The cleaner fix is in Noema: show `commemorated_ref` on a MONUMENT, or mark COMMEMORATE unavailable where its target already has one. Filing it there needs the owner.
+
+## D-163: A COMMEMORATE or REMEDIATE names its memory in `scar_id`; D-162 is narrowed to named refs (2026-12-11)
+
+- **Why.** All 27 of m01's refused COMMEMORATEs in the #355 soak were the model's (`source: model`). Each named one scar, in one room, as its `target_id`. The scar was offered on 504 turns, and the engine offers only memories not yet commemorated (`actions.ts:5505-5545` at `acfac76f`), so it was still open.
+  - **Where the target was lost.** The pinned client sends a COMMIT proposal's target as `entity_id` (noema-client `7c9cae9e`, `actions.py`). The engine's COMMEMORATE reads its memory only from `attractor_id` or `scar_id` (`world-actions.ts:5254`). With neither, it checks the room's first crystallized lore, which already has a monument, and refuses.
+  - **The same gap in REMEDIATE.** It reads only `scar_id` (`world-actions.ts:5325`).
+  - **What was already right.** The archivist playbook and the founder planner set the ref themselves (`archivist.py:58`, `shop_planner.py:992`).
+- **The rule.**
+  - **`_with_memory_ref`.** In `decide()`, before the pending check and the journal, a COMMEMORATE or REMEDIATE with a target and no `attractor_id` or `scar_id` gets `scar_id` set to the target. This is what the engine's own text command does with a bare ref (`actions.ts:3146-3156`).
+  - **The verbs.** They are `engine_rules.MEMORY_REF_VERBS`.
+  - **An explicit ref** is kept as it is.
+- **D-162 is narrowed.** It records `commemorated` on the "already commemorated here" refusal only when the proposal named `attractor_id` or `scar_id`. Only then is that ref the memory the engine checked.
+  - **As merged, D-162 was wrong.** It took the refusal at its word for the proposal's target. Here that would have marked the open scar as done, so the archivist would never have commemorated it.
+  - **Live effect.** None: D-162 never reached the Orin.
+- **Deploy.** It ships with D-160 in the next deploy of `main`, in a gap between measurement windows.
+- **Unchanged.** D-162's note that the engine could show `commemorated_ref` still stands, but it is no longer needed for this loop.
