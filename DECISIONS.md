@@ -1239,3 +1239,13 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **A scheduled run that stopped.** The after-receipt task stopped at a permission prompt, so the attended session wrote the receipt.
 - **Live effect.** None from this decision. The rule was already on, and it stays as it was.
 - **Next.** Step 2: deploy `main` (b7b4ce40… expected at `8bff15b`), then client 0.3.7. That deploy carries #436 (m04's INSPECT loop, #426) and #479.
+
+## D-151: The MOVE burst ended when the world's restrictions expired; a recurrence on 12-08 to 12-10 cost one refusal (2026-12-11)
+
+- **Finding.** This is a read-only recheck of D-139, and option D of the #194 Stage 2 packet ([evidence](docs/evidence/MOVE-REJECTED-BURST-2026-12-09.md#recheck-2026-12-11-d-151)).
+  - **The stop was the world** (`INFERRED`). On 12-06 and 12-07, no member's observation offered a restricted route, and the restrictions had expired at cycle 24656 late on 12-05. No Controller change landed then.
+  - **The trigger recurred, and the fixes held** (`TELEMETRY`). On 12-08 to 12-10 the residents saw 924 restricted-route offers, all after D-131's deploy put every resident on `main` with `04f29a1`. They made 8,929 MOVEs. None chose an exit marked unavailable. One was refused `MOVE_REJECTED` (m03, 12-10), and D-104 then closed the exit.
+  - **Who declared them is `NOT_COMPUTABLE`.** No resident's logged turn declared a contest in the retained windows.
+- **Correction to D-139.** Its check for D-104 lines read the journal, which holds no unit lines. The unit log files show D-104 fired 10 times in the burst, not never, and once on 12-10.
+- **Change.** Docs only. There is no Controller fix and nothing to report to the engine owners: the engine marks restricted exits and the Controller honors the mark. When an exit is not marked in the observation, as in m03's case, D-104 closes it after one refusal.
+- **For Stage 2.** It supports the packet's "do not veto yet": a MOVE veto has nothing left to save.
