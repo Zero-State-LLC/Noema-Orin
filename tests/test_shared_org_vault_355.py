@@ -31,6 +31,11 @@ def founder_view(seq, room="room.relay-quarter", entities=None):
             "open_contracts": []}
 
 
+def args(p):
+    """Without noema-client, _proposal returns a plain dict (synthetic tests run both ways)."""
+    return p.arguments if hasattr(p, "arguments") else p["arguments"]
+
+
 DAMAGED = [{"entity_id": "entity.relay-7", "entity_type": "INFRASTRUCTURE", "infra_type": "relay", "condition": 45}]
 
 
@@ -77,14 +82,14 @@ class FounderContractTests(unittest.TestCase):
         self.world.observe_org_vaults("player.q", seen_by_quartermaster(300, storage=10))
         p = plan_civic_contract("founder", founder_view(310, entities=DAMAGED), ORG, world_map=self.world)
         self.assertIsNotNone(p)
-        self.assertEqual(p.arguments["contract_kind"], "REPAIR_TARGET")
-        self.assertEqual(p.arguments["reward_amount"], 3)
+        self.assertEqual(args(p)["contract_kind"], "REPAIR_TARGET")
+        self.assertEqual(args(p)["reward_amount"], 3)
 
     def test_speaker_posts_too(self):
         self.world.observe_org_vaults("player.q", seen_by_quartermaster(300, storage=10))
         view = founder_view(305, entities=DAMAGED)
         view["organizations"][0]["my_role"] = "member"
-        self.assertEqual(plan_civic_contract("speaker", view, ORG, world_map=self.world).arguments["contract_kind"],
+        self.assertEqual(args(plan_civic_contract("speaker", view, ORG, world_map=self.world))["contract_kind"],
                          "REPAIR_TARGET")
 
     def test_unknown_or_stale_treasury_still_posts_nothing(self):
@@ -170,7 +175,7 @@ class SharedOpenContractTests(unittest.TestCase):
         self.world.observe_org_contracts("room.a", self.seen_in("room.a", [("c.1", "REPAIR_TARGET", 30)]))
         view = founder_view(301, entities=DAMAGED)
         view.update(cycle=10, scars=[{"scar_id": "scar.1", "strength": 0.4}])
-        self.assertEqual(plan_civic_contract("founder", view, ORG, world_map=self.world).arguments["contract_kind"],
+        self.assertEqual(args(plan_civic_contract("founder", view, ORG, world_map=self.world))["contract_kind"],
                          "ATTEST_ROOM")
 
     def test_revisiting_a_room_clears_contracts_gone_from_it(self):
