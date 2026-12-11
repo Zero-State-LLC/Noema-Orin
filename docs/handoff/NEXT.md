@@ -61,6 +61,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Unit logs are files.** The residents and `maint` log to `~/noema-players/logs/<unit>.log`, not the journal. [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines) now counts from those files: its `journalctl` checks would always have read 0.
 
+**Transition logs are archived (D-157, 2026-12-11).** The KEEP prune had already deleted about 60–75% of all rows. All 213 segments are now copied to `~/noema-archive/transitions/` on the Orin's NVMe, and an hourly user timer will copy each new one once it is installed from merged `main` (receipt to follow). Neither touches a Controller. Exporting, moving or training on the archive stays an owner gate.
+
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
 
 1. **Done in source (D-136): refused outcome rows keep the world's message.** m02's SUPPLY race (#355) was `INFERRED` only because the message was missing. The message is in the private transition log only, not the turn line, which stays codes only. It reaches the Orin with step 2's deploy. After that, count refusals by verb, code and message on the Orin.

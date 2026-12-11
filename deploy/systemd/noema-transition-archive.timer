@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly copy of rotated transition-log segments to the NVMe archive (D-157)
+
+[Timer]
+OnBootSec=20min
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
