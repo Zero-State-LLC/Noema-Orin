@@ -1168,6 +1168,11 @@ class OrinAdapter:
                     canonical.get("self") or getattr(self, "self_id", None),
                     canonical,
                 )
+            if hasattr(self.world_map, "observe_org_vaults"):
+                # #355: the founder and notice holder cannot see the treasury they post contracts from, and
+                # each view lists only its own room's open contracts while the engine caps the whole org.
+                self.world_map.observe_org_vaults(canonical.get("self") or getattr(self, "self_id", None), canonical)
+                self.world_map.observe_org_contracts(room, canonical)
         if self.memory is not None:
             facts = facts_from(canonical)
             for kind, text in facts:

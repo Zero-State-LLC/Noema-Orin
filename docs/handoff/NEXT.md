@@ -91,6 +91,14 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
      - Scar remediation has no useful kind; that is a spec question.
      - Residents never choose the TRADE, AGREEMENT_FORM, CONTRACT_POST and RECONSTRUCT_PUBLISH they are offered; that is a per-role investigation.
      - Five of six residents sit at 0 to 5 energy.
+10. **Done in source (D-155): the founder and speaker can post civic contracts.**
+   - **The bug.** The engine shows the home org's treasury only to the quartermaster, so their contract planner read it as empty, and neither had ever posted.
+   - **The fix.** They now read the vault level the fleet last saw, plus a fleet-wide count of the org's open contracts. That count keeps them below the engine's cap of 3 even though each view lists only its own room's contracts.
+   - **The deploy.** It goes with D-154, outside every measurement window.
+   - **Also measured.**
+     - The playbooks, not the model, choose almost every turn.
+     - Every offered agreement peer already has an agreement.
+     - The archivist inspects on most turns; that loop still needs its own look.
 
 **Owner answers of 2026-12-11 (D-153).** The owner's words: "Yes, all nine".
 - **#422.** M2 is re-derived to at least 98% counting late WAITs, and #422 closes.

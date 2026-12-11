@@ -1335,3 +1335,32 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Replay on the Orin.** The patched code ran over the same 12 h of real rows. It changed the score of exactly 54 of 4,517 accepted turns, all REPAIR from not useful to `infra_repaired`. No other verb changed in either direction.
 - **The effect is behavioural, not only a count.** Repair goals in busy rooms can now complete, so residents move on to their next goal. The deploy therefore needs a slot outside every measurement window.
 - **Not changed.** Scar remediation (REMEDIATE) has no useful kind: it was accepted 60 times and weakened a scar 55 times, and none of it counts. Whether it should count is a question for the useful-outcomes spec (Noema-Specs), not for this fix.
+
+## D-155: The founder and speaker post civic contracts from a treasury only the quartermaster sees (#355, 2026-12-11)
+
+- **Why the residents skip useful verbs.** Measured on the Orin, read-only, counts only, from 2026-12-10T15:00Z to 12-11 ~03:40Z (`INFERRED`).
+  - **The playbooks choose, not the model.** Role playbooks (`planner`) or the scripted no-role-verb path (`idle_skip`) choose almost every turn. The model rarely decides.
+  - **Planner-only verbs.** TRADE, CONTRACT_POST and ORG_OFFICE_ACT are planner-only (D-051, D-059, D-067), so the model never picks them.
+  - **TRADE.** Outside independent mode the client policy has `allow_trade=False`.
+  - **The menu drops nothing.** Every watched useful verb was affordable, role-allowed and in the planner's menu on every turn it was offered. The playbooks chose something else.
+  - **AGREEMENT_FORM.** The founder (m01) and speaker (m05) already have an agreement with every peer they are offered: 6 of 6 peers, on 484 of 484 and 546 of 546 turns. One agreement per peer is by design.
+  - **The playbook rules that win** (D-092 `step` counts from the unit logs):
+    - FOUNDER_SEEK_CIVIC_WORK, on 4,744 turns;
+    - SPEAKER_SEEK_CIVIC_WORK, on 2,952 turns;
+    - the archivist's EVIDENCE_INSPECT, on 4,447 turns.
+- **The bug: contract posting.**
+  - **The gate.** The contract planner (`plan_civic_contract`) posts only when the home org's treasury can escrow the reward.
+  - **Who sees the treasury.** The engine shows that treasury to m02 (a member), whose vault ran 8 to 64 storage. It never shows it to m01 (the org's creator) or m05 (its notice-office holder): their view of the org has no `treasury` key.
+  - **What the engine allows.** The engine (`world-actions.ts` CONTRACT_POST, Noema `acfac76f`) lets the creator or a notice-office holder post, and escrows the reward from the treasury.
+  - **The result.** The planner read the missing treasury as empty. Neither m01 nor m05 had ever attempted a CONTRACT_POST in the retained history, although the engine offered it on every turn for 1 compute.
+- **A second gap the fix would have exposed.**
+  - **The mismatch.** An observation lists only the current room's open contracts (`open_contracts` filters `c.room_id === room.room_id`), but the engine caps an org at 3 open contracts across all rooms (`MAX_OPEN_CONTRACTS_PER_ORG`).
+  - **The danger.** A refused post releases the one-shot. So an undercount would let the founder and speaker post into rooms that look empty, then retry a refused 4th post every turn.
+- **Change.**
+  - **Shared treasury level.** Every member writes each org treasury it can see to `shared/map.db` (`org_vaults`). A newer level is never replaced by an older one. When a Player's own view has no treasury, `org_treasury` uses that shared level if it was seen within 120 world sequences, about 30 min at ~229 sequences an hour. Unknown or stale stays empty, so it never posts on a guess.
+  - **Shared contract list.** Every member also writes the open contracts it sees in its room (`org_contracts`); each new view of a room replaces that room's rows. `org_open_contracts` counts the org's contracts across rooms, dropping those past `expires_cycle` (24 cycles). That keeps the org at the planner's own limit of 2, below the engine's 3.
+  - **The founder's return to the exchange.** It now fires only when the exchange would actually post something (CRAFT_ITEM or DELIVER_LOT). A funded treasury alone would have pulled m01 back to an exchange with nothing to post, and out again.
+- **Expected effect, from a replay on the Orin's real turns.** The patched planner, given m02's vault levels, would have had a fundable ATTEST_ROOM contract on 284 of m01's 702 turns and 354 of m05's 698. Before the fix, both counts were 0. The 2-open limit holds actual posts to a few whenever a slot frees up.
+- **Residual risk.** A post can still be refused in a hidden room (NOT_OBSERVABLE), or when the vault dropped between the shared reading and the post. Such a refusal costs a turn, not resources: the engine refuses before it debits. The loop breaker and D-136's refusal counts cover a repeat.
+- **Not changed.** Governance publication stays paused (#362). The archivist's inspect loop and the quartermaster's SUPPLY refusals need their own look.
+- **The deploy.** It changes behaviour, so it waits for a slot outside every measurement window, like D-154.
