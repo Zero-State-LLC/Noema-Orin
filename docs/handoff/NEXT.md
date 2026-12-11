@@ -67,7 +67,9 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
    - **D-104 never saw the refusal.** Clients before 0.3.6 dropped the refusal text, so D-104 never fired. 94% of the 3,869 refusals repeated one exit in one cycle, up to 19 times.
    - **The Controller ignored unavailable offers.** On 12-05 it still chose exits marked unavailable, until `04f29a1`.
 
-   All three are closed, and there has been no `MOVE_REJECTED` since 12-06. The client floor is now 0.3.6. Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](../evidence/MOVE-REJECTED-BURST-2026-12-09.md).
+   All three are closed. The client floor is now 0.3.6. Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](../evidence/MOVE-REJECTED-BURST-2026-12-09.md).
+
+   **Rechecked 2026-12-11 (D-151).** The burst stopped on 12-06 because the world's restrictions expired, not because of a Controller change. Restrictions came back on 12-08 to 12-10 and cost one refusal in 8,929 MOVEs (m03, 12-10). D-104 then closed that exit. D-104 did fire 10 times in the burst, not never. No fix is needed.
 5. **Done: the T-12 bundle skeleton.** When it shipped it held one `PENDING` (the #355 soak), one `NOT_COMPUTABLE` (PSI), one `OBSERVED` (#194's reports) and eight `OWNER_GATED`; D-140 has since moved the owner-gated items to `PENDING` or `OBSERVED`. `tests/test_t12_qualification_bundle.py` keeps the table and the JSON receipt in step, and refuses a complete bundle with anything pending. Files: [V1-HARDWARE-QUALIFICATION.md](../evidence/V1-HARDWARE-QUALIFICATION.md) and [the receipt](../evidence/v1-hardware-qualification.json).
 6. **Done in source (D-145): step 3's soak counter.** A receipt carries no time, so `noema_orin.soak_outcomes` counts the receipts new since a mark, per role, and says whether each count is `EXACT` or a `LOWER_BOUND`. Readings are every 3 h, chained. It ships with step 2 and runs only when invoked. The commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md#step-3-the-355-soak-observation-only).
 

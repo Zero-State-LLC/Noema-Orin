@@ -16,6 +16,13 @@ Two findings in this packet came from a matcher bug, since fixed (D-137 and the 
 - **Option C (fix at the source).** Done: nothing is left to fix. The real cases are the 12-05 `MOVE`s, already handled by `04f29a1`.
 - **The recommendation stands, and more firmly:** do not veto yet.
 
+## Update, 2026-12-11: option D is done (D-139, D-151)
+
+- **The cause.** World-side access restrictions were the trigger. A Controller retry loop amplified them, because the client hid the refusal from D-104. The stop on 12-06 was the world: the restrictions expired at cycle 24656 (`INFERRED`). Evidence: [MOVE-REJECTED-BURST-2026-12-09.md](MOVE-REJECTED-BURST-2026-12-09.md#recheck-2026-12-11-d-151).
+- **It can recur, and it did.** Restricted routes came back on 12-08 to 12-10. With the three fixes in place, the fleet refused 1 of 8,929 MOVEs (`TELEMETRY`).
+- **So "none since 12-06" below is now one:** m03's, on 12-10. D-104 closed that exit after the refusal.
+- **The recommendation stands.** A MOVE veto has nothing left to save. Its cost is the 52 and 132 false vetoes in the table below.
+
 ## What a veto would have done
 
 On held-out turns, at `REJECT_AT` 0.5, for six residents. `maint`'s log is 1.5 h old, so it is not computable at 25% (`INFERRED`; tables in the [Stage 1 report](CONSEQUENCE-STAGE1-2026-12-08.md)).
