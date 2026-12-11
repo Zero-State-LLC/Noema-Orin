@@ -125,6 +125,11 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
        - **Looked at (same note).** #426's rule holds: 729 INSPECTs over 62 cycles, with no target repeated within a cycle. The share stays near 74% because m04 re-inspects each of 25 targets every cycle.
        - **Why that adds little (`INFERRED`).** The engine's `creditInspect` only overwrites the target's OPERATING or DESTROYED status, so a re-inspect adds nothing unless the status flipped.
        - **The fix, not built.** Inspect a target again only when its observed status changed. It changes behaviour, so it waits with the quartermaster options.
+11. **Done in source (D-162): the founder stops commemorating a memory the world says is done.**
+   - **The bug.** All 27 of m01's COMMEMORATEs since mark 0 were refused with "That memory has already been commemorated here." A MONUMENT was in view each time, but observed entities carry no `commemorated_ref`, and a refusal released the attractor for the next visit.
+   - **The fix.** That one refusal, definitive and `FORBIDDEN`, now records the same `commemorated` fact an accepted COMMEMORATE does. The engine text is pinned in `engine_rules.py`.
+   - **Deploy.** It ships with D-160 in the next deploy of `main`, after the soak, never during a flag window.
+   - **Not done: needs the owner.** The engine could show `commemorated_ref` on a MONUMENT, or mark COMMEMORATE unavailable there. That is a Noema issue.
 
 **Owner answers of 2026-12-11 (D-153).** The owner's words: "Yes, all nine".
 - **#422.** M2 is re-derived to at least 98% counting late WAITs, and #422 closes.

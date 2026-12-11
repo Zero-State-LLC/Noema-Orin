@@ -26,6 +26,7 @@ class EngineRules(unittest.TestCase):
         self.assertEqual(engine_rules.MOVE_BASE_COST, 1)
         self.assertEqual((engine_rules.HARVEST_WORN_BELOW, engine_rules.HARVEST_REFINED_AT), (50, 85))
         self.assertEqual(engine_rules.DEEP_TIME_EPOCH_CYCLES, 40)
+        self.assertEqual(engine_rules.COMMEMORATED_ALREADY, "That memory has already been commemorated here.")
 
     def test_cargo_aboard_is_capacity_minus_free_storage(self):
         self.assertEqual(engine_rules.cargo_aboard(16), 0)
