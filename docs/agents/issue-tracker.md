@@ -30,6 +30,14 @@ When set to `yes`, PRs run through the same labels and states as issues, using t
 
 GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
 
+**Closing keywords close issues (D-159).** When a PR merges, GitHub closes every issue its body names right after one of close, closes, closed, fix, fixes, fixed, resolve, resolves or resolved, in any case and with or without a colon; a commit message landing on `main` does the same. Past tense counts. Before opening or editing a PR, check its body:
+
+```bash
+grep -n -i -E '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?\s+([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+' <body-file>
+```
+
+After opening it, `gh pr view <n> --json closingIssuesReferences` must list only the issues the PR is meant to close. To mention an issue without closing it, write "issue 42" or put the reference first.
+
 ## When a skill says "publish to the issue tracker"
 
 Create a GitHub issue.

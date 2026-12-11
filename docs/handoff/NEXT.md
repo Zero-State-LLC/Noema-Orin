@@ -65,7 +65,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Cross-repo drift (D-159 onward).** The [drift report](CROSS-REPO-DRIFT-2026-12-11.md) ranked four risks highest, and the owner asked for all four to be fixed, one PR each. Done so far:
 - **D-159.** The route-candidate gate qualifies on client 0.3.7, the Orin's client. A test now holds it to `ci.yml`'s pin.
-- **#337 is reopened.** A keyword in #456's body had auto-closed it, against D-124.
+- **#337 is reopened.** A keyword in #456's body had auto-closed it, against D-124. #497's body did the same at 20:11Z with "closed" before the reference, and it was reopened within the minute. D-159's warning and `docs/agents/issue-tracker.md` now list all nine keywords and the grep to run before opening a PR.
 
 - **D-160 (row 1, done in source).** Copied engine rules now live in `engine_rules.py`, pinned to Noema `acfac76f`. The adapter's REFINE and CONVERT checks are retired, because the engine's `available` is exact since Noema #990.
   - **No live effect expected.** None of 4,090 recent turns carried items or a rig, or chose REFINE or CONVERT.
