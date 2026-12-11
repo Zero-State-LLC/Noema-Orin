@@ -63,7 +63,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Transition logs are archived (D-157, 2026-12-11).** The KEEP prune had already deleted about 60–75% of all rows. All 213 segments are now copied to `~/noema-archive/transitions/` on the Orin's NVMe, and since 19:04Z an hourly user timer copies each new one ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md)). Neither touches a Controller. Exporting, moving or training on the archive stays an owner gate.
 
-**Training a Noema model (D-158, owner: "go").** The goal planner is first. Its capped logs are now archived too. Next, once the owner lifts D-138's rule that goal cases never leave the Orin for this use: a stripped goal-case export, a baseline on the Mac, a teacher-filtered training set, a LoRA on the Mac, and an offline evaluation. Base-weight downloads need the owner's yes per file. Running a trained model on the Orin is its own gate.
+**Training a Noema model (D-158, owner: "go").** Goal-planner cases stay on the Orin (owner: "Keep them on Orin"); they and the proposal log are archived there too. Off the Orin, training uses only the stripped transition export (T-11, R12). Base-weight downloads need the owner's yes per file. Running a trained model on the Orin is its own gate.
 
 **Agent work that needs no one, done while step 1 runs.** All of it is source-only and merges under D-135. It reaches the Orin only with step 2's deploy, whose receipt names it. In this order:
 

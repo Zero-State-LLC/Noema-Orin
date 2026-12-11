@@ -1400,25 +1400,21 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Not changed.** Capture, KEEP, the residents and their env files, and what the step 3 soak measures. The timer touches no Controller.
 - **Still owner gates.** Exporting from the archive, moving it off the device, and training on it (D-079, #404). The archive is not a reader input: pointing a reader or the export at it is its own step.
 
-## D-158: The owner's go on training a Noema model; the goal planner first, and its capped logs archived (2026-12-11)
+## D-158: The owner's go on training a Noema model; goal cases stay on the Orin, and its capped logs are archived (2026-12-11)
 
 - **The owner's words.** The agent wrote that exporting training rows from the archive and training on them "stays off until you say go". The owner answered "go".
 - **Recorded scope (interpretation, not the owner's words).**
   - **Allowed by the go.** Stripped training rows from this fleet's own logs may leave the Orin for the operator Mac, and models may be trained on them there. This closes #404's two gates for that use (D-079).
   - **Not covered.** Downloading base model weights: the standing grant asks for each file, source and size first. Running a trained model on the Orin, on a `cand-*` slot or on residents. Any paid service. Training on other Players' content (O-2 stays Noema-Specs' call, so rows stay stripped).
-- **The first model is the goal planner, not the turn choice.**
+- **Where the model would add most, and why it is not trained off the Orin.**
   - **The turn choice.** 94% of turns are decided by playbooks, idle skips and loop-breaks. The model decided 5.6% (2,275 of 40,409 retained turns on 2026-12-11), and 2,170 of those were m06's. A model trained on those rows would mostly copy code that already runs for free.
-  - **The goal planner (flag 3).** There the model really decides. Its inputs are captured (D-138), about 1,000 a day across the fleet. The live validator scores a proposal offline (`goal_replay`, `validate_case`), with a held-out split by session (`d078-heldout-v1`, 20%).
-  - **So the transition export (T-11) is not run yet.** The goal planner does not need it, and less data leaves the Orin.
+  - **The goal planner (flag 3).** There the model really decides. Its inputs are captured (D-138), about 1,000 a day across the fleet. The live validator scores a proposal offline (`goal_replay`, `validate_case`), with a held-out split by session (`d078-heldout-v1`, 20%). But its cases may not leave the Orin (below).
 - **Step 1, in this PR: the capped goal logs are archived.** `goal_boundaries.jsonl` is capped at 1 MB and `goal_proposals.jsonl` at 256 KB (`goal_planner._append_bounded`). Past the cap the writer keeps only its newest half.
   - **Why now.** m03's boundary log held 585 KB after 18 h, so it would start dropping rows within about a day.
   - **How.** The D-157 timer now also appends every complete line it has not archived to `~/noema-archive/transitions/<member>/<name>`. `<name>.last` holds the last archived line's sha256. A trim only drops a prefix, so a missing last line means the whole file is new.
   - **Tested.** A dry run on the Orin into a temporary directory read 818 lines across the six residents, then the directory was removed.
-- **Open, for the owner: goal cases are not to leave the Orin.** D-138 says a boundary case "is private cognition (R8): never synced, never in telemetry, never read into model context off the box". OPERATIONS.md §4 says never to fetch "goal boundary or proposal logs … into model context". The go answered a question about the transition archive, which R12 already plans to export once stripped. So it is not read as lifting D-138 for goal cases. Until the owner does, they stay on the Orin, and so does any model input built from them. The archive keeps them on the Orin either way.
-- **The plan after step 1, if the owner lifts D-138 for this use.** Each step is its own PR. Nothing runs on the Orin except the archive.
-  1. **A stripped goal-case export.** Fact text and IDs are checked against the identities the transition log gathers, with canary tests like T-11's.
-  2. **A baseline.** `goal_replay` validity on the held-out cases for the base models, run on the Mac, against the `first_untargeted` floor.
-  3. **The training set.** Proposals from a teacher on the Mac, kept only when `validate_case` accepts them, and only from train-split sessions. The first teacher is `qwen2.5:7b` in the Mac's Ollama, already on disk; sampling the student several times and keeping its valid answers is the fallback.
-  4. **The training.** A LoRA on the Mac (Apple M4, 24 GB, MLX), merged and converted to GGUF Q4_K_M.
-  5. **The evaluation.** The held-out validity rate and the per-rule rejections, against the base model and the floor.
+- **Goal cases stay on the Orin (owner, 2026-12-11).** D-138 says a boundary case "is private cognition (R8): never synced, never in telemetry, never read into model context off the box". OPERATIONS.md §4 says never to fetch "goal boundary or proposal logs … into model context". The go answered a question about the transition archive, so the agent asked whether stripped goal cases could go to the Mac for local-only training. The owner answered "Keep them on Orin".
+  - **So no goal case, proposal or model input built from one leaves the Orin.** The archive keeps them there.
+  - **Off the Orin, training uses only the stripped transition export** (T-11, R12), which the spec already plans to move off the device.
+  - **The goal planner's own evaluation stays on the Orin.** That is `goal_replay` on a `cand-*` slot in the T-9 window (step 5).
 - **What validity does not show.** Validity means a proposal is legal: catalog, role, grounding, staleness, duplicates. It does not show the goal is useful. Only a live window with `useful_outcomes` shows that, and running the model there is its own gate.
