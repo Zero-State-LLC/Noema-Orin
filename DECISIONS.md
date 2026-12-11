@@ -1275,3 +1275,31 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - the consequence shadow's offer keys change (D-137).
 - **Rollback.** Runbook 2g, from `~/backups/*.1114be6.20261211` and `~/backups/wheel-1114be6/`. The client goes back to 0.3.6 by hash. Code `1114be6` must not run with client 0.3.7.
 - **Next.** Step 3: the 24 h #355 soak, observation only. It starts with mark 0 once the client roll is done.
+
+## D-153: The owner's nine answers on the open decisions after step 2 (2026-12-11)
+
+- **What was asked.** Nine open decisions, each put to the owner with a recommendation on 2026-12-11, after step 2's deploy.
+- **The answer.** The owner's words: "Yes, all nine". Each recommendation below is now the decision.
+
+1. **CW-3's M2 target is re-derived, and #422 closes.**
+   - **The new target.** M2, counting late WAITs (`late_waits`), reaches at least 98% of cycles. M1's limit still applies: no fleet Controller holds a cycle past twice `NOEMA_CYCLE_WAIT_MIN_SECONDS` (1,800 s at the default).
+   - **CW-3 meets it.** It reached 0.9892 and a longest hold of 1,064 s.
+   - **Why 100% was dropped.** Every one of CW-3's holdout cycles committed anyway, so a holdout measures nothing that holds the clock. M1's hold limit does that.
+   - **Cycle 24752.** Its holdout (m02) stays `NOT_COMPUTABLE` unless the pattern recurs.
+   - The spec's success section now carries this.
+2. **The stalled receipt session is archived.** This is the one-time task `noema-cw3-after-receipt`. It had stopped on a permission prompt and opened no PR or branch. Its receipt was written by hand and merged as #482.
+3. **`noema-embed-server`'s output stays in the journal,** which caps it. Revisit only if journal history falls below a week.
+4. **The router's 5 GHz channel is pinned by the owner** to a non-DFS channel (36 to 48, or 149 to 161) before flag 1 (#470). The agent records the time when told.
+5. **The soak's verdict does not gate flag 1.** Flag 1 starts after the soak's 24 h if health is clean. Clean means:
+   - every unit is active with `NRestarts` unchanged;
+   - every Traceback is a network drop.
+
+   A role that ends `ZERO` without an observed cause gets its own #355 investigation. It does not block step 4.
+6. **Flag 1 starts without waiting for the owner,** as soon as the soak's last reading is in. It is still attended: an agent session starts it and watches its stop rules. D-140 approved the flag.
+7. **The order after flag 1's window.** T-9's window comes first (1 to 2 h, residents paused), then #337's native run (up to 24 h), then flag 2.
+   - **The runbook's order is swapped.** It had the native run first.
+   - **Why the swap is safe.** Neither step depends on the other. The native run needs only flag 1 on, and T-9's window ends by restarting only what it paused.
+   - **What it gains.** The native run then runs its 24 h unbroken.
+   - **The finalist swap stays its own later step.**
+8. **Noema#1160 has its follow-up.** It went to the engine owners, outside this repo, as comment 7606331093. It carries CW-3's before and after numbers and asks whether a cycle about every 16 minutes (median 993 s) is acceptable for the live world.
+9. **T-11's export on live data is deferred** until after the four v1 flags, and so is moving its file off the Orin. Nothing in steps 4 and 5 needs it.

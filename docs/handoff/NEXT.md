@@ -13,8 +13,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 | 1. Finish CW-3 | **Done (D-150).** The rule ran its 24 h and stays on; [after receipt](../evidence/CYCLE-WAIT-AFTER-2026-12-10.md) | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
 | 2. Deploy `main`, then client 0.3.7 | **Done (D-152), 2026-12-11.** `main` at `f32200e` (package `b7b4ce40…`), flags off, then 0.3.7 on m01, then on the rest; [receipt](../evidence/DEPLOY-f32200e-2026-12-11.md) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
 | 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | **Started 2026-12-11T01:09:21Z** (mark 0); reading 1 at +1.5 h, then every 3 h or shorter | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
-| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | After step 3 | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
-| 5. Qualification inputs, then the bundle | The T-9 bake-off batch, in a gap between step-4 windows. T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
+| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | Flag 1: when the soak's 24 h end (about 2026-12-12T01:09Z), if health is clean; the soak's verdict does not gate it, and it does not wait for the owner (D-153) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
+| 5. Qualification inputs, then the bundle | The T-9 bake-off batch, right after flag 1's window and before #337's native run (D-153). T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
 **Steps 1 to 3: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
 - the pre-checks;
@@ -57,7 +57,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **Wi-Fi stays.** The owner said "Keep Wi-Fi".
 - **Applied on 2026-12-10, no restarts.** At 07:33:46Z the system journal moved from RAM to the NVMe; at 07:34:13Z Wi-Fi was set to retry forever.
 - **Step 2 (2d) also** sends llama-server's output to a file, stops the syslog copy, and compresses the old 4.3 GB syslog to about 410 MB (owner: "Yes, compress it").
-- **Still open:** the AP's channel, on the owner's router.
+- **The AP's channel (D-153).** The owner pins 5 GHz to a non-DFS channel (36 to 48, or 149 to 161) on their router before flag 1. The agent records the time when told.
 
 **Unit logs are files.** The residents and `maint` log to `~/noema-players/logs/<unit>.log`, not the journal. [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines) now counts from those files: its `journalctl` checks would always have read 0.
 
@@ -82,6 +82,14 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
    - **Until it ships.** It reaches the Orin with step 2. Until then, read every count that goes into a receipt twice, and run one reader at a time: each holds about 1.9 GB (runbook 1d).
 
 8. **Done in the runbook: step 2 downloads nothing on the Orin.** `pip install .` there would have fetched an unpinned setuptools from PyPI, because the venv has none. So 2c now builds the wheels for `1114be6` and `D` on the Mac from uv's cache only (`--offline`), and checks each one's package digest. Tested: they give `631157c5…` and `b7b4ce40…`. The Orin then installs with `--no-index`, and 2g's rollback installs the `1114be6` wheel the same way.
+
+**Owner answers of 2026-12-11 (D-153).** The owner's words: "Yes, all nine".
+- **#422.** M2 is re-derived to at least 98% counting late WAITs, and #422 closes.
+- **Flag 1.** It starts when the soak ends, on clean health, without waiting for the owner. The soak's verdict does not gate it.
+- **The order after flag 1.** T-9, then #337's native run, then flag 2.
+- **The owner's router.** The owner pins its 5 GHz channel before flag 1.
+- **Unchanged or deferred.** The embed server's log stays in the journal. T-11's live export waits until after flag 4.
+- **Done.** The stalled receipt session is archived, and Noema#1160 has its follow-up.
 
 **Owner decisions this phase needs: all answered 2026-12-09 (D-140).** The owner's words: "Yes, approve all seven".
 1. **Each v1 flag, scheduler first (step 4).** Approved, one at a time, each after the previous one's 24 h window. The exact procedure is [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md): override files, rolling restart, readings, stop rules, rollback, and #337's native run after flag 1.

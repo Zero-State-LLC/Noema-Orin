@@ -5,11 +5,14 @@ The owner approved these on 2026-12-09: D-140 step 3 for the flags, and D-142 fo
 This page is the exact procedure. Nothing here has run yet.
 
 - **When.** Step 4 starts after steps 1 to 3: CW-3's after window, the deploy of `main` with client 0.3.7, and the 24 h #355 soak. That deploy carries T-13 and `receipts-summary` (#453, #454).
+  - **Flag 1 starts when the soak's 24 h end,** if health is clean: every unit active with `NRestarts` unchanged, and every Traceback a network drop, told apart as in "Telling a network drop from a raise" below.
+  - **The soak's verdict does not gate it.** An unexplained `ZERO` gets its own #355 investigation.
+  - **It does not wait for the owner.** An agent session starts it and watches its stop rules (D-153).
 - **One change at a time.** Each flag gets its own 24 h window. No window overlaps another, and nothing else changes during one.
 - **Order:**
   1. flag 1, the scheduler;
-  2. #337's native run;
-  3. the T-9 window ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md));
+  2. the T-9 window ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md));
+  3. #337's native run, so its 24 h run unbroken (D-153 swapped these two; neither depends on the other);
   4. flag 2, local reflection;
   5. flag 3, the goal planner;
   6. flag 4, grounded speech.
