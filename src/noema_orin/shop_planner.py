@@ -749,6 +749,44 @@ def _missing_cohort_archetype(world_map) -> str | None:
     return None
 
 
+# A shared treasury level older than this many world sequences is not used (~30 min at the 2026-12-10 rate of
+# ~229 sequences an hour). The quartermaster, which sees the vault, writes a fresh level every turn it runs.
+ORG_VAULT_MAX_AGE = 120
+
+
+def org_treasury(canonical: dict[str, Any], org_id: str | None, world_map=None) -> dict:
+    """The org's treasury as this observation shows it, else the level another member saw recently (#355).
+
+    The engine shows an org's treasury to some members only. On 2026-12-10 m02 (a member) saw the home org's
+    vault at 8..64 storage on every turn, while m01 (its founder) and m05 (its notice holder) never saw it,
+    though the engine lets both post contracts escrowed from it. Unknown stays empty: never post on a guess.
+    """
+    org = next((o for o in canonical.get("organizations") or []
+                if isinstance(o, dict) and o.get("org_id") == org_id), None)
+    if isinstance((org or {}).get("treasury"), dict):
+        return org["treasury"]
+    if world_map is not None and hasattr(world_map, "org_vault"):
+        seen = world_map.org_vault(org_id, canonical.get("sequence"))
+        if seen is not None:
+            return seen
+    return {}
+
+
+def org_open_contracts(canonical: dict[str, Any], org_id: str | None, world_map=None) -> list[dict]:
+    """The org's open contracts in this room, plus those any member saw open elsewhere (#355).
+
+    An observation lists only the current room's contracts, while the engine caps an org at 3 open across
+    all rooms; a refused post releases the one-shot, so an undercount would retry the refusal every turn.
+    """
+    seen = {str(c.get("contract_id")): c for c in canonical.get("open_contracts") or []
+            if isinstance(c, dict) and c.get("org_id") == org_id}
+    if world_map is not None and hasattr(world_map, "open_org_contracts"):
+        cycle = canonical.get("cycle")
+        for c in world_map.open_org_contracts(org_id, cycle if type(cycle) is int else None):
+            seen.setdefault(str(c["contract_id"]), c)
+    return list(seen.values())
+
+
 def founder_needs_exchange_visit(
     canonical: dict[str, Any],
     home_org_id: str | None,
@@ -760,18 +798,18 @@ def founder_needs_exchange_visit(
     loc = canonical.get("location") or {}
     if loc.get("room_id") == "room.civic-exchange":
         return False
-    open_org = [
-        c for c in (canonical.get("open_contracts") or [])
-        if isinstance(c, dict) and c.get("org_id") == home_org_id
-    ]
+    open_org = org_open_contracts(canonical, home_org_id, world_map)
     if len(open_org) >= 2:
         return False
-    org = next(
-        (o for o in (canonical.get("organizations") or []) if isinstance(o, dict) and o.get("org_id") == home_org_id),
-        None,
-    )
-    treasury = (org or {}).get("treasury") if isinstance((org or {}).get("treasury"), dict) else {}
-    return int(treasury.get("energy") or 0) >= 6 or int(treasury.get("storage") or 0) >= 4
+    treasury = org_treasury(canonical, home_org_id, world_map)
+    t_energy, t_storage = int(treasury.get("energy") or 0), int(treasury.get("storage") or 0)
+    open_kinds = {str(c.get("kind") or "") for c in open_org}
+    # Return only for a contract the exchange would post (step 3 of plan_civic_contract). A funded treasury
+    # alone pulled m01 back to an exchange with nothing to post, and out again (#355, S24).
+    craft = ("CRAFT_ITEM" not in open_kinds and (t_energy >= 6 or t_storage >= 4)
+             and _missing_cohort_archetype(world_map) is not None)
+    deliver = "DELIVER_LOT" not in open_kinds and t_energy >= 6
+    return craft or deliver
 
 
 _GOVERNANCE_PROFILES = frozenset({"GOVERNANCE", "PUBLISH_GOVERNANCE", "ORG_GOVERNANCE"})
@@ -971,18 +1009,11 @@ def plan_civic_contract(
     res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
     if int(res.get("compute") or 0) < 1:
         return None
-    open_here = [
-        c for c in (canonical.get("open_contracts") or [])
-        if isinstance(c, dict) and c.get("org_id") == home_org_id
-    ]
+    open_here = org_open_contracts(canonical, home_org_id, world_map)
     if len(open_here) >= 2:
         return None
     open_kinds = {str(c.get("kind") or "") for c in open_here}
-    org = next(
-        (o for o in (canonical.get("organizations") or []) if isinstance(o, dict) and o.get("org_id") == home_org_id),
-        None,
-    )
-    treasury = (org or {}).get("treasury") if isinstance((org or {}).get("treasury"), dict) else {}
+    treasury = org_treasury(canonical, home_org_id, world_map)
     t_energy = int(treasury.get("energy") or 0)
     t_storage = int(treasury.get("storage") or 0)
 

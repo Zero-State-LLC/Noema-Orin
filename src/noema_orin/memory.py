@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS scoped_cohort_claims(scope TEXT NOT NULL, target_id T
 CREATE TABLE IF NOT EXISTS shared_work(room_id TEXT NOT NULL, action TEXT NOT NULL, target_id TEXT NOT NULL,
                                        condition INTEGER, observer_id TEXT, seen_seq INTEGER NOT NULL,
                                        PRIMARY KEY(room_id, action, target_id));
+CREATE TABLE IF NOT EXISTS org_vaults(org_id TEXT PRIMARY KEY, storage INTEGER, energy INTEGER, observer_id TEXT,
+                                      seen_seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS org_contracts(contract_id TEXT PRIMARY KEY, org_id TEXT NOT NULL, room_id TEXT NOT NULL,
+                                         kind TEXT, expires_cycle INTEGER, seen_seq INTEGER NOT NULL);
 """
 
 
@@ -754,6 +758,68 @@ class WorldMap(_Closable):
                 continue
             out[tid] = {"member": mem, "action": act, "claimed_seq": cseq, "expires_seq": eseq}
         return out
+
+    def observe_org_vaults(self, observer_id: str | None, canonical: dict) -> int:
+        """#355: record each org treasury this Player can see. The engine shows an org's treasury to some
+        members only, so the founder and notice holder read the level another member saw (`org_vault`)."""
+        if not isinstance(canonical, dict) or type(canonical.get("sequence")) is not int:
+            return 0
+        seq, rows = canonical["sequence"], []
+        for org in canonical.get("organizations") or []:
+            if not isinstance(org, dict) or not org.get("org_id") or not isinstance(org.get("treasury"), dict):
+                continue
+            levels = [org["treasury"].get(k) for k in ("storage", "energy")]
+            levels = [int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in levels]
+            if any(v is not None for v in levels):
+                rows.append((str(org["org_id"]), *levels, str(observer_id or ""), seq))
+        if rows:
+            with self.db:
+                # A late writer holding an older observation never replaces a newer level.
+                self.db.executemany(
+                    "INSERT INTO org_vaults(org_id, storage, energy, observer_id, seen_seq) VALUES (?,?,?,?,?) "
+                    "ON CONFLICT(org_id) DO UPDATE SET storage=excluded.storage, energy=excluded.energy, "
+                    "observer_id=excluded.observer_id, seen_seq=excluded.seen_seq "
+                    "WHERE excluded.seen_seq >= org_vaults.seen_seq", rows)
+        return len(rows)
+
+    def org_vault(self, org_id: str | None, current_seq: int | None, *, max_age: int | None = None) -> dict | None:
+        """The last treasury level any member saw for `org_id`, if seen within `max_age` world sequences."""
+        from .shop_planner import ORG_VAULT_MAX_AGE
+
+        if not org_id or type(current_seq) is not int:
+            return None
+        row = self.db.execute("SELECT storage, energy, seen_seq FROM org_vaults WHERE org_id=?", (org_id,)).fetchone()
+        if row is None or current_seq - int(row[2]) > (ORG_VAULT_MAX_AGE if max_age is None else max_age):
+            return None
+        return {k: v for k, v in (("storage", row[0]), ("energy", row[1])) if v is not None}
+
+    def observe_org_contracts(self, room_id: str | None, canonical: dict) -> int:
+        """#355: an observation lists only this room's open contracts, but the engine caps an org's open
+        contracts across all rooms. Replace this room's rows with what it lists now."""
+        if not room_id or not isinstance(canonical, dict) or not isinstance(canonical.get("open_contracts"), list):
+            return 0  # a stripped view (no contract list) neither adds nor clears anything
+        seq = int(canonical.get("sequence") or 0)
+        rows = []
+        for c in canonical["open_contracts"]:
+            if isinstance(c, dict) and c.get("contract_id") and c.get("org_id"):
+                exp = c.get("expires_cycle")
+                rows.append((str(c["contract_id"]), str(c["org_id"]), room_id, str(c.get("kind") or ""),
+                             int(exp) if isinstance(exp, (int, float)) and not isinstance(exp, bool) else None, seq))
+        with self.db:
+            self.db.execute("DELETE FROM org_contracts WHERE room_id=?", (room_id,))
+            if rows:
+                self.db.executemany("INSERT OR REPLACE INTO org_contracts VALUES (?,?,?,?,?,?)", rows)
+        return len(rows)
+
+    def open_org_contracts(self, org_id: str | None, current_cycle: int | None) -> list[dict]:
+        """Open contracts any member last saw for `org_id`, in any room, not yet past their expiry cycle."""
+        if not org_id:
+            return []
+        rows = self.db.execute("SELECT contract_id, room_id, kind, expires_cycle FROM org_contracts WHERE org_id=? "
+                               "ORDER BY contract_id", (org_id,)).fetchall()
+        return [{"contract_id": cid, "org_id": org_id, "room_id": room, "kind": kind, "expires_cycle": exp}
+                for cid, room, kind, exp in rows
+                if exp is None or type(current_cycle) is not int or exp > current_cycle]
 
     def observe_shared_work(self, room_id: str | None, observer_id: str | None, canonical: dict) -> int:
         """Record damaged public infrastructure and remediable scars from any cohort observer (T2/#156)."""

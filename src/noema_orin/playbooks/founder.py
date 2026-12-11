@@ -125,15 +125,10 @@ def run_founder_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
         # anywhere when org open_contracts are already saturated (>= 2), compute < 1, or unfunded.
         if home_id and ctx.room_id != "room.civic-exchange":
             res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
-            open_org = [
-                c for c in (canonical.get("open_contracts") or [])
-                if isinstance(c, dict) and c.get("org_id") == home_id
-            ]
-            org = next(
-                (o for o in (canonical.get("organizations") or []) if isinstance(o, dict) and o.get("org_id") == home_id),
-                None,
-            )
-            treasury = (org or {}).get("treasury") if isinstance((org or {}).get("treasury"), dict) else {}
+            from ..shop_planner import org_open_contracts, org_treasury
+
+            open_org = org_open_contracts(canonical, home_id, wm)
+            treasury = org_treasury(canonical, home_id, wm)
             funded = int(treasury.get("storage") or 0) >= 2 or int(treasury.get("energy") or 0) >= 6
             if int(res.get("compute") or 0) >= 1 and len(open_org) < 2 and funded:
                 wanted.add("CONTRACT_POST")
