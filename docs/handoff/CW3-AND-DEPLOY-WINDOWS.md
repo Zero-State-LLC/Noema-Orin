@@ -185,8 +185,9 @@ diff -rq ~/noema-orin-src ~/backups/noema-orin-src.1114be6.$S && diff -rq "$PKG"
 
 ```bash
 # on the Mac, with W and D from 2a. Expect the old digest, then the new one
-for t in old new; do
-  mkdir -p $W/whl-$t && (cd $W/$t && uv build --wheel --offline --out-dir $W/whl-$t . > $W/build-$t.log 2>&1) || { tail $W/build-$t.log; break; }
+for t in old new; do   # build from a copy, so $W/new stays exactly git's tree for the rsync below
+  rm -rf $W/b-$t && cp -R $W/$t $W/b-$t
+  mkdir -p $W/whl-$t && (cd $W/b-$t && uv build --wheel --offline --out-dir $W/whl-$t . > $W/build-$t.log 2>&1) || { tail $W/build-$t.log; break; }
   rm -rf $W/chk && mkdir $W/chk && (cd $W/chk && unzip -q $W/whl-$t/noema_orin-*.whl && cd noema_orin \
     && find . -type f \( -name '*.py' -o -name '*.js' -o -name '*.html' -o -name '*.css' \) | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
 done
@@ -206,7 +207,8 @@ Then rerun 2a's digest on the Orin. It must now equal the "new" digest.
 **2d. Restart (on the Orin).**
 
 **First, llama-server's output off the journal (#470, D-148).**
-- **Why.** llama-server writes about 1,400 INFO lines a minute to the journal. `ForwardToSyslog=yes` then copies them to `/var/log/syslog`, which has never rotated because `logrotate` is not installed (4.3 GB on 2026-12-10).
+- **Why.** A llama-server binary writes about 1,400 INFO lines a minute to the journal. `ForwardToSyslog=yes` then copies them to `/var/log/syslog`, which has never rotated because `logrotate` is not installed (4.3 GB on 2026-12-10).
+- **Which server it is (found at the deploy, 2026-12-11).** The flood comes from `noema-embed-server` (identifier `llama-server`, the same binary), not from `noema-llama-server`, which is quiet. So the drop-in below moves only the quiet server's output. The journald drop-in is what stops the syslog copy. The embed server's lines stay in the journal, which journald caps by itself.
 - **The change.** A drop-in sends llama-server's output to `~/noema-players/logs/llama-server.log`, which `noema-logrotate` already rotates (8 MB × 5). A journald drop-in stops the syslog copy.
 - **Order.** Both restart something, so they run here, before the residents roll.
 - **Out of the repo.** The llama-server unit itself is not in the repo (`~/.config/systemd/user/noema-llama-server.service`); the drop-in is the only change to it.
@@ -219,7 +221,8 @@ sleep 2; PID=$(systemctl --user show -p MainPID --value noema-llama-server)   # 
 P=$(until ss -ltnp | grep -q "pid=$PID,"; do sleep 5; done; ss -ltnp | grep "pid=$PID," | awk '{print $4}' | sed 's/.*://' | head -1)
 until curl -sf "localhost:$P/health" > /dev/null; do sleep 5; done; echo llama-ready
 sudo mkdir -p /etc/systemd/journald.conf.d
-printf '[Journal]\nStorage=persistent\nForwardToSyslog=no\n' | sudo tee /etc/systemd/journald.conf.d/noema.conf > /dev/null
+printf '[Journal]\nStorage=persistent\nForwardToSyslog=no\n' | sudo tee /etc/systemd/journald.conf.d/zz-noema.conf > /dev/null   # zz-: sorts after rsyslog's /usr/lib/.../syslog.conf
+systemd-analyze cat-config systemd/journald.conf | grep '^ForwardToSyslog' | tail -1   # must print ForwardToSyslog=no
 sudo systemctl restart systemd-journald
 ```
 
@@ -237,8 +240,9 @@ sudo nice -n 19 ionice -c3 zstd -q -T2 --rm $N && sudo zstd -q -t $N.zst && ls -
 
 Checked when all of these hold:
 - `llama-ready` printed. The drop-in passed `systemd-analyze --user verify`, and the port-and-health lookup was tried read-only on the Orin on 2026-12-10;
-- `journalctl -t llama-server --since -1min | wc -l` is about 0;
-- `~/noema-players/logs/llama-server.log` grows;
+- the last `ForwardToSyslog` in `systemd-analyze cat-config systemd/journald.conf` is `no`. rsyslog ships `/usr/lib/systemd/journald.conf.d/syslog.conf` with `ForwardToSyslog=yes`. Drop-ins apply in filename order across directories, so a file named `noema.conf` loses to it. That happened at the 2026-12-11 deploy, until the file was renamed `zz-noema.conf`;
+- `journalctl --user -u noema-llama-server --since -1min` is about 0 lines (the `llama-server` identifier also covers the embed server's flood, which stays);
+- `~/noema-players/logs/llama-server.log` exists. After the 2026-12-11 restart it held 846 bytes and did not grow over the next minutes;
 - `/var/log/syslog`, if rsyslog recreated it, stays the same size over a minute;
 - `zstd -t` passed, and `$N.zst` is about 410 MB.
 
@@ -318,7 +322,7 @@ systemctl --user restart noema-dashboard
 cd ~/noema-orin-src && nohup deploy/rolling-restart.sh --apply > ~/backups/rolling-restart.rollback.$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 < /dev/null &
 ```
 
-**The log change, if it alone misbehaves:** `rm ~/.config/systemd/user/noema-llama-server.service.d/log-file.conf && systemctl --user daemon-reload && systemctl --user restart noema-llama-server`, then `sudo rm /etc/systemd/journald.conf.d/noema.conf && sudo systemctl restart systemd-journald`. The journal stays on the NVMe either way.
+**The log change, if it alone misbehaves:** `rm ~/.config/systemd/user/noema-llama-server.service.d/log-file.conf && systemctl --user daemon-reload && systemctl --user restart noema-llama-server`, then `sudo rm /etc/systemd/journald.conf.d/zz-noema.conf && sudo systemctl restart systemd-journald`. The journal stays on the NVMe either way.
 
 Roll back the client alone if only 2e failed. Code `1114be6` must not run with client 0.3.7.
 
