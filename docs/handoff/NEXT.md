@@ -83,6 +83,15 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 8. **Done in the runbook: step 2 downloads nothing on the Orin.** `pip install .` there would have fetched an unpinned setuptools from PyPI, because the venv has none. So 2c now builds the wheels for `1114be6` and `D` on the Mac from uv's cache only (`--offline`), and checks each one's package digest. Tested: they give `631157c5…` and `b7b4ce40…`. The Orin then installs with `--no-index`, and 2g's rollback installs the `1114be6` wheel the same way.
 
+9. **Done in source (D-154): busy-room repairs are counted.** The journal's copy of an observation used to drop any list longer than 24, so every repair in a room listing more than 24 entities went uncredited, and its repair goal never completed.
+   - **The scale.** 54 real repairs in 12 h by m03, m04 and m06.
+   - **The fix.** The copy keeps the action's own target. A replay on the Orin's real rows changed exactly those 54 scores and nothing else.
+   - **The deploy.** It changes behaviour (repair goals complete), so it waits for a slot outside every measurement window.
+   - **Still open for #355.**
+     - Scar remediation has no useful kind; that is a spec question.
+     - Residents never choose the TRADE, AGREEMENT_FORM, CONTRACT_POST and RECONSTRUCT_PUBLISH they are offered; that is a per-role investigation.
+     - Five of six residents sit at 0 to 5 energy.
+
 **Owner answers of 2026-12-11 (D-153).** The owner's words: "Yes, all nine".
 - **#422.** M2 is re-derived to at least 98% counting late WAITs, and #422 closes.
 - **Flag 1.** It starts when the soak ends, on clean health, without waiting for the owner. The soak's verdict does not gate it.
