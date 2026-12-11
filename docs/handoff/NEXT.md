@@ -112,7 +112,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
        - **Readings so far (`~/backups/soak-355-r2/`).** Readings 1 to 5 run to 18:55Z. Reading 6 ran 18:55 to 21:15:55Z.
          - **The counts.** Every window is `EXACT`. The quartermaster reads ZERO in all six.
          - **Health since mark 0.** 25 Tracebacks, all 1011 keepalive network drops, and 0 restarts.
-         - **Still to do.** Readings 7 and 8 have no scheduled task, so take them by hand: the last at the soak's end, about 2026-12-12T03:55Z, then the close. A longer window stays `EXACT` for m02, at about 25 settled rows an hour.
+         - **Scheduled (owner: "Yes, schedule it").** The task `noema-soak-355-close` runs once on the owner's Mac at 2026-12-12T03:56Z, while the app is open; if the app is closed then, it runs at the next launch. It takes reading 7, the last, from 21:15:55Z to the end. Then it writes `docs/evidence/SOAK-355-2026-12-12.md`, opens a docs PR (no merge), and comments on #355. It is read-only on the Orin. Do not take reading 7 by hand: the task stops if `mark-7.json` exists. At about 25 settled rows an hour, the window stays `EXACT` for m02.
      - Five of six residents sit at 0 to 5 energy.
      - **Most refusals came on an observation that said yes** (same note, fleet-wide since mark 0). 255 of the fleet's 294 refusals, 3.5% of all turns, were HARVEST, REPAIR or SUPPLY that the pre-action observation showed would pass. Each decision uses the previous command's observation, at least one cooldown (56 s for m02) old. The fix, not built, is to observe again before those verbs. It changes behaviour and load, so it waits with the other options.
 10. **Done in source (D-155): the founder and speaker can post civic contracts.**
