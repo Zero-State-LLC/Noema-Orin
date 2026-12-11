@@ -1,6 +1,6 @@
 # Next work — v1 work order and CW-3 rollout
 
-Updated 2026-12-09. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
+Updated 2026-12-11. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
 ## Next phase: the plan from the board (2026-12-09)
 
@@ -10,7 +10,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 | Step | What | Issues | Starts | Gate | Done when |
 |---|---|---|---|---|---|
-| 1. Finish CW-3 | Merge the before reading, turn the rule on, run the 24 h after window, apply the stop rule | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
+| 1. Finish CW-3 | **Done (D-150).** The rule ran its 24 h and stays on; [after receipt](../evidence/CYCLE-WAIT-AFTER-2026-12-10.md) | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
 | 2. Deploy `main`, then client 0.3.7 | A flags-off deploy of #434, #436, #440, #443 and whatever else has merged by then; then 0.3.7 on one unit, then on the rest (item 8) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
 | 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | Right after step 2 | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
 | 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | After step 3 | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
@@ -25,7 +25,18 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - client 0.3.7, pinned by hash, on m01 first;
 - every rollback.
 
-**Watch out during CW-3.** The deployed kiosk's inference-mode toggle drops other overrides. #434 fixes this, but only from step 2. Every reading rechecks the flag line.
+**CW-3 is done: the rule stays on (D-150, 2026-12-11).** The [after receipt](../evidence/CYCLE-WAIT-AFTER-2026-12-10.md) (`TELEMETRY`) reads 2026-12-09T23:33Z to 2026-12-10T23:33Z, with 24 Wi-Fi spans (13,052 s) excluded.
+- **M1.** 94 cycles committed, against 0 before. Cycle 24670 committed at 23:44:18Z, after about 30 h. After it, no cycle was held longer than 1,064 s, and the median hold was 993 s.
+- **M2.** 0.9677, or 0.9892 counting late WAITs. It misses its 100% target by one holdout that late WAITs do not explain, 24752 (m02). A holdout cycle committed anyway, so none held the clock.
+- **M3.** 101 RECHARGE and 343 HARVEST accepted, against 0 and 0.
+- **M4.** Forced WAITs were 0.69% of turns, all m04's, and there was no displaced role work.
+- **The stop rule.** It never tripped on a raise. All 30 Tracebacks were network drops (D-147, D-149), and no unit restarted.
+- **m04.** It still INSPECTs (78% of its turns) but no longer holds the clock. #436's fix (#426) ships with step 2.
+- **Rollback.** Runbook 1e stays available at any time.
+
+**T-9's two downloads are done (2026-12-10, 23:41–23:55Z).** Both files are in `~/models/cand/` on the Orin and match their pinned sizes and sha256 (receipt on #402). Nothing has loaded them; the bake-off window waits for its gap in step 5.
+
+**Watch out until step 2.** The deployed kiosk's inference-mode toggle drops other overrides, including the CW-3 line. #434 fixes this, but only from step 2.
 
 **CW-3's +6 h reading (2026-12-10T05:33Z): kept on by the owner.**
 - **The readings.** 22 cycles were committed, 88 per 24 h; before CW-3 it was 0. The displaced share was 0.0.

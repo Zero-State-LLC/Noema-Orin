@@ -1211,3 +1211,25 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Not proven.** Moves also happened on channel 161, at 03:54Z and 04:03Z.
   - **Whose call.** The channel is set on the owner's router, after 23:33Z (D-148).
 - **Live effect.** None. CW-3 stays as it was, on since 2026-12-09T23:25Z.
+
+## D-150: CW-3 is done; the cycle-wait rule stays on (2026-12-11)
+
+- **The step.** CW-3 (#425), as specified and pre-authorized (D-135). `NOEMA_CYCLE_WAIT=1` went into both override files with one rolling restart on 2026-12-09 at 23:25:14Z. Then came a 24 h after window, 2026-12-09T23:33Z to 2026-12-10T23:33Z, with the stop rule applied at every reading.
+- **The result (`TELEMETRY`, [receipt](docs/evidence/CYCLE-WAIT-AFTER-2026-12-10.md)).** With 24 Wi-Fi spans excluded (13,052 s, D-147, D-149):
+  - **M1.** 94 cycles committed, against 0 before. After 24670, the longest hold was 1,064 s and the median 993 s, inside the 1,800 s bound.
+  - **M2.** 0.9677, or 0.9892 counting late WAITs (`INFERRED`).
+  - **M3.** 101 RECHARGE and 343 HARVEST accepted, against 0 and 0.
+  - **M4.** Forced WAITs were 0.69% of turns, all m04's. There was no displaced role work.
+  - **Restarts.** No unit restarted. All 30 Tracebacks were network drops.
+- **Against R5's starting thresholds.** Every threshold is met except M2's 100%.
+  - The three holdouts are 24711, 24752 and 24755. Each cycle committed without one member's WAIT, so none held the clock.
+  - Late WAITs explain two of them. The third, 24752 (m02, SUPPLY then HARVEST), is `NOT_COMPUTABLE` from the logs.
+  - R5 re-derives its thresholds after the first window. M2's holdouts are not a stop and not a cost.
+- **The decision.** The rule stays on, as specified, and #425 closes with this receipt (runbook 1f). The stop rule never tripped on a raise, displaced role work was 0, and the owner did not say stop.
+- **Rollback.** Rollback stays available at any time: runbook 1e sets the flag to `0`, then runs one rolling restart.
+- **Recorded along the way.**
+  - **A memory squeeze.** At 20:41–20:46Z I ran two readers at once. That squeezed the Orin's memory, with no restart or OOM kill. It now runs one reader at a time (runbook 1d).
+  - **A reader race.** A reader that raced a log rotation undercounted. #479 fixes it, and every count in the receipt was read twice.
+  - **A scheduled run that stopped.** The after-receipt task stopped at a permission prompt, so the attended session wrote the receipt.
+- **Live effect.** None from this decision. The rule was already on, and it stays as it was.
+- **Next.** Step 2: deploy `main` (b7b4ce40… expected at `8bff15b`), then client 0.3.7. That deploy carries #436 (m04's INSPECT loop, #426) and #479.
