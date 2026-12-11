@@ -32,7 +32,7 @@ def observed_needs(canonical: dict) -> dict[str, list[str]]:
     if isinstance(resources, dict):
         low = [k for k in ("energy", "compute")
                if _number(resources.get(k)) is not None and resources[k] < 2]
-        # Engine storage is free hold capacity (16 means empty), not cargo.
+        # Engine storage is free hold capacity (STORAGE_CAPACITY, 16, means empty), not cargo (engine_rules).
         storage = _number(resources.get("storage"))
         if storage is not None and storage >= 14:
             low.append("storage")

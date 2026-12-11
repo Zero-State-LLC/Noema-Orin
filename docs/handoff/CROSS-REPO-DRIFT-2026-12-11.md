@@ -96,7 +96,11 @@ Risk means the chance that the drift changes what Noema-Orin does or claims, wei
 ## Fixes, in the order suggested
 
 None of these was done in the report's own pass. Each item says when it was done since.
-1. **Row 1.** Re-read the five engine files, correct FACTS.md:44–45 and the D-102 docstring, add engine commit pins to the copied rules, and decide on the REFINE and CONVERT filters.
+1. **Row 1.** Re-read the five engine files, correct FACTS.md:44–45 and the D-102 docstring, add engine commit pins to the copied rules, and decide on the REFINE and CONVERT filters. **Done in source (D-160):**
+   - Every copied rule is in `engine_rules.py`, pinned to `acfac76f`.
+   - The REFINE and CONVERT filters are retired, because the engine's `available` is now exact.
+   - FACTS.md:16, :44 and :45 are corrected.
+   - Deploying it waits for a gap between measurement windows.
 2. **Row 2.** Move `route-candidate.yml` to v0.3.7. **Done (D-159):** it pins `7c9cae9e`, and `tests/test_ci_workflow.py` now holds both workflows to one pin.
 3. **Row 6.** Confirm #337's state. **Done (D-159):** #337 was auto-closed by a keyword in #456's body and is reopened. Specs' citation of #336 as open is unchanged; changing it needs the owner's approval to post there.
 4. **Rows 13 and 14.** Fix FACTS.md:33 and the README client lines. **Done (D-159).**

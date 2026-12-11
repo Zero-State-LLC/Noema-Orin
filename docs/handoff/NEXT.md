@@ -67,7 +67,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **D-159.** The route-candidate gate qualifies on client 0.3.7, the Orin's client. A test now holds it to `ci.yml`'s pin.
 - **#337 is reopened.** A keyword in #456's body had auto-closed it, against D-124.
 
-Still to do: the copied engine rules (row 1), and freezing and labelling the Specs pin (rows 3 and 4, the owner's choice).
+- **D-160 (row 1, done in source).** Copied engine rules now live in `engine_rules.py`, pinned to Noema `acfac76f`. The adapter's REFINE and CONVERT checks are retired, because the engine's `available` is exact since Noema #990.
+  - **No live effect expected.** None of 4,090 recent turns carried items or a rig, or chose REFINE or CONVERT.
+  - **Deploy.** It ships with the next deploy of `main`, in a gap between measurement windows, never during the soak or a flag window.
+
+Still to do: freezing and labelling the Specs pin (rows 3 and 4, the owner's choice).
 
 **Training a Noema model is held (D-158).** The owner said "go", then "Keep them on Orin" for goal-planner cases, then "Hold training" after the [brief](TRAINING-BRIEF.md). The only data that may leave the Orin, the stripped transition export, would train a model that mostly copies the playbooks. Since 19:21Z the hourly archive timer also keeps every goal-boundary and proposal line ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md#update-the-goal-planners-capped-logs-d-158-1916-to-1921z)). Nothing is exported, downloaded or trained. Revisit when O-2 is ruled and D-138 lifted, when llama.cpp's LoRA training lands, or when the v1 flags produce proposals worth learning from.
 

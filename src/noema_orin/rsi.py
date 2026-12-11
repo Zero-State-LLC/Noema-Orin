@@ -16,8 +16,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
-# Deep Time fossilization horizon in NOEMA (deep-time.ts: 40 cycles).
-DEEP_TIME_EPOCH_CYCLES = 40
+# Deep Time fossilization horizon in NOEMA (deep-time.ts:276).
+from .engine_rules import DEEP_TIME_EPOCH_CYCLES
 # RFC-0144 §1: each Agent Player may hold up to 2 active focus tracks.
 ACTIVE_FOCUS_CAP = 2
 

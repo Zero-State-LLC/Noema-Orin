@@ -7,6 +7,11 @@ hold". The repeat triggered a loop break, which can't MOVE at energy 1 and fell 
 Three refusals tripped the client's circuit breaker within the session's first 3 minutes, 108 sessions in a row:
 231 refused CONVERTs and 109 refused LOOKs, 340 of the fleet's 3,580 labelled turns since 09:07Z. Replayed through
 this code with m02's own memory and knobs, the same 326 observations give 326 WAITs (they refuel it).
+
+D-160: the material half of D-100 is now the engine's. Noema #990 (1d8b3f61) made CONVERT's `available` check the
+reconciled lots (compute: 2 SILICA_CELL; power: 2 SILICA_CELL or 3 unreserved cargo, actions.ts:5966-6005 at
+ENGINE_PIN), so the adapter trusts `available` and no longer re-counts the hold. The fixtures below mark a CONVERT the
+hold can't feed unavailable, as the engine does now. The loop-break half of D-100 is unchanged.
 """
 from __future__ import annotations
 
@@ -20,47 +25,39 @@ CONVERT_COMPUTE = {"action": "CONVERT", "available": True, "cmd": "convert compu
                    "requires": {"energy": 1}, "verb": "COMMIT"}
 CONVERT_POWER = {**CONVERT_COMPUTE, "cmd": "convert power", "convert_mode": "power", "label": "Convert cargo to power",
                  "requires": {"compute": 1}}
+CONVERT_COMPUTE_NO_SILICA = {**CONVERT_COMPUTE, "available": False,
+                             "reason": "Requires energy 1, 2 SILICA_CELL, and compute < 64."}
 STUCK = {"attention": 0, "compute": 61, "energy": 1, "influence": 40, "storage": 0}
 SALVAGE = [{"amount": 35, "grade": "SOUND", "material": "SALVAGE_COMPOSITE", "origin_room_id": "room.civic-exchange"}]
 
 
 def _canonical(lots, resources=None, affordances=None):
+    """The engine marks compute CONVERT available only with 2 SILICA_CELL in the reconciled lots."""
+    silica = sum(int(lot.get("amount") or 0) for lot in lots if lot.get("material") == "SILICA_CELL")
+    convert = CONVERT_COMPUTE if silica >= 2 else CONVERT_COMPUTE_NO_SILICA
     return {"resources": dict(resources or STUCK), "material_lots": lots,
-            "affordances": list(affordances or [CONVERT_COMPUTE, {"action": "WAIT", "available": True}]),
+            "affordances": list(affordances or [convert, {"action": "WAIT", "available": True}]),
             "location": {"room_id": "room.relay-quarter", "exits": [
                 {"direction": "south", "to_room_id": "room.civic-exchange"}]}}
 
 
-class ConvertNeedsMaterial(unittest.TestCase):
-    def test_compute_without_silica_is_not_offered(self):
-        from noema_orin.orin_adapter import _convert_has_material
+class ConvertFollowsTheEngine(unittest.TestCase):
+    def _menu(self, canonical):
+        from noema_orin.orin_adapter import _options
+        from noema_orin.roles import role_for
 
-        self.assertFalse(_convert_has_material(CONVERT_COMPUTE, _canonical(SALVAGE)))
-        self.assertFalse(_convert_has_material(CONVERT_COMPUTE, _canonical([])))
-        one = [{"amount": 1, "grade": "SOUND", "material": "SILICA_CELL"}] + SALVAGE
-        self.assertFalse(_convert_has_material(CONVERT_COMPUTE, _canonical(one)))
+        return [o["action"] for o in _options(canonical, frozenset(role_for("quartermaster")["allow"]))]
 
-    def test_compute_with_two_silica_is_offered(self):
-        from noema_orin.orin_adapter import _convert_has_material
+    def test_available_convert_is_offered_without_a_hold_check(self):
+        for convert in (CONVERT_COMPUTE, CONVERT_POWER):
+            canonical = _canonical(SALVAGE, affordances=[convert, {"action": "WAIT", "available": True}])
+            self.assertEqual(self._menu(canonical), ["CONVERT", "WAIT"], convert["convert_mode"])
 
-        two = [{"amount": 1, "grade": "SOUND", "material": "SILICA_CELL"},
-               {"amount": 1, "grade": "WORN", "material": "SILICA_CELL"}] + SALVAGE
-        self.assertTrue(_convert_has_material(CONVERT_COMPUTE, _canonical(two)))
-
-    def test_mode_read_from_cmd_when_the_field_is_missing(self):
-        from noema_orin.orin_adapter import _convert_has_material
-
-        raw = {k: v for k, v in CONVERT_COMPUTE.items() if k != "convert_mode"}
-        self.assertFalse(_convert_has_material(raw, _canonical(SALVAGE)))
-
-    def test_power_and_unknowns_stay_on_offer(self):
-        from noema_orin.orin_adapter import _convert_has_material
-
-        self.assertTrue(_convert_has_material(CONVERT_POWER, _canonical(SALVAGE)), "power can burn 3 untyped cargo")
-        self.assertTrue(_convert_has_material(CONVERT_COMPUTE, {"resources": dict(STUCK)}), "no lot list observed")
-        self.assertTrue(_convert_has_material(CONVERT_COMPUTE, _canonical([{"material": "SILICA_CELL"}])))
-        self.assertTrue(_convert_has_material({**CONVERT_COMPUTE, "convert_mode": "?", "cmd": "convert"},
-                                              _canonical(SALVAGE)))
+    def test_unavailable_convert_is_dropped(self):
+        for convert in (CONVERT_COMPUTE, CONVERT_POWER):
+            refused = {**convert, "available": False}
+            canonical = _canonical(SALVAGE, affordances=[refused, {"action": "WAIT", "available": True}])
+            self.assertEqual(self._menu(canonical), ["WAIT"], convert["convert_mode"])
 
     def test_menu_drops_the_convert_and_keeps_the_rest(self):
         from noema_orin.orin_adapter import _options
