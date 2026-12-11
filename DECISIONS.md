@@ -1442,3 +1442,18 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Watch out.** A PR body must not write "close #NNN", "fixes #NNN" or "resolves #NNN" unless it means it. Write "closing #NNN needs …" or name the issue without the verb.
   - **Not done.** Noema-Specs' ADR-0015 still cites #336 as open bounded work, though #336 closed `NOT_PLANNED`. Telling Specs needs the owner's approval to post there.
 - **Live state.** No Orin change. The gate is CI only.
+
+## D-160: Copied engine rules live in one pinned module; the adapter's REFINE and CONVERT checks are retired (2026-12-11)
+
+- **Why.** Row 1 of the cross-repo drift report, its highest risk. The adapter and FACTS.md copied engine rules from Noema source with no engine pin, and the engine had changed under three of them. Before this change the agent re-read the engine at `acfac76f` (the commit that pins the live Worker `d841ac46`, Noema #1159) and found:
+  - **REFINE** consumes exactly 2 SOUND lots (`world-actions.ts:6164`), never REFINED (Noema #990, `1d8b3f61`, 2026-11-30). REFINE is listed only when the reconciled lots hold 2 SOUND units, and `available` means it can be paid for (`actions.ts:5802`).
+  - **CONVERT's `available`** checks the reconciled lots and the hold. Compute needs 2 SILICA_CELL. Power needs 2 SILICA_CELL or 3 unreserved cargo excluding item bulk (`actions.ts:5966-6005`).
+  - **The hold** is 16 (`construction.ts:35`), and 22 with an operational cargo rig (`items.ts:26`). The adapter's comments said a rig "adds 8", and its tests said 24. Item bulk is not material cargo (`items.ts:211-219`). WAIT burns material cargo only, and only while energy is below 80 (`cargo.ts:50-63`, `8f3c265c`).
+  - **Refusals.** `failedAction` refusals now carry `inventory`, `equipment`, `material_lots` and `lot_lines`. REFINE, CONVERT, CRAFT, trades and construction still refuse with a bare `fail` and no observation. FACTS.md:44-45 described the old engine.
+  - **Unchanged:** `harvestGrade`, the 40-cycle fossilization rule and `transport.ts`.
+- **Change.**
+  - **One pinned module.** `src/noema_orin/engine_rules.py` holds every copied value, with its engine file and line, and `ENGINE_PIN`. Covered: the hold, the rig bonus, WAIT fuel, MOVE cost, the harvest grade thresholds and the deep-time horizon. `cargo_aboard(free_storage)` is the one place for "capacity - free storage". The adapter, `strategy.py`, `institutional.py` and `rsi.py` read it, and `tests/test_engine_rules.py` fails on a bare hold of 16 in the hold rules.
+  - **Retired.** `_convert_has_material` (D-100, D-109) and `_refine_has_sound` (D-102), with their lot squaring, are removed. `_options` already drops any affordance with `available: false`, and the engine now sets it correctly for both verbs. The generic-fallback guards (D-097, D-100, D-102) stay: they still send the menu's CONVERT with its `convert_mode`, or WAIT.
+- **No live effect expected (`OBSERVED`).** A read-only aggregate on the Orin at about 19:50Z covered m01 to m06: the newest 3 segments plus each live file, 4,090 turns. None carried inventory or equipment, and none had free storage above 16, so `cargo_aboard` gives today's numbers. None chose REFINE or CONVERT.
+  - **What still does not match.** With items or a rig aboard, the hold rules overcount material cargo, and `_can_afford_move` ignores the rig's waiver. Both are documented in `engine_rules.py` and the functions' docstrings. If a resident starts carrying items, model them there.
+- **Deploy.** This ships with the next ordinary deploy of `main` under the FACTS procedure, in a gap between measurement windows. It is not deployed during the #355 soak (until about 2026-12-12T03:55Z) or any flag window.

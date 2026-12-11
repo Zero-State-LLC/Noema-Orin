@@ -10,6 +10,7 @@ import hashlib
 import json
 from typing import Any
 
+from .engine_rules import STORAGE_CAPACITY
 from .strategy import _number, _rows, observed_needs
 from .scope import _observed
 
@@ -229,7 +230,7 @@ def propose_projects(canonical: dict, role: str, traits: dict | None = None, *, 
         if kind == "REPAIR_INFRA" and not blocked:
             resources = c.get("resources") if isinstance(c.get("resources"), dict) else {}
             free_storage = _number(resources.get("storage"))
-            if free_storage is None or free_storage >= 16:
+            if free_storage is None or free_storage >= STORAGE_CAPACITY:
                 blocked = "INSUFFICIENT_MATERIAL_EVIDENCE"
         seq = assessment["sequence"]
         if seq is None:

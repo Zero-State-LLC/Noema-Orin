@@ -13,6 +13,8 @@ import urllib.request
 from contextlib import contextmanager
 from typing import NamedTuple
 
+from .engine_rules import HARVEST_REFINED_AT, HARVEST_WORN_BELOW, MOVE_BASE_COST, STORAGE_CAPACITY, cargo_aboard
+
 
 @contextmanager
 def inference_class_scope(adapter, cls: str):
@@ -680,7 +682,7 @@ class OrinAdapter:
         if not goal or _vault_storage(canonical) < TREASURY_BUILD_FLOOR or self.world_map is None:
             return None
         res = canonical.get("resources") or {}
-        aboard = 16 - res["storage"] if isinstance(res.get("storage"), (int, float)) else 0
+        aboard = cargo_aboard(res["storage"]) if isinstance(res.get("storage"), (int, float)) else 0
         if aboard >= BUILD_FUEL_CARGO:
             if here == goal or not _can_afford_move(canonical):
                 return None if here == goal else ActionProposal(action="WAIT")
@@ -944,8 +946,8 @@ class OrinAdapter:
         act = getattr(last, "action", None)
         allowed = getattr(self, "allowed", None)
         if act == "CONVERT":
-            # D-100: the generic adapter reads raw affordances, so it would send a CONVERT the hold can't feed, and
-            # without its convert_mode (D-097). Send the role menu's CONVERT, which passes both checks, or WAIT.
+            # D-100: the generic adapter reads raw affordances, so it would send a CONVERT the engine marks unavailable,
+            # and without its convert_mode (D-097). Send the role menu's CONVERT, which honours `available`, or WAIT.
             from noema_client.types import ActionProposal
 
             conv = next((o for o in _options(context.get("canonical") or {}, frozenset(allowed or ()))
@@ -962,7 +964,7 @@ class OrinAdapter:
             return ActionProposal(action="WAIT")
         if act == "REFINE" and not any(o["action"] == "REFINE" for o in _options(context.get("canonical") or {},
                                                                                frozenset(allowed or ()))):
-            # D-102: the same raw-affordance gap. A REFINE the menu hid would spend REFINED lots or be refused.
+            # D-102: the same raw-affordance gap. A REFINE the menu hid is one the engine marks unavailable.
             from noema_client.types import ActionProposal
 
             return ActionProposal(action="WAIT")
@@ -1837,7 +1839,8 @@ def _one_record_per_subject(
 def _starved_for_attention(canonical: dict, verbs: set[str]) -> bool:
     """A role verb is offered here but unaffordable for lack of a budget WAIT restores.
 
-    Engine: WAIT restores attention (+2, cap 8) and burns 1 cargo for +2 energy (cargo.ts applyCargoFuel).
+    Engine: WAIT restores attention (+2, cap 8). Below 80 energy it burns 1 unit of material cargo, never an item,
+    for +2 energy (cargo.ts:50-63 applyCargoFuel, engine_rules).
     """
     res = canonical.get("resources") or {}
     for aff in canonical.get("affordances") or []:
@@ -1881,7 +1884,7 @@ def _route_verbs(verbs) -> set[str]:
     return (v - UBIQUITOUS) or v
 SUPPLY_AMOUNT = 3  # D-047: under the engine cap of 5; spreads the vault across peers
 LOW_ENERGY = 3  # D-048: a cohort peer at or below this recorded energy with an empty hold gets cargo (WAIT fuel)
-LOW_CARGO = 6  # D-048: custodian with fewer than this aboard (16 - free) gets cargo
+LOW_CARGO = 6  # D-048: custodian with fewer than this aboard (cargo_aboard of its free storage) gets cargo
 
 
 def _can_supply(opt: dict, canonical: dict, *, world_map=None) -> tuple[bool, int]:
@@ -1965,7 +1968,7 @@ def _needs_supply(opt: dict, custodian: str | None, world_map, cohort_ids) -> bo
     pid = str(opt.get("target_id") or raw.get("player_id") or "")
     pos = world_map.position(pid) if world_map is not None and hasattr(world_map, "position") else None
     free = pos[2] if pos and isinstance(pos[2], (int, float)) else None
-    aboard = None if free is None else 16 - free
+    aboard = None if free is None else cargo_aboard(free)
     if custodian and pid.replace("player.", "", 1) == custodian:
         blocked = hasattr(world_map, "work_for") and bool(world_map.work_for(pid, need="materials"))
         return aboard is None or aboard < LOW_CARGO or blocked  # S8: its own work is waiting on materials
@@ -2003,7 +2006,7 @@ def _toward_needy_custodian(canonical: dict, custodian: str | None, world_map) -
         return None
     pos = world_map.position(f"player.{custodian}")
     blocked = hasattr(world_map, "work_for") and bool(world_map.work_for(f"player.{custodian}", need="materials"))
-    if not pos or not isinstance(pos[2], (int, float)) or (16 - pos[2] >= LOW_CARGO and not blocked):
+    if not pos or not isinstance(pos[2], (int, float)) or (cargo_aboard(pos[2]) >= LOW_CARGO and not blocked):
         return None
     loc = canonical.get("location") or {}
     here = loc.get("room_id")
@@ -2178,11 +2181,13 @@ def _offered_here(
 
 def _wait_refuels(res: dict) -> bool:
     """Engine: WAIT gives energy at energy < 2 with an empty hold (RFC-0117 amendment 1, Noema#926), at energy 0
-    with a full hold (lockout rest), or with cargo aboard (RFC-0119 cargo fuel)."""
+    with a full hold (lockout rest), or with cargo aboard (RFC-0119 cargo fuel, cargo.ts:50-63). Not modelled: the
+    engine burns material cargo only, never an item, and only while energy is below WAIT_FUEL_BELOW (engine_rules).
+    No resident has carried an item (D-160)."""
     energy, storage = res.get("energy"), res.get("storage")
     if not isinstance(energy, (int, float)) or not isinstance(storage, (int, float)):
         return True
-    return energy <= 0 or storage < 16 or energy < 2
+    return energy <= 0 or storage < STORAGE_CAPACITY or energy < 2
 
 
 class CycleWait(NamedTuple):
@@ -2271,109 +2276,26 @@ def _can_afford_look(canonical: dict) -> bool:
 
 
 def _can_afford_move(canonical: dict) -> bool:
-    """Engine transport.ts: MOVE costs 1 energy, +1 while carrying anything (storage < 16)."""
+    """Engine transport.ts:12-23: MOVE costs 1 energy, +1 while carrying anything (free storage below capacity). A
+    route_link or an equipped cargo rig waives the +1; not modelled, so this can only overestimate the cost."""
     res = canonical.get("resources") or {}
     energy, storage = res.get("energy"), res.get("storage")
     if not isinstance(energy, (int, float)):
         return True
-    cost = 1 + (1 if isinstance(storage, (int, float)) and storage < 16 else 0)
+    cost = MOVE_BASE_COST + (1 if isinstance(storage, (int, float)) and storage < STORAGE_CAPACITY else 0)
     return energy >= cost
 
 
 def _hold_ready(canonical: dict, need: int = 6) -> bool:
-    """Engine hold = 16 - free storage; most builds take 4-6 storage, repair takes 1."""
+    """Engine hold = capacity - free storage (cargo_aboard); most builds take 4-6 storage, repair takes 1."""
     storage = (canonical.get("resources") or {}).get("storage")
-    return isinstance(storage, (int, float)) and 16 - storage >= need
+    return isinstance(storage, (int, float)) and cargo_aboard(storage) >= need
 
 
 def _hold_empty(canonical: dict) -> bool:
-    """Engine: hold occupied = STORAGE_CAPACITY(16) - free storage. Empty hold blocks REPAIR/CONSTRUCT."""
+    """Engine: hold occupied = STORAGE_CAPACITY - free storage. Empty hold blocks REPAIR/CONSTRUCT."""
     storage = (canonical.get("resources") or {}).get("storage")
-    return isinstance(storage, (int, float)) and storage >= 16
-
-
-def _convert_has_material(aff: dict, canonical: dict) -> bool:
-    """D-100: the engine offers CONVERT as available on budgets alone. The material check runs only on the command
-    (world-actions.ts): compute needs 2 SILICA_CELL in the hold. m02 sent 231 compute CONVERTs in 9.5 h holding only
-    SALVAGE_COMPOSITE, every one refused BUDGET_EXCEEDED.
-
-    Reads the observation's `material_lots`. The engine first squares the lots with the hold (`reconcileMaterialLots`:
-    a shortfall is credited as SALVAGE_COMPOSITE, an excess trimmed), so the silica it can spend is at most the
-    silica listed. Unknown modes or an unreadable lot list keep the CONVERT on offer.
-
-    D-109: power takes 2 SILICA_CELL, else needs 3 cargo in the hold (occupied cargo: capacity - free storage - carried
-    item bulk - trade reservations). D-106 put the power CONVERT on m02's menu every turn at a generator, and 11 of its
-    35 sends from 14:06Z to 15:54Z on 11-29 were refused for cargo, with 0 to 2 in the hold. With no equipment the
-    capacity is 16 and no item bulk is carried, so the hold is 16 - storage. With equipment (a cargo rig adds 8) or no
-    storage reading, power stays on offer. Trade reservations aren't observed; they can only make the engine refuse more.
-    """
-    mode = str(aff.get("convert_mode") or next(
-        (w for w in str(aff.get("cmd") or "").split() if w in ("power", "compute")), "")).lower()
-    lots = canonical.get("material_lots")
-    if mode not in ("power", "compute") or not isinstance(lots, list):
-        return True
-    silica = 0
-    for lot in lots:
-        if not isinstance(lot, dict) or not isinstance(lot.get("amount"), (int, float)):
-            return True
-        if lot.get("material") == "SILICA_CELL":
-            silica += int(lot["amount"])
-    if silica >= 2:
-        return True
-    if mode == "compute":
-        return False
-    storage = (canonical.get("resources") or {}).get("storage")
-    if canonical.get("equipment") or not isinstance(storage, (int, float)):
-        return True
-    return 16 - int(storage) >= 3
-
-
-_GRADE_RANK = {"WORN": 0, "SOUND": 1, "REFINED": 2}  # engine lots.ts GRADE_RANK
-
-
-def _refine_has_sound(aff: dict, canonical: dict) -> bool:
-    """D-102: REFINE turns 2 SOUND lots of a material into 1 REFINED (world-actions.ts, items-catalog
-    refine_input_sound 2). The engine offers it as available on budgets alone. It first squares the lots with the
-    occupied hold (lots.ts reconcileMaterialLots), then consumes "SOUND or better", lowest grade first. So with fewer
-    than 2 SOUND units after squaring it either refuses BUDGET_EXCEEDED or spends REFINED lots to make REFINED, a loss.
-
-    Squaring: an excess is trimmed lowest grade first, SALVAGE_COMPOSITE first within a grade; a shortfall is credited
-    as SALVAGE_COMPOSITE at the hold's legacy grade, SOUND unless the Player's lot_grades say otherwise (not
-    observable, so counted as SOUND: never drop a REFINE the credit could feed). With equipment, or without a storage
-    reading, the hold can't be squared from here (a cargo rig enlarges it past 16), so the REFINE stays on offer. So
-    does an unreadable lot list or an unknown material.
-
-    An empty lot list hides it. A refused command's observation (engine failedAction) omits material_lots, and the
-    client reads the missing key as [], so the credit would count REFINED cargo as SOUND (m03 22:17:55Z: offered on [],
-    the engine spent 2 REFINED units).
-    """
-    lots = canonical.get("material_lots")
-    mat = str(aff.get("material") or next(iter(str(aff.get("cmd") or "").split()[1:2]), "")).upper()
-    storage = (canonical.get("resources") or {}).get("storage")
-    if not mat or not isinstance(lots, list) or not isinstance(storage, (int, float)) or canonical.get("equipment"):
-        return True
-    merged: dict[tuple[str, str], int] = {}
-    for lot in lots:
-        if not isinstance(lot, dict) or not isinstance(lot.get("amount"), (int, float)):
-            return True
-        if int(lot["amount"]) > 0:
-            key = (str(lot.get("material") or "").upper(), str(lot.get("grade") or ""))
-            merged[key] = merged.get(key, 0) + int(lot["amount"])
-    if not merged:
-        return False
-    sound = merged.get((mat, "SOUND"), 0)
-    occupied = max(0, 16 - int(storage))
-    excess = sum(merged.values()) - occupied
-    if excess < 0 and mat == "SALVAGE_COMPOSITE":
-        sound -= excess
-    for key in sorted(merged, key=lambda k: (_GRADE_RANK.get(k[1], 0), k[0] != "SALVAGE_COMPOSITE", k[0])):
-        if excess <= 0:
-            break
-        take = min(merged[key], excess)
-        if key == (mat, "SOUND"):
-            sound -= take
-        excess -= take
-    return sound >= 2
+    return isinstance(storage, (int, float)) and storage >= STORAGE_CAPACITY
 
 
 def _requires_met(aff: dict, resources: dict) -> bool:
@@ -2402,6 +2324,9 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
     ORG_MEMBER_ADD entries of a crowded Civic Exchange filled the 40 and cut CONVERT (m02) and AGREEMENT_FORM (m01)
     for the planner, the role fallback and the D-100 and D-102 lookups. The model's own menu is still capped at 24
     entries in `_ask`, after the planner-only verbs are hidden.
+
+    D-160: REFINE and CONVERT follow the engine's `available` like every other verb. Since Noema #990 it checks the
+    reconciled lots and the hold, so the adapter's own copies of those checks (D-100, D-102, D-109) are retired.
     """
     resources = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
     out = []
@@ -2421,10 +2346,6 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
             notice = aff.get("authority_profile") == "PUBLISH_NOTICE" or cmd[:1] == ["notice"]
             if not notice or "governance_rule" in aff or "rule_decision" in aff:
                 continue
-        if op == "CONVERT" and not _convert_has_material(aff, canonical):
-            continue
-        if op == "REFINE" and not _refine_has_sound(aff, canonical):
-            continue
         out.append({"i": len(out), "action": shown if shown in allowed else op, "label": str(aff.get("label") or "")[:60],
                     "target_id": aff.get("target_id") or aff.get("target"), "target_label": aff.get("target_label"),
                     "arguments": {k: aff[k] for k in ("org_id", "office_id") if k in aff}, "raw": aff})
@@ -2434,13 +2355,14 @@ def _options(canonical: dict, allowed: frozenset) -> list[dict]:
 
 
 def _harvest_bucket(entity: dict):
-    """Grade class a hold harvest of this node would get (engine lots.ts harvestGrade: a missing condition counts as
-    100, below 50 is WORN, 85 or more can be REFINED with a plasma cutter, else SOUND). None if unreadable."""
+    """Grade class a hold harvest of this node would get (engine lots.ts:77-82 harvestGrade: a missing condition
+    counts as 100, below HARVEST_WORN_BELOW is WORN, HARVEST_REFINED_AT or more can be REFINED with a plasma cutter,
+    else SOUND). None if unreadable."""
     cond = entity.get("condition")
     cond = 100 if cond is None else cond
     if not isinstance(cond, (int, float)) or isinstance(cond, bool):
         return None
-    return "WORN" if cond < 50 else ("FINE" if cond >= 85 else "SOUND")
+    return "WORN" if cond < HARVEST_WORN_BELOW else ("FINE" if cond >= HARVEST_REFINED_AT else "SOUND")
 
 
 def _deepest_harvests(options: list[dict], canonical: dict) -> list[dict]:
