@@ -104,7 +104,7 @@ None of these was done in the report's own pass. Each item says when it was done
 2. **Row 2.** Move `route-candidate.yml` to v0.3.7. **Done (D-159):** it pins `7c9cae9e`, and `tests/test_ci_workflow.py` now holds both workflows to one pin.
 3. **Row 6.** Confirm #337's state. **Done (D-159):** #337 was auto-closed by a keyword in #456's body and is reopened. Specs' citation of #336 as open is unchanged; changing it needs the owner's approval to post there.
 4. **Rows 13 and 14.** Fix FACTS.md:33 and the README client lines. **Done (D-159).**
-5. **Rows 3 and 4.** Decide whether `619d0674` is a frozen historical pin or a tracking pin, and say so in SPEC.md and `receipts.py`.
+5. **Rows 3 and 4.** Decide whether `619d0674` is a frozen historical pin or a tracking pin, and say so in SPEC.md and `receipts.py`. **Done (D-161):** the owner chose to freeze and label it. SPEC.md, the README and `receipts.py` say so, and receipts are unchanged.
 6. **Rows 9, 10 and 11.** Glossary and ADR-name hygiene in this repo.
 7. **Rows 5 and 7.** Re-pin Noema-Orin in Specs, Noema and noema-client. This needs the owner's approval to post in those repos.
 8. **Row 8.** Refresh or freeze the vendored procedures, and add hash checking to `docs.py`.
