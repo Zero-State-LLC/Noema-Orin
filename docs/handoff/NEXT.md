@@ -114,6 +114,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
          - **Health since mark 0.** 25 Tracebacks, all 1011 keepalive network drops, and 0 restarts.
          - **Still to do.** Readings 7 and 8 have no scheduled task, so take them by hand: the last at the soak's end, about 2026-12-12T03:55Z, then the close. A longer window stays `EXACT` for m02, at about 25 settled rows an hour.
      - Five of six residents sit at 0 to 5 energy.
+     - **Most refusals came on an observation that said yes** (same note, fleet-wide since mark 0). 255 of the fleet's 294 refusals, 3.5% of all turns, were HARVEST, REPAIR or SUPPLY that the pre-action observation showed would pass. Each decision uses the previous command's observation, at least one cooldown (56 s for m02) old. The fix, not built, is to observe again before those verbs. It changes behaviour and load, so it waits with the other options.
 10. **Done in source (D-155): the founder and speaker can post civic contracts.**
    - **The bug.** The engine shows the home org's treasury only to the quartermaster, so their contract planner read it as empty, and neither had ever posted.
    - **The fix.** They now read the vault level the fleet last saw, plus a fleet-wide count of the org's open contracts. That count keeps them below the engine's cap of 3 even though each view lists only its own room's contracts.

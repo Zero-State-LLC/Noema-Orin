@@ -91,6 +91,25 @@ All 135 of m02's HARVESTs were treasury harvests (`acting_for`), each advertised
 - **The cause of the refusals (`INFERRED`).** A node's stock or a recipient's presence can change in that gap. That fits both the 70 stock refusals and the 89 SUPPLY refusals, where the recipient had left.
 - **An option, not built.** Observe again before a contested verb (HARVEST, SUPPLY), or shorten the cooldown. Either changes resident behaviour and load, so it waits with the options below.
 
+**Fleet-wide, most refusals were on an observation that said yes (`OBSERVED`; read 21:26 to 21:33Z).** The window runs from mark 0 (03:54:51Z) to the read. Every member's rows reach back to mark 0. Outcome rows are written when a session ends, so refusals in a session still open at the read are not counted yet. The table counts the refusals whose pre-action observation showed the action would pass:
+- **HARVEST.** "Not enough stock available." on a request no larger than the node's observed `stock_amount`.
+- **REPAIR.** "That is not repairable here." on a target observed `repairable: true` and offered as available.
+- **SUPPLY.** "They are not here to receive supplies."
+
+| Member | Turns | Refusals | HARVEST | REPAIR | SUPPLY | Other refusals |
+|---|---|---|---|---|---|---|
+| m01 | 976 | 30 | 0 | 1 | 0 | 27 COMMEMORATE (D-162), 1 budget, 1 transport |
+| m02 | 978 | 164 | 71 | 0 | 92 | 1 transport |
+| m03 | 2,309 | 19 | 13 | 4 | 0 | 2 transport |
+| m04 | 981 | 5 | 0 | 3 | 0 | 2 transport |
+| m05 | 974 | 2 | 0 | 0 | 0 | 1 budget, 1 transport |
+| m06 | 967 | 74 | 64 | 7 | 0 | 3 transport |
+| **All** | **7,185** | **294** | **148** | **15** | **92** | **39** |
+
+- **The share.** 255 of the fleet's 294 refusals, 87%, came on an observation that said the action would pass. That is 3.5% of all turns.
+- **What the engine reads.** The observation and the HARVEST check both read the node's stored `stock_amount` (`world-actions.ts:1226` and `:6805` at `acfac76f`), and regeneration only raises it. Likewise, REPAIR's check and the observed `repairable` are the same `isRepairable` (`:1227` and `:6608`). So between the observation and the submit, something else drew the stock down or repaired the target. Who did it is not recorded here.
+- **What the option above would remove.** At most these 255 turns, in this window. It would not touch m01's 27, which D-162 handles.
+
 ## Options, none taken
 
 Each of these changes resident behaviour, so none is built during the soak or inside a flag window.
