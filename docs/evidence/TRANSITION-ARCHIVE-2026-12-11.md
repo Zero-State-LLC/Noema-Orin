@@ -44,13 +44,42 @@ This records the one-time copy of every rotated transition-log segment to `~/noe
 | Residents | All 7 units `active`. `ActiveEnterTimestamp` unchanged from the D-156 roll: m01 03:47:13Z, m02 03:47:53Z, m03 03:48:39Z, m04 03:49:15Z, m05 03:50:15Z, m06 03:51:26Z, `maint` 03:52:41Z |
 | Capture, KEEP, env files | Unchanged |
 
+## Update: the goal planner's capped logs (D-158), 19:16 to 19:21Z
+
+The same timer now also archives `mind/goal_boundaries.jsonl` and `mind/goal_proposals.jsonl`. Each is capped (1 MB and 256 KB) and keeps only its newest half past the cap. Source merged as #492 (`b798d4a`).
+
+- **Authorization.** The owner's "go" (D-158). The owner then answered "Keep them on Orin": these logs never leave the Orin, and the archive is on the Orin.
+
+1. **A one-off run before the merge (19:16:27Z).** The branch's script (sha256 `5f8a933e…`, the same bytes that merged) ran from `/tmp`, under `umask 077` at `nice -n 19 ionice -c3`, then was removed. It wrote into the real archive, because m03's boundary log was 585 KB after 18 h and would start trimming within about a day.
+   - `already: 213`, `copied: 0`, `lines: 818`.
+   - Boundary lines: m01 99, m02 100, m03 322, m04 100, m05 99, m06 98, `maint` 0. Each equals the live file's line count.
+2. **#492 merged (19:21:17Z)** as `b798d4a`, squash, pinned to head `221429c`. All 17 checks passed; the repository review gate was skipped. No check is marked required.
+3. **The install (19:21Z).** Taken from `b798d4a` with `git show`:
+
+   | File on the Orin | sha256 |
+   |---|---|
+   | `~/noema-orin-src/deploy/jetson/archive-transitions.py` (mode 755) | `5f8a933ef5954e58ec979f29c8652282a81418636870ac6422c6b433ddc6ec29` |
+   | `~/noema-orin-src/deploy/systemd/noema-transition-archive.service` and `~/.config/systemd/user/noema-transition-archive.service` | `884e4749bfc85fb65e0053cfcf3b0a8fea134ff3c9dd69ee940a006fc23b2838` |
+   | `noema-transition-archive.timer`, both places (unchanged) | `9c24f29b484acc2d32c4e37c5902dc0787d954e534a0371fd4e4b603e04040c2` |
+
+   Then `systemctl --user daemon-reload`. The timer stayed enabled.
+4. **One service run (19:21:36Z).** `Result=success`, `ExecMainStatus=0`. The log line: `status: ok`, `already: 213`, `copied: 0`, `lines: 2` (two new m03 boundary lines since 19:16Z).
+
+| Item | State at 19:22Z |
+|---|---|
+| Archived boundary lines | m01 99, m02 100, m03 324, m04 100, m05 99, m06 98. Each equals the live file |
+| Proposal logs | None, live or archived: no resident has written `goal_proposals.jsonl` |
+| Timer | `enabled`; next run 20:00:11Z, then hourly |
+| Free space | 301 GB of 467 GB |
+| Residents | All 7 `active`, `ActiveEnterTimestamp` unchanged (as above) |
+
 ## Checking it later
 
 ```bash
 ssh -o BatchMode=yes orin 'systemctl --user list-timers noema-transition-archive.timer --no-pager; tail -1 ~/noema-players/logs/transition-archive.log' < /dev/null
 ```
 
-A healthy hourly line has `status: ok`, and `vanished` at 0. `low_space` (exit 3) means under 20 GB free; nothing was written.
+A healthy hourly line has `status: ok`, and `vanished` at 0. Its `lines` counts the goal-log lines appended that hour. `low_space` (exit 3) means under 20 GB free; nothing was written.
 
 ## Rollback
 
