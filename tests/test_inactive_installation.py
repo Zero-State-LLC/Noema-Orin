@@ -27,7 +27,8 @@ class InstallationTests(unittest.TestCase):
 
     def test_wheel_checks_every_package_member_not_only_python(self):
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            # safe_path refuses any symlink up to /, and macOS temp dirs sit under the /var -> /private/var link.
+            root = Path(d).resolve()
             package = root / 'noema_orin'
             package.mkdir()
             (package / '__init__.py').write_bytes(b'original')
