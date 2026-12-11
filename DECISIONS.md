@@ -1418,3 +1418,13 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Off the Orin, training uses only the stripped transition export** (T-11, R12), which the spec already plans to move off the device.
   - **The goal planner's own evaluation stays on the Orin.** That is `goal_replay` on a `cand-*` slot in the T-9 window (step 5).
 - **What validity does not show.** Validity means a proposal is legal: catalog, role, grounding, staleness, duplicates. It does not show the goal is useful. Only a live window with `useful_outcomes` shows that, and running the model there is its own gate.
+- **Installed (2026-12-11T19:21Z).** #492 merged as `b798d4a`; the script and service unit are on the Orin with their hashes checked. One run appended 2 new lines; every resident's archived boundary log equals its live file ([receipt](docs/evidence/TRANSITION-ARCHIVE-2026-12-11.md)).
+- **Training is held (owner, 2026-12-11).** The agent's [brief](docs/handoff/TRAINING-BRIEF.md) found three problems with a model trained on the stripped transition export, the only data that may leave the Orin:
+  - It would mostly copy the playbooks, which decide 94% of turns.
+  - It could not see what `_ask` shows the live model: labels, memories, room, board and relation lines.
+  - Its offline score would measure copying, not better choices.
+
+  It also found no way to train on the Orin: llama.cpp's LoRA training is an unmerged, CPU-only draft, and the Orin has no PyTorch. The owner chose "Hold training".
+  - **So nothing is exported, downloaded or trained.** The archive keeps running.
+  - **The T-9 window still runs as approved (D-140).** It scores the two downloaded candidates' goal-planner validity on the Orin, with no training.
+  - **Revisit when one of these changes:** Noema-Specs rules on O-2 and the owner lifts D-138 for training; llama.cpp's LoRA training lands and a spike shows it fits the Orin; the v1 flags produce proposals and drafts worth learning from.
