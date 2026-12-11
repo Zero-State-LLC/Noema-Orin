@@ -130,7 +130,8 @@ class ScopeIsolationTests(unittest.TestCase):
     def test_legacy_quarantine_inventory_is_read_only(self):
         module = self.api()
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            # The inventory skips files under any symlinked parent, and macOS temp dirs sit under /var -> /private/var.
+            root = Path(tmp).resolve()
             legacy = root / "m01" / "mind" / "memory.db"
             legacy.parent.mkdir(parents=True)
             legacy.write_bytes(b"unscoped historical bytes")

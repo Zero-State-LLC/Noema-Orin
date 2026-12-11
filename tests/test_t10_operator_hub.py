@@ -315,7 +315,9 @@ class BoundedFetchTests(unittest.TestCase):
         cls.srv.shutdown()
         cls.srv.server_close()
 
-    def _status(self, path, timeout_s=0.4, max_bytes=1024):
+    def _status(self, path, timeout_s=5.0, max_bytes=1024):
+        # Only the two deadline tests pass a short timeout. Everything else gets 5 s, so a busy CI runner cannot
+        # turn an expected status into "timeout" (seen once on ubuntu-latest: /big read as ('timeout', None)).
         from noema_orin.dashboard.operator_hub import FetchError, bounded_fetch
 
         try:
@@ -329,12 +331,12 @@ class BoundedFetchTests(unittest.TestCase):
 
     def test_slow_response_times_out(self):
         t0 = time.monotonic()
-        self.assertEqual(self._status("/slow")[0], "timeout")
+        self.assertEqual(self._status("/slow", timeout_s=0.4)[0], "timeout")
         self.assertLess(time.monotonic() - t0, 1.2)
 
     def test_a_dripping_body_is_cut_at_the_deadline(self):
         t0 = time.monotonic()
-        self.assertEqual(self._status("/drip", max_bytes=4096)[0], "timeout")
+        self.assertEqual(self._status("/drip", timeout_s=0.4, max_bytes=4096)[0], "timeout")
         self.assertLess(time.monotonic() - t0, 1.5)
 
     def test_body_over_the_byte_limit_is_refused(self):
