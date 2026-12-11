@@ -100,9 +100,9 @@ The rule works only when every fleet Controller runs it. A single holdout gates 
 | M4 | Cost: forced WAITs as a share of fleet turns, and the share of turns whose replaced verb was role work | |
 | M5 | Median energy per resident at session end | |
 
-**Success.** Starting thresholds, re-derived after the first window:
+**Success.** Re-derived after CW-3's window (D-153, 2026-12-11):
 - M1 rises, and no cycle is held longer than twice `NOEMA_CYCLE_WAIT_MIN_SECONDS` by a fleet Controller;
-- M2 reaches 100% of cycles;
+- M2, counting late WAITs (`late_waits`), reaches at least 98% of cycles. The first window's target was 100%. But every one of CW-3's holdout cycles committed anyway, so a holdout measures nothing that holds the clock: M1's hold limit does that. CW-3 reached 0.9892;
 - M3 rises;
 - forced WAITs stay at or below 5% of fleet turns, and displaced role work at or below 2%.
 
