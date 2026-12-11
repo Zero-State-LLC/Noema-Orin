@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy rotated transition-log segments to an NVMe archive before the KEEP prune deletes them (D-157).
+"""Copy rotated transition-log segments and the goal planner's capped logs to an NVMe archive (D-157, D-158).
 
 Each Controller keeps only its newest `NOEMA_TRANSITION_LOG_KEEP` (32) gzip segments in `mind/`, so
 older rows are deleted after three to six days. This copies every rotated segment
@@ -13,6 +13,11 @@ older rows are deleted after three to six days. This copies every rotated segmen
 - **Verified.** Each copy is hashed while written, re-read and compared before it takes its final name.
 - **Bounded.** Stops before a copy would leave less than `--min-free-gb` free. One run at a time (flock).
 - **Standalone.** Stdlib only, so it runs without the `noema_orin` package or a deploy.
+
+The goal planner's private logs (`goal_boundaries.jsonl`, `goal_proposals.jsonl`) are capped in place: past the cap
+the writer keeps only its newest half (`goal_planner._append_bounded`). The archive keeps every complete line, in order:
+it appends what follows the last line it archived (`<name>.last` holds that line's sha256), or the whole file when
+that line is gone, since a trim only ever drops a prefix. A torn last line waits for the next run.
 
 It prints one JSON line of counts; no row content.
 """
@@ -35,6 +40,7 @@ SEGMENT_RE = re.compile(r"^transitions-(\d{6})\.jsonl\.gz$")
 MEMBER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 CHUNK = 1 << 20
 OUTCOMES = ("copied", "kept_apart", "already", "vanished", "skipped")
+BOUNDED_LOGS = ("goal_boundaries.jsonl", "goal_proposals.jsonl")  # goal_planner.BOUNDARY_LOG, LOG_NAME
 
 
 class LowSpace(Exception):
@@ -167,6 +173,65 @@ def copy_segment(src: Path, dest_dir: Path, *, min_free_bytes: int = 0) -> str:
         os.close(fd_in)
 
 
+def _line_digest(line: bytes) -> str:
+    return hashlib.sha256(line).hexdigest()
+
+
+def append_new_lines(src: Path, dest_dir: Path, *, min_free_bytes: int = 0) -> int:
+    """Append the complete lines of a capped log that the archive does not hold yet. Returns how many."""
+    try:
+        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return 0
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            return 0
+        raise
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            return 0
+        lines = handle.read().splitlines(keepends=True)
+    if lines and not lines[-1].endswith(b"\n"):
+        lines.pop()  # the writer is mid-line
+    marker = dest_dir / (src.name + ".last")
+    try:
+        last = marker.read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        last = ""
+    start = 0
+    if last:
+        for index in range(len(lines) - 1, -1, -1):
+            if _line_digest(lines[index]) == last:
+                start = index + 1
+                break
+    new = lines[start:]
+    if not new:
+        return 0
+    payload = b"".join(new)
+    if shutil.disk_usage(dest_dir).free - len(payload) < min_free_bytes:
+        raise LowSpace(str(dest_dir))
+    out = os.open(dest_dir / src.name, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fchmod(out, 0o600)
+        view = memoryview(payload)
+        while view:
+            view = view[os.write(out, view):]
+        os.fsync(out)
+    finally:
+        os.close(out)
+    # Lines first, then the marker: a crash in between repeats a batch on the next run but never loses one.
+    tmp = marker.with_name(marker.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, (_line_digest(new[-1]) + "\n").encode("ascii"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, marker)
+    _fsync_dir(dest_dir)
+    return len(new)
+
+
 def _inside(path: Path, root: Path) -> bool:
     try:
         path.relative_to(root)
@@ -176,13 +241,13 @@ def _inside(path: Path, root: Path) -> bool:
 
 
 def archive(players: Path, archive_root: Path, *, min_free_bytes: int) -> dict:
-    """Archive every member's rotated segments. Returns a counts-only report."""
+    """Archive every member's rotated segments and capped goal logs. Returns a counts-only report."""
     players = Path(players).expanduser().resolve()
     archive_root = Path(archive_root).expanduser().resolve()
     if _inside(archive_root, players) or _inside(players, archive_root):
         raise ValueError(f"the archive must sit outside the players tree: {archive_root}")
     report = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "status": "ok", "members": {},
-              "totals": dict.fromkeys(OUTCOMES, 0)}
+              "logs": {}, "totals": {**dict.fromkeys(OUTCOMES, 0), "lines": 0}}
     with ArchiveLock(archive_root) as held:
         if not held:
             report["status"] = "busy"
@@ -193,11 +258,17 @@ def archive(players: Path, archive_root: Path, *, min_free_bytes: int) -> dict:
             for member in members:
                 counts = dict.fromkeys(OUTCOMES, 0)
                 report["members"][member.name] = counts
-                segments = sorted(p for p in (member / "mind").iterdir() if SEGMENT_RE.match(p.name))
-                if not segments:
+                lines = report["logs"][member.name] = dict.fromkeys(BOUNDED_LOGS, 0)
+                mind = member / "mind"
+                segments = sorted(p for p in mind.iterdir() if SEGMENT_RE.match(p.name))
+                logs = [name for name in BOUNDED_LOGS if os.path.lexists(mind / name)]
+                if not segments and not logs:
                     continue
                 dest_dir = archive_root / member.name
                 _private_dir(dest_dir)
+                for name in logs:
+                    lines[name] = append_new_lines(mind / name, dest_dir, min_free_bytes=min_free_bytes)
+                    report["totals"]["lines"] += lines[name]
                 for segment in segments:
                     outcome = copy_segment(segment, dest_dir, min_free_bytes=min_free_bytes)
                     counts[outcome] += 1
