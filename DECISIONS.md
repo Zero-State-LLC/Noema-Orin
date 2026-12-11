@@ -1378,3 +1378,24 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **The first soak closed.** It ended at its mark 2 (03:46Z) after two readings, all ZERO and EXACT, with health clean.
   - **The new soak.** It started at mark 0, 2026-12-11T03:54:51Z, in `~/backups/soak-355-r2/`, and its 24 h end about 2026-12-12T03:55Z.
 - **What moves.** Flag 1 starts when the new soak ends on clean health. D-153's other rules for flag 1 hold: the soak's verdict does not gate it, and it does not wait for the owner.
+
+## D-157: Rotated transition-log segments are archived on the Orin's NVMe before the prune deletes them (2026-12-11)
+
+- **The owner's words.** The question was "Copy the Orin's transition logs to an on-device archive so pruning stops deleting them?". The owner answered "Yes, archive them", then "yes should kep the archive on the orins nvme drive".
+- **Why.** Each Controller keeps only its newest 32 segments (`NOEMA_TRANSITION_LOG_KEEP`, D-078), which is 3 to 6 days of rows.
+  - On 2026-12-11 m01's oldest kept segment was number 50 and m03's was 96. About 60–75% of every row logged so far was already gone (`OBSERVED`).
+  - Training on the fleet's own rows is authorized (D-079). Any later training or evaluation needs that history.
+- **Why not raise KEEP.** `cycle_rate`, `soak_outcomes` and the other readers scan every segment in `mind/`, and each already holds about 1.9 GB (runbook 1d). More segments there make every reading heavier. Raising KEEP is also an env change and a rolling restart of the residents.
+- **What.** `deploy/jetson/archive-transitions.py`, stdlib only, copies each rotated segment into `~/noema-archive/transitions/<member>/` on the Orin's NVMe.
+  - **It never deletes or overwrites.** A name already archived is skipped when its size and mtime, or its bytes, match. A reused name with new bytes (a mind reset) is kept apart as `transitions-NNNNNN.<sha256[:12]>.jsonl.gz`.
+  - **It copies only finished segments.** Never the live `transitions.jsonl` or a `.part`. Each copy is hashed while written and compared again before it takes its final name.
+  - **It is private.** Directories `0700`, files `0600`. The archive must sit outside `~/noema-players`, so no reader, memory sync or export globs it, and nothing leaves the device.
+  - **It is bounded.** It stops before a copy would leave under 20 GB free (exit 3). One run at a time (flock). Counts only in its log, no row content.
+  - **The hourly timer.** `noema-transition-archive.timer` (user unit) runs it at `Nice=19`, idle I/O, `MemoryMax=64M`, from `~/noema-orin-src/`, like the kiosk. A segment lives about 3.5 days before its prune, so an hourly copy has a wide margin.
+- **Done before this PR.**
+  - 2026-12-11T18:40Z: a one-time `cp -n -p` of all 213 segments (six residents' 32 each, and `maint`'s 21), 333 MB. Each copy was compared byte for byte with its source (0 differ) and passed `gzip -t`.
+  - 18:53Z: the script's first run on the Orin (Python 3.12.3) read all 213 as already archived and copied 0.
+- **Install, after this merges.** Copy the script into `~/noema-orin-src/deploy/jetson/` and the two units into `~/.config/systemd/user/`, then `systemctl --user daemon-reload` and `systemctl --user enable --now noema-transition-archive.timer`. Run the service once and record it in a receipt. Rollback: `systemctl --user disable --now noema-transition-archive.timer`; the archive stays.
+- **The cost.** About 85 MB a day compressed at the current rate of about 9,400 turns a day, so a year is about 31 GB against 300 GB free (`INFERRED` from the rate).
+- **Not changed.** Capture, KEEP, the residents and their env files, and what the step 3 soak measures. The timer touches no Controller.
+- **Still owner gates.** Exporting from the archive, moving it off the device, and training on it (D-079, #404). The archive is not a reader input: pointing a reader or the export at it is its own step.

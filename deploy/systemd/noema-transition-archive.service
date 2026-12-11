@@ -1,0 +1,13 @@
+[Unit]
+Description=Copy rotated transition-log segments to the NVMe archive before the KEEP prune (D-157)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/noema-players
+ExecStart=/usr/bin/python3 %h/noema-orin-src/deploy/jetson/archive-transitions.py --players %h/noema-players --archive %h/noema-archive/transitions --min-free-gb 20
+StandardOutput=append:%h/noema-players/logs/transition-archive.log
+StandardError=append:%h/noema-players/logs/transition-archive.log
+Nice=19
+IOSchedulingClass=idle
+UMask=0077
+MemoryMax=64M
