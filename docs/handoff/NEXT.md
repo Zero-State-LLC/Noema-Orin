@@ -109,6 +109,10 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
        - **The quartermaster's part is diagnosed** ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md), read-only). In readings 1 to 5, m02 is the only role at ZERO, each window `EXACT`.
        - **Why it is zero.** Its own verbs are WAIT, SUPPLY, HARVEST, MOVE and RECHARGE, and none of them is a useful kind. Its hold was empty on every turn and its energy was 0 to 6, so the storefront, trade fulfilment and contract steps never fire. CONTRACT_FULFILL, CRAFT, CONVERT and REMEDIATE were never available to it.
        - **What it means for the soak.** That is an observed cause, which is what step 3 needs. Three options for a fix are written down, and none is built: each changes resident behaviour, so not during the soak or a flag window.
+       - **Readings so far (`~/backups/soak-355-r2/`).** Readings 1 to 5 run to 18:55Z. Reading 6 ran 18:55 to 21:15:55Z.
+         - **The counts.** Every window is `EXACT`. The quartermaster reads ZERO in all six.
+         - **Health since mark 0.** 25 Tracebacks, all 1011 keepalive network drops, and 0 restarts.
+         - **Still to do.** Readings 7 and 8 have no scheduled task, so take them by hand: the last at the soak's end, about 2026-12-12T03:55Z, then the close. A longer window stays `EXACT` for m02, at about 25 settled rows an hour.
      - Five of six residents sit at 0 to 5 energy.
 10. **Done in source (D-155): the founder and speaker can post civic contracts.**
    - **The bug.** The engine shows the home org's treasury only to the quartermaster, so their contract planner read it as empty, and neither had ever posted.
