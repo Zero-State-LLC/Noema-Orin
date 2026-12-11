@@ -28,6 +28,11 @@ DEEP_TIME_EPOCH_CYCLES = 40
 # world-actions.ts:5279-5281: COMMEMORATE refuses FORBIDDEN with this text when an entity in the room already has the
 # target as its commemorated_ref. Observed entities carry no commemorated_ref, so this refusal is the only sign (D-162).
 COMMEMORATED_ALREADY = "That memory has already been commemorated here."
+# world-actions.ts:5254 and :5325: COMMEMORATE reads its memory only from `attractor_id` or `scar_id`, and REMEDIATE
+# only from `scar_id`. The pinned client sends a COMMIT proposal's target as `entity_id`, which neither reads, so a bare
+# target is lost and COMMEMORATE checks the room's first crystallized lore instead (D-163). The engine's own text
+# command turns a bare ref into `scar_id` (actions.ts:3146-3156).
+MEMORY_REF_VERBS = frozenset({"COMMEMORATE", "REMEDIATE"})
 
 
 def cargo_aboard(free_storage: float) -> float:
