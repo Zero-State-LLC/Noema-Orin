@@ -1364,3 +1364,17 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Residual risk.** A post can still be refused in a hidden room (NOT_OBSERVABLE), or when the vault dropped between the shared reading and the post. Such a refusal costs a turn, not resources: the engine refuses before it debits. The loop breaker and D-136's refusal counts cover a repeat.
 - **Not changed.** Governance publication stays paused (#362). The archivist's inspect loop and the quartermaster's SUPPLY refusals need their own look.
 - **The deploy.** It changes behaviour, so it waits for a slot outside every measurement window, like D-154.
+
+## D-156: D-154 and D-155 deployed inside the step 3 soak, and the soak restarted on them (2026-12-11)
+
+- **The owner's call.** The question was "Deploy both fixes now and restart the soak on them?", and the owner's answer was "Yes, deploy now".
+- **Why now.**
+  - **The first soak was measuring a broken counter.** D-154's snapshot bug meant busy-room repairs could not count.
+  - **It was missing a behaviour.** D-155's treasury bug meant the founder and speaker could not post contracts.
+  - **It is also flag 1's baseline** (step 4). Deploying after it would have measured flag 1 against code it does not run on.
+  - **The cost.** About 3 h of delay to flag 1.
+- **Done.** `main` at `2a64f33` was deployed with every flag off, and the fleet rolled with clean health ([receipt](docs/evidence/DEPLOY-2a64f33-2026-12-11.md)).
+- **The soak.**
+  - **The first soak closed.** It ended at its mark 2 (03:46Z) after two readings, all ZERO and EXACT, with health clean.
+  - **The new soak.** It started at mark 0, 2026-12-11T03:54:51Z, in `~/backups/soak-355-r2/`, and its 24 h end about 2026-12-12T03:55Z.
+- **What moves.** Flag 1 starts when the new soak ends on clean health. D-153's other rules for flag 1 hold: the soak's verdict does not gate it, and it does not wait for the owner.

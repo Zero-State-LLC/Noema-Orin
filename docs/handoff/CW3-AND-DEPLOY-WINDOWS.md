@@ -328,7 +328,12 @@ Roll back the client alone if only 2e failed. Code `1114be6` must not run with c
 
 ## Step 3: the #355 soak (observation only)
 
-**Starts** when 2e's second roll reaches `done` and every unit is active with its `NRestarts` unchanged. It changes nothing on the Orin: no setting, no restart, no install. It lasts 24 h and is also flag 1's baseline ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md)).
+**Starts** when 2e's second roll reaches `done` and every unit is active with its `NRestarts` unchanged.
+
+**Restarted (D-156).**
+- **The first soak.** It ran from 2026-12-11T01:09:21Z to 03:46Z in `~/backups/soak-355/`.
+- **Why it restarted.** D-154 and D-155 were deployed inside it.
+- **The current soak.** It runs from mark 0 at 03:54:51Z in `~/backups/soak-355-r2/`. Use that folder in place of `~/backups/soak-355` in the commands below. It changes nothing on the Orin: no setting, no restart, no install. It lasts 24 h and is also flag 1's baseline ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md)).
 
 **The count.** A canonical receipt carries no time and no session key (POSTDEPLOY-REPORT.md item 4). So the soak counts a journal delta with `noema_orin.soak_outcomes`, which step 2 ships:
 - **`mark`** saves each resident's receipt ids and settled-row counters to a file. The file stays on the Orin, at mode 0600, and is never overwritten.

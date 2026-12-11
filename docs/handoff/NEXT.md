@@ -12,8 +12,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 |---|---|---|---|---|---|
 | 1. Finish CW-3 | **Done (D-150).** The rule ran its 24 h and stays on; [after receipt](../evidence/CYCLE-WAIT-AFTER-2026-12-10.md) | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
 | 2. Deploy `main`, then client 0.3.7 | **Done (D-152), 2026-12-11.** `main` at `f32200e` (package `b7b4ce40…`), flags off, then 0.3.7 on m01, then on the rest; [receipt](../evidence/DEPLOY-f32200e-2026-12-11.md) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
-| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | **Started 2026-12-11T01:09:21Z** (mark 0); reading 1 at +1.5 h, then every 3 h or shorter | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
-| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | Flag 1: when the soak's 24 h end (about 2026-12-12T01:09Z), if health is clean; the soak's verdict does not gate it, and it does not wait for the owner (D-153) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
+| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | **Restarted 2026-12-11T03:54:51Z** on `2a64f33` (D-154 and D-155 deployed, D-156), in `~/backups/soak-355-r2/`; readings every 3 h from 06:54Z. The first soak (01:09–03:46Z) closed with every role ZERO and EXACT | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
+| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | Flag 1: when the restarted soak's 24 h end (about 2026-12-12T03:55Z), if health is clean; the soak's verdict does not gate it, and it does not wait for the owner (D-153) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
 | 5. Qualification inputs, then the bundle | The T-9 bake-off batch, right after flag 1's window and before #337's native run (D-153). T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
 **Steps 1 to 3: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
@@ -86,7 +86,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 9. **Done in source (D-154): busy-room repairs are counted.** The journal's copy of an observation used to drop any list longer than 24, so every repair in a room listing more than 24 entities went uncredited, and its repair goal never completed.
    - **The scale.** 54 real repairs in 12 h by m03, m04 and m06.
    - **The fix.** The copy keeps the action's own target. A replay on the Orin's real rows changed exactly those 54 scores and nothing else.
-   - **The deploy.** It changes behaviour (repair goals complete), so it waits for a slot outside every measurement window.
+   - **Deployed** 2026-12-11T03:47Z as `2a64f33` (D-156); the soak restarted on it.
    - **Still open for #355.**
      - Scar remediation has no useful kind; that is a spec question.
      - Residents never choose the TRADE, AGREEMENT_FORM, CONTRACT_POST and RECONSTRUCT_PUBLISH they are offered; that is a per-role investigation.
@@ -94,7 +94,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 10. **Done in source (D-155): the founder and speaker can post civic contracts.**
    - **The bug.** The engine shows the home org's treasury only to the quartermaster, so their contract planner read it as empty, and neither had ever posted.
    - **The fix.** They now read the vault level the fleet last saw, plus a fleet-wide count of the org's open contracts. That count keeps them below the engine's cap of 3 even though each view lists only its own room's contracts.
-   - **The deploy.** It goes with D-154, outside every measurement window.
+   - **Deployed** 2026-12-11T03:47Z as `2a64f33` (D-156); the soak restarted on it.
    - **Also measured.**
      - The playbooks, not the model, choose almost every turn.
      - Every offered agreement peer already has an agreement.
