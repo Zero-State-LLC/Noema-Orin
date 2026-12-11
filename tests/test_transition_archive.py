@@ -63,7 +63,9 @@ class ArchiveTests(unittest.TestCase):
 
         self.assertEqual(report["status"], "ok")
         dest_dir = self.archive_root / "m01"
-        self.assertEqual(sorted(p.name for p in dest_dir.iterdir()), ["transitions-000050.jsonl.gz"])
+        # The live log, a .part and other mind files are never copied; the capped goal log is (D-158).
+        self.assertEqual(sorted(p.name for p in dest_dir.iterdir()),
+                         ["goal_boundaries.jsonl", "goal_boundaries.jsonl.last", "transitions-000050.jsonl.gz"])
         copy = dest_dir / seg.name
         self.assertEqual(copy.read_bytes(), seg.read_bytes())
         self.assertEqual(stat.S_IMODE(copy.stat().st_mode), 0o600)
@@ -175,6 +177,101 @@ class ArchiveTests(unittest.TestCase):
             code = self.mod.main(["--players", str(self.players), "--archive", str(self.archive_root),
                                   "--min-free-gb", "100000000"])
         self.assertEqual(code, 3)
+
+
+def _rows(n: int, start: int = 0) -> list[str]:
+    return [json.dumps({"seq": i, "ts": 1000.5 + i, "role": "surveyor"}) + "\n" for i in range(start, start + n)]
+
+
+class BoundedLogTests(unittest.TestCase):
+    """D-158: the goal planner's capped logs keep only their newest half past the cap; the archive keeps every line."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.players = root / "noema-players"
+        self.mind = self.players / "m06" / "mind"
+        self.mind.mkdir(parents=True)
+        self.archive_root = root / "noema-archive" / "transitions"
+        self.log = self.mind / "goal_boundaries.jsonl"
+        self.mod = _load()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def archived(self, name: str = "goal_boundaries.jsonl") -> list[str]:
+        path = self.archive_root / "m06" / name
+        return path.read_text().splitlines(keepends=True) if path.exists() else []
+
+    def run_archive(self):
+        return self.mod.archive(self.players, self.archive_root, min_free_bytes=0)
+
+    def test_first_run_keeps_every_complete_line_privately(self):
+        rows = _rows(3)
+        self.log.write_text("".join(rows) + '{"seq": 3, "torn')
+        report = self.run_archive()
+        self.assertEqual(self.archived(), rows)
+        path = self.archive_root / "m06" / "goal_boundaries.jsonl"
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(report["logs"]["m06"]["goal_boundaries.jsonl"], 3)
+        self.assertEqual(report["totals"]["lines"], 3)
+
+    def test_later_runs_add_only_new_lines(self):
+        rows = _rows(3)
+        self.log.write_text("".join(rows))
+        self.run_archive()
+        self.assertEqual(self.run_archive()["totals"]["lines"], 0)
+        more = _rows(2, start=3)
+        self.log.write_text("".join(rows + more))
+        report = self.run_archive()
+        self.assertEqual(report["totals"]["lines"], 2)
+        self.assertEqual(self.archived(), rows + more)
+
+    def test_a_trim_to_the_newest_half_loses_nothing_and_duplicates_nothing(self):
+        rows = _rows(10)
+        self.log.write_text("".join(rows))
+        self.run_archive()
+        more = _rows(3, start=10)
+        self.log.write_text("".join(rows[5:] + more))  # the writer kept its newest half, then appended
+        self.run_archive()
+        self.assertEqual(self.archived(), rows + more)
+
+    def test_a_trim_past_the_last_archived_line_keeps_everything_after_it(self):
+        rows = _rows(4)
+        self.log.write_text("".join(rows))
+        self.run_archive()
+        more = _rows(20, start=4)
+        self.log.write_text("".join(more[10:]))  # many rows arrived and a trim dropped the last archived one
+        self.run_archive()
+        self.assertEqual(self.archived(), rows + more[10:])
+
+    def test_a_replaced_file_is_kept_whole(self):
+        old = _rows(3)
+        self.log.write_text("".join(old))
+        self.run_archive()
+        new = [json.dumps({"seq": i, "fresh": True}) + "\n" for i in range(2)]
+        self.log.write_text("".join(new))
+        self.run_archive()
+        self.assertEqual(self.archived(), old + new)
+
+    def test_the_proposal_log_is_kept_too_and_absent_logs_are_fine(self):
+        (self.mind / "goal_proposals.jsonl").write_text("".join(_rows(2)))
+        report = self.run_archive()
+        self.assertEqual(len(self.archived("goal_proposals.jsonl")), 2)
+        self.assertEqual(report["logs"]["m06"]["goal_boundaries.jsonl"], 0)
+
+    def test_a_symlinked_log_is_not_followed(self):
+        target = Path(self.tmp.name) / "elsewhere.jsonl"
+        target.write_text("".join(_rows(2)))
+        self.log.symlink_to(target)
+        self.run_archive()
+        self.assertEqual(self.archived(), [])
+
+    def test_low_space_writes_no_lines(self):
+        self.log.write_text("".join(_rows(2)))
+        report = self.mod.archive(self.players, self.archive_root, min_free_bytes=1 << 62)
+        self.assertEqual(report["status"], "low_space")
+        self.assertEqual(self.archived(), [])
 
 
 class UnitFileTests(unittest.TestCase):

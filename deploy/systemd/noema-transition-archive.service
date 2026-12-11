@@ -1,5 +1,5 @@
 [Unit]
-Description=Copy rotated transition-log segments to the NVMe archive before the KEEP prune (D-157)
+Description=Copy rotated transition-log segments and capped goal logs to the NVMe archive (D-157, D-158)
 
 [Service]
 Type=oneshot
