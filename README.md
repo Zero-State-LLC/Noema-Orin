@@ -19,7 +19,7 @@ The maintained source/runtime capability matrix and dated limitations are in [th
 | Live isolated-world attach / PSR-1 | External PSR-1 admission remains **blocked** (`G-003`); see [#4](https://github.com/Zero-State-LLC/Noema-Orin/issues/4). |
 | Offline Spark Controller | **Authority resolved (`ADR-013` / `D-082`)**, scoped strictly to non-canonical `offline.spark.*`; **blocked only on unreachable Spark hardware** (see [#6](https://github.com/Zero-State-LLC/Noema-Orin/issues/6) and `offline_spark.py`). |
 
-The hosted and offline-research paths require separate world identities, endpoints, credentials, configuration profiles, and evidence. There is no automatic fallback between them. The Spark/Orin stack remains `SPECULATIVE` in [Noema-Specs](https://github.com/Zero-State-LLC/Noema-Specs/tree/619d0674518761aa08462d3f5d5966a917259aa1/specs/014-spark-orin-nvidia-stack); the source contract is pinned at `619d0674518761aa08462d3f5d5966a917259aa1`. A pin and local tests are not a live integration with the NOEMA runtime.
+The hosted and offline-research paths require separate world identities, endpoints, credentials, configuration profiles, and evidence. There is no automatic fallback between them. The Spark/Orin stack remains `SPECULATIVE` in [Noema-Specs](https://github.com/Zero-State-LLC/Noema-Specs/tree/619d0674518761aa08462d3f5d5966a917259aa1/specs/014-spark-orin-nvidia-stack); the source contract is pinned at `619d0674518761aa08462d3f5d5966a917259aa1`. That is the historical approval pin, frozen by D-161: its Specs text predates `ADR-013` and `ADR-015`. Current vocabulary follows the glossary pin `e42851f6`. A pin and local tests are not a live integration with the NOEMA runtime.
 
 ## Try the local foundation
 

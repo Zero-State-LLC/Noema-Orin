@@ -71,7 +71,9 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
   - **No live effect expected.** None of 4,090 recent turns carried items or a rig, or chose REFINE or CONVERT.
   - **Deploy.** It ships with the next deploy of `main`, in a gap between measurement windows, never during the soak or a flag window.
 
-Still to do: freezing and labelling the Specs pin (rows 3 and 4, the owner's choice).
+- **D-161 (rows 3 and 4).** The Specs source pin `619d0674` is frozen and labelled (owner: "Freeze and label"). SPEC.md, the README and `receipts.py` call it the historical approval pin and point to the glossary pin `e42851f6`, ADR-013 and ADR-015. Receipts are unchanged.
+
+All four highest risks are fixed in source. Only D-160 changes Controller code, and it ships with the next deploy of `main` in a gap between measurement windows. Rows 5 and 7 (re-pinning Noema-Orin in other repos) and Specs' citation of #336 need the owner's approval to post there.
 
 **Training a Noema model is held (D-158).** The owner said "go", then "Keep them on Orin" for goal-planner cases, then "Hold training" after the [brief](TRAINING-BRIEF.md). The only data that may leave the Orin, the stripped transition export, would train a model that mostly copies the playbooks. Since 19:21Z the hourly archive timer also keeps every goal-boundary and proposal line ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md#update-the-goal-planners-capped-logs-d-158-1916-to-1921z)). Nothing is exported, downloaded or trained. Revisit when O-2 is ruled and D-138 lifted, when llama.cpp's LoRA training lands, or when the v1 flags produce proposals worth learning from.
 

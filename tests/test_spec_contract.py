@@ -50,6 +50,19 @@ class SpecificationBootstrapTests(unittest.TestCase):
             with self.subTest(section=section):
                 self.assertIn(f"## {section}", plan)
 
+    def test_specs_source_pin_is_labelled_frozen(self):
+        # D-161: 619d0674 is the historical approval pin, frozen. Each place that states it says so and points to the
+        # current Specs state, so a reader does not take its pre-ADR-013 text as current.
+        from noema_orin.receipts import SOURCE_SHA
+
+        self.assertEqual(SOURCE_SHA, "619d0674518761aa08462d3f5d5966a917259aa1")
+        for rel in ("SPEC.md", "README.md", "src/noema_orin/receipts.py"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            with self.subTest(rel=rel):
+                self.assertIn("D-161", text)
+                self.assertIn("e42851f6", text)
+                self.assertIn("ADR-013", text)
+
     def test_local_links_and_plan(self):
         for rel in ("README.md", "SPEC.md", "SPEC-FOUNDATION.md", "AGENTS.md", "DECISIONS.md", "GLOSSARY.md", "docs/adr/0001-synthetic-runner-output-boundary.md", "docs/agents/domain.md", "execplan/01-foundation.md"):
             with self.subTest(rel=rel):

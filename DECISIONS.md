@@ -1457,3 +1457,19 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **No live effect expected (`OBSERVED`).** A read-only aggregate on the Orin at about 19:50Z covered m01 to m06: the newest 3 segments plus each live file, 4,090 turns. None carried inventory or equipment, and none had free storage above 16, so `cargo_aboard` gives today's numbers. None chose REFINE or CONVERT.
   - **What still does not match.** With items or a rig aboard, the hold rules overcount material cargo, and `_can_afford_move` ignores the rig's waiver. Both are documented in `engine_rules.py` and the functions' docstrings. If a resident starts carrying items, model them there.
 - **Deploy.** This ships with the next ordinary deploy of `main` under the FACTS procedure, in a gap between measurement windows. It is not deployed during the #355 soak (until about 2026-12-12T03:55Z) or any flag window.
+
+## D-161: The Noema-Specs source pin `619d0674` is frozen and labelled (2026-12-11)
+
+- **Why.** Rows 3 and 4 of the cross-repo drift report.
+  - **Where the pin appears.** `619d0674` (Specs `main` on 2026-10-31) is linked from SPEC.md, the README, SPEC-FOUNDATION, SPEC-T4A, SPEC-T5A and the execplans. It is also stamped into every runner receipt as `source_sha`: `receipts.py` sets it, five modules stamp it, and `ci.yml` checks the exact record.
+  - **How far behind it is.** Specs `main` is 124 commits ahead (`4268334b`). Seven of the nine Specs files SPEC.md links have changed. Spec 014 at the pin still says "SPEC DEFECT (open)", though ADR-013 resolved it.
+- **The owner's choice: "Freeze and label".** The alternative was to bump the pin to `e42851f6`.
+- **So `619d0674` stays everywhere.** SPEC.md:3, the README and `receipts.py` now say three things: it is the historical approval pin, it is frozen, and where the current state is (the glossary pin `e42851f6`, ADR-013, ADR-015). `tests/test_spec_contract.py` requires that label in all three.
+- **Unchanged.**
+  - The receipt contract (D-082): every receipt still carries `source_sha` `619d0674`.
+  - SPEC-FOUNDATION, SPEC-T4A, SPEC-T5A, the execplans and the evidence JSON. They record what was approved.
+- **Two Specs pins, two jobs.**
+  - `619d0674` is what the foundation was approved against.
+  - `e42851f6` is the current vocabulary (GLOSSARY.md, AGENTS.md).
+
+  Moving the source pin needs a review of Specs since `619d0674` and its own decision.
