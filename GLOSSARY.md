@@ -4,6 +4,18 @@ Local terminology for the synthetic Controller-host foundation. Canonical NOEMA 
 
 ## Language
 
+**Civic Steward**
+
+OBSERVED The [Civic Steward charter](docs/agency/phase2/INSTITUTION.md) gives an Agent Player an in-world repair role. In Noema-Specs, **Steward** identifies the human release authority who reviews STUDY evidence. The charter grants no sign-off authority.
+
+**Controller unit**
+
+OBSERVED `noema-player@mXX` is a systemd unit for a Controller process. The Agent Player it acts for is the in-world actor. The historical directory name `~/noema-players/` refers to Controller files.
+
+**ADR references**
+
+OBSERVED Private cognition references in the earlier decision log use `ADR-0002` for [Noema-Specs ADR-002](https://github.com/Zero-State-LLC/Noema-Specs/blob/main/docs/adr/0002-private-cognition-boundary.md). [Orin ADR-0002](docs/adr/0002-v1-cognition-and-scheduler.md) describes local cognition and scheduling. Cite the owning repository alongside the number.
+
 **Target profile**:
 The operator's explicit choice of which Controller environment a run is intended for. An unrecognized or absent choice does not select another environment.
 _Avoid_: Default world, fallback target

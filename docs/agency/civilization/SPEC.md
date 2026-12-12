@@ -1,5 +1,7 @@
 # Source-only authenticated observation compatibility
 
+> OBSERVED The [Noema-Specs RFC index](https://github.com/Zero-State-LLC/Noema-Specs/blob/main/rfcs/README.md) lists RFC-0145 as Accepted on 2026-12-12. Draft wording below records the earlier D-119 review. Activation remains separate.
+
 D-119, proposed owning contract Noema-Specs#481 / RFC0145. This extends PR305, not the default branch and not a release.
 
 ## Behavior

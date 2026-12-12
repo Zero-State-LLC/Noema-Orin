@@ -1,5 +1,7 @@
 # Authenticated civilization integration delivery
 
+> OBSERVED The [Noema-Specs RFC index](https://github.com/Zero-State-LLC/Noema-Specs/blob/main/rfcs/README.md) lists RFC-0145 as Accepted on 2026-12-12. Draft wording below records the earlier D-119 review. Activation remains separate.
+
 Status: SOURCE QUALIFIED, NOT ACTIVATED. D-119 / Spec #306 / ticket #307. This candidate is stacked on PR #305 (`1c107edcd3e86586644891ffb56305563e77ac7e`), itself dependent on unmerged PR #297. It does not supersede either review or rollout gate.
 
 ## Repaired SDK pair and independent source review (16:14Z)
