@@ -1519,3 +1519,20 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **A turn whose response was lost** is handled like any other dropped session. Its receipt stays unknown and is never replayed (`outcome_journal.begin_session`).
 - **Not done.** Retrying within the turn, under the same request id and idempotency key, belongs in noema-client's `send_command`. That is another repository.
 - **Deploy.** It ships with D-160 and D-163 in the next deploy of `main`, in a gap between measurement windows.
+
+## D-165: The Orin moves to the router's Ethernet; Wi-Fi stays as the fallback (owner, 2026-12-12)
+
+- **The owner's words.** "Yes, use the router", answering "Move the Orin's cable from the Mac to the router after the 03:56Z reading?". Then: "yes use the router for the ssh connection".
+- **What it reverses.** D-148's "Keep Wi-Fi". Its other parts stand: the journal stays on the NVMe, and the Wi-Fi profile retries forever.
+- **Why (#470).** The Wi-Fi's band moves caused 46 keepalive drops and both #355 soak restarts (D-164, [SOAK-355-RESTARTS-2026-12-11.md](docs/evidence/SOAK-355-RESTARTS-2026-12-11.md)).
+- **The change.**
+  - The owner moves the Orin's Ethernet cable from the Mac's USB adapter to the router, after the soak's last reading (`mark-7.json`) and outside any flag window.
+  - No setting changes on the Orin. NetworkManager's `Wired connection 1` (DHCP, autoconnect) takes the default route at metric 100, ahead of Wi-Fi's 600. Wi-Fi takes over if the cable fails.
+  - `ssh orin` on the Mac then points at the wired address, with `HostKeyAlias linux.local`. `orin-wifi` keeps `linux.local`.
+- **One at a time.** The move goes alone. The deploy of D-160, D-163 and D-164 comes after it is verified.
+- **Verified by:**
+  - the default route via `enP8p1s0`;
+  - every unit active with `NRestarts` unchanged since the soak's close;
+  - the Traceback shape since the soak's `log-marks`.
+
+  The receipt is a short evidence note.
