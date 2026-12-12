@@ -1555,3 +1555,22 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Done, 2026-12-12T04:08:48Z (owner: "Yes, set it up").**
   - **Verified.** The Orin's link holds its address. The fleet's routes and units are unchanged. `ssh orin`, including `ssh -4 orin`, runs over the cable, and `orin-wifi` over Wi-Fi.
   - **Speed.** The cable gave 97.8 MB/s and 0.8 ms; Wi-Fi gave 32.6 MB/s and 17 ms. The [receipt](docs/evidence/MAC-ORIN-CABLE-2026-12-12.md) has the details.
+
+## D-167: The #355 soak is flag 1's baseline despite two restarts; D-160, D-163 and D-164 are deployed first (owner, 2026-12-12)
+
+- **The owner's words.** "Yes, count it", answering "Count the soak as flag 1's baseline despite the two restarts?".
+- **Why it needed the owner.** Flag 1 starts on its own only on clean health, with `NRestarts` unchanged (D-153). maint-patrol and m06 each restarted once.
+  - **The cause.** A command response was cut off during a Wi-Fi band move (`http.client.IncompleteRead`), and the session loop re-raised it.
+  - **The fix.** D-164 fixes it in source ([SOAK-355-RESTARTS-2026-12-11.md](docs/evidence/SOAK-355-RESTARTS-2026-12-11.md)).
+- **The soak's result** ([SOAK-355-2026-12-12.md](docs/evidence/SOAK-355-2026-12-12.md), #511). Five roles are `AT_LEAST_ONE`. The quartermaster is `ZERO` in 7 of 7 `EXACT` windows, with its observed cause in [SOAK-355-ROLE-LOOKS-2026-12-11.md](docs/evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md). Before merging the report, the agent re-read all seven reports on the Orin, and each count matched.
+- **The order.**
+  1. Deploy `main`, carrying D-160, D-163 and D-164, with no new flag.
+  2. Check the deploy's health.
+  3. Start flag 1 by [V1-FLAG-WINDOWS.md](docs/handoff/V1-FLAG-WINDOWS.md).
+
+  These are separate live changes, made one after another.
+- **Done, 2026-12-12.**
+  - **The deploy.** `dfe1ba6` was rolled at 04:19:44 to 04:27:09Z ([receipt](docs/evidence/DEPLOY-dfe1ba6-2026-12-12.md)). The fleet was then healthy for 10 minutes.
+  - **Flag 1.** It was applied at 04:37:46Z, and its roll reached `done` at 04:44:36Z. All seven units are on the scheduler, with `NRestarts` 0.
+  - **The window** runs to about 2026-12-13T04:45Z, under V1-FLAG-WINDOWS.md's stop rules.
+- **What flag 1 compares.** Its window runs on code that differs from the soak's in D-160, D-163 and D-164. Flag 1 is judged by its own measures (scheduler state counts, `DEADLINE_MISSED`, p95 wait and Jain's index), not by `useful_outcomes`, so the soak serves as the health and load baseline.
