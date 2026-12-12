@@ -1574,3 +1574,17 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Flag 1.** It was applied at 04:37:46Z, and its roll reached `done` at 04:44:36Z. All seven units are on the scheduler, with `NRestarts` 0.
   - **The window** runs to about 2026-12-13T04:45Z, under V1-FLAG-WINDOWS.md's stop rules.
 - **What flag 1 compares.** Its window runs on code that differs from the soak's in D-160, D-163 and D-164. Flag 1 is judged by its own measures (scheduler state counts, `DEADLINE_MISSED`, p95 wait and Jain's index), not by `useful_outcomes`, so the soak serves as the health and load baseline.
+
+## D-168: The T-9 window is one detached job that always closes itself; goal replay is capped at 90 cases (2026-12-12)
+
+- **What it changes.** How D-140's approved batch runs, not what it runs: the same two files, the same comparisons, one window with residents paused, 2 h at most.
+- **Why the pasted procedure was not safe (`OBSERVED` from the runbook and the code).**
+  - Its run helper lived in one shell. A dropped ssh connection after step 2 would have left all six residents stopped, and nothing enforced step 6 or the 2 h limit.
+  - Goal replay had no case cap. 235 held-out cases at up to 15 s each is up to 59 minutes per model, past each server's 1,500 s limit and, for three models, past the window.
+  - `--max-cases` took cases in member order. With 20, all 20 were the founder's.
+- **The job.** `scripts/t9_window.py` runs as a transient systemd user unit. Its `ExecStopPost` restores the clocks and starts exactly the units it stopped, however the batch ends. `RuntimeMaxSec=7200` ends it.
+- **The cap.** `--max-cases` now gives each member an equal share, spread over its log, and every candidate answers the same cases. The window uses 90: 22.5 minutes per model at worst, and a rate good to about ±10 points.
+- **`--reasoning off` for both Qwen3 candidates.** Qwen3-1.7B thinks by default on this build (`INFERRED`), which would spend the planner's 400 tokens before it answers. A resident would run it the same way.
+- **What is proven.** Tests run all six runs with the real receipt wrapper and benchmark, against a stand-in server and `nsys`. They also check the close after a failure, a partial stop and a repeat.
+- **Not proven yet.** Nothing has run on the Orin. The runbook's `selftest` proves the unit's close there before any resident stops, and no candidate has been loaded.
+- **Where.** The harness goes to `~/noema-bakeoff/`, beside the deployed package, so the fleet's code does not change. The runbook is [T9-BAKEOFF-WINDOW.md](docs/handoff/T9-BAKEOFF-WINDOW.md).

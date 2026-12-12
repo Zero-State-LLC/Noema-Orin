@@ -1,6 +1,6 @@
 # Next work — v1 work order and CW-3 rollout
 
-Updated 2026-12-11. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
+Updated 2026-12-12. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
 ## Next phase: the plan from the board (2026-12-09)
 
@@ -12,8 +12,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 |---|---|---|---|---|---|
 | 1. Finish CW-3 | **Done (D-150).** The rule ran its 24 h and stays on; [after receipt](../evidence/CYCLE-WAIT-AFTER-2026-12-10.md) | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
 | 2. Deploy `main`, then client 0.3.7 | **Done (D-152), 2026-12-11.** `main` at `f32200e` (package `b7b4ce40…`), flags off, then 0.3.7 on m01, then on the rest; [receipt](../evidence/DEPLOY-f32200e-2026-12-11.md) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
-| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | **Closed 2026-12-12T03:57:33Z** after 7 readings in `~/backups/soak-355-r2/` ([SOAK-355-2026-12-12.md](../evidence/SOAK-355-2026-12-12.md)). Five roles `AT_LEAST_ONE`; the quartermaster `ZERO` over 7 `EXACT` windows, with an observed cause. Step 3 is done; the report's PR is open, not merged. The first soak (01:09–03:46Z) closed with every role ZERO and EXACT | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
-| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | Flag 1: when the restarted soak's 24 h end (about 2026-12-12T03:55Z), if health is clean; the soak's verdict does not gate it, and it does not wait for the owner (D-153) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
+| 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | **Closed 2026-12-12T03:57:33Z** after 7 readings in `~/backups/soak-355-r2/` ([SOAK-355-2026-12-12.md](../evidence/SOAK-355-2026-12-12.md)). Five roles `AT_LEAST_ONE`; the quartermaster `ZERO` over 7 `EXACT` windows, with an observed cause. Step 3 is done, and the report is merged (#511). The first soak (01:09–03:46Z) closed with every role ZERO and EXACT | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
+| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | **Flag 1 is on since 2026-12-12T04:44Z (D-167);** its window ends about 2026-12-13T04:46Z. Flags 2 to 4 follow the T-9 window and #337's native run (D-153) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
 | 5. Qualification inputs, then the bundle | The T-9 bake-off batch, right after flag 1's window and before #337's native run (D-153). T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
 **Steps 1 to 3: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
@@ -34,7 +34,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **m04.** It still INSPECTs (78% of its turns) but no longer holds the clock. #436's fix (#426) ships with step 2.
 - **Rollback.** Runbook 1e stays available at any time.
 
-**T-9's two downloads are done (2026-12-10, 23:41–23:55Z).** Both files are in `~/models/cand/` on the Orin and match their pinned sizes and sha256 (receipt on #402). Nothing has loaded them; the bake-off window waits for its gap in step 5.
+**T-9's two downloads are done (2026-12-10, 23:41–23:55Z).** Both files are in `~/models/cand/` on the Orin and match their pinned sizes and sha256 (receipt on #402). Nothing has loaded them. **The window is ready to run right after flag 1's (D-168):** `scripts/t9_window.py` runs the whole batch as one detached job that always gives the residents back, within 2 h. An attended session starts it by [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md).
 
 **Step 2 is done (D-152, 2026-12-11).** `main` at `f32200e` and client 0.3.7 run on all seven Controllers, flags off and CW-3's rule on.
 - **The checks.** 0 Tracebacks and 0 restarts after the deploy roll. m01 took 16 turns in 16 minutes on 0.3.7 before the rest rolled.
@@ -77,7 +77,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 - **D-161 (rows 3 and 4).** The Specs source pin `619d0674` is frozen and labelled (owner: "Freeze and label"). SPEC.md, the README and `receipts.py` call it the historical approval pin and point to the glossary pin `e42851f6`, ADR-013 and ADR-015. Receipts are unchanged.
 
-All four highest risks are fixed in source. Only D-160 changes Controller code, and it ships with the next deploy of `main` in a gap between measurement windows. Rows 5 and 7 (re-pinning Noema-Orin in other repos) and Specs' citation of #336 need the owner's approval to post there.
+All four highest risks are fixed in source. Only D-160 changes Controller code, and it has been on the Orin since 2026-12-12 (`dfe1ba6`, D-167). Rows 5 and 7 (re-pinning Noema-Orin in other repos) and Specs' citation of #336 need the owner's approval to post there.
 
 **Training a Noema model is held (D-158).** The owner said "go", then "Keep them on Orin" for goal-planner cases, then "Hold training" after the [brief](TRAINING-BRIEF.md). The only data that may leave the Orin, the stripped transition export, would train a model that mostly copies the playbooks. Since 19:21Z the hourly archive timer also keeps every goal-boundary and proposal line ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md#update-the-goal-planners-capped-logs-d-158-1916-to-1921z)). Nothing is exported, downloaded or trained. Revisit when O-2 is ruled and D-138 lifted, when llama.cpp's LoRA training lands, or when the v1 flags produce proposals worth learning from.
 
@@ -119,7 +119,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
          - **Health at the close.** 48 Tracebacks: 46 1011 keepalive drops and 2 `IncompleteRead` raises, none new since 02:25Z. `NRestarts` is 1 on m06 and maint-patrol, 0 on the rest; all seven are active.
          - **Then two restarts ([SOAK-355-RESTARTS-2026-12-11.md](../evidence/SOAK-355-RESTARTS-2026-12-11.md), read at 02:25Z).** maint-patrol exited at 21:55:22Z and m06 at 22:05:17Z, each with status 1, and each has `NRestarts=1`. Both raised `http.client.IncompleteRead` while the Wi-Fi was moving between bands. By then there were 48 Tracebacks: 46 keepalive drops and these 2 raises. D-164 fixes the cause in source (item 12). The soak report cites the note under health.
          - **Memory ([ORIN-MEMORY-2026-12-11.md](../evidence/ORIN-MEMORY-2026-12-11.md)).** MemAvailable fell from 3.15 GB at mark 0 to about 2.2 GB by 15:41Z, then held at 2.12 to 2.22 GB. The residents' memory was flat. The fall was llama-server's prompt cache refilling after its 00:19Z restart, under its 1024 MiB cap (`INFERRED`). The soak report should cite it under health, and flag 1 should compare against about 2.2 GB.
-         - **Still to do.** The report's PR waits for the owner's merge. Flag 1 then waits for an attended session, starting with the pre-check in [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md), because health is not clean (D-153 below). D-160, D-163 and D-164 deploy in the gap before it.
+         - **Done (D-167).** The report is merged (#511). The owner counted the soak as flag 1's baseline, `dfe1ba6` was deployed, and flag 1 started.
      - Five of six residents sit at 0 to 5 energy.
      - **Most refusals came on an observation that said yes** (same note, fleet-wide since mark 0). 255 of the fleet's 294 refusals, 3.5% of all turns, were HARVEST, REPAIR or SUPPLY that the pre-action observation showed would pass. Each decision uses the previous command's observation, at least one cooldown (56 s for m02) old. The fix, not built, is to observe again before those verbs. It changes behaviour and load, so it waits with the other options.
 10. **Done in source (D-155): the founder and speaker can post civic contracts.**
@@ -281,7 +281,7 @@ How the merges were checked:
      - **Left for a separate decision.** Running the export on live data, and moving its file off the Orin. This slice kept the export to code.
   6. **T-9.** A reduced, corrected batch. Production already runs a q8_0 KV cache, and `nsys` is installed.
   7. **`jetson_clocks`.** Measure it in the T-9 window, not as a standing change.
-  8. **Client 0.3.7.** The source-only change is done (#437): 0.3.7 is in `SUPPORTED_CLIENT_VERSIONS`, and CI is pinned to `v0.3.7` (`7c9cae9e`). The Orin still runs 0.3.6. The live install waits for the next deploy, one unit first:
+  8. **Client 0.3.7.** The source-only change is done (#437): 0.3.7 is in `SUPPORTED_CLIENT_VERSIONS`, and CI is pinned to `v0.3.7` (`7c9cae9e`). **Installed on all seven Controllers (D-152).** The steps it followed:
      - Not before CW-3's "after" window ends, and only after the deploy of the `main` that carries this change.
      - The deploy's own `pip install --no-deps --force-reinstall .` does not change the client. The install is its own step: `~/noema-players/.venv/bin/pip install --no-cache-dir noema-client==0.3.7`.
      - The venv is shared, so any unit that restarts after the install picks up 0.3.7. Restart one unit first. Check that it takes a turn with no tracebacks and no connect refusals, then roll the rest.
@@ -291,9 +291,9 @@ How the merges were checked:
 
 ## Verified production state
 
+- **2026-12-12 (OBSERVED).** All seven Controllers run `noema_orin` at `dfe1ba6` with `noema-client` 0.3.7. `NOEMA_CYCLE_WAIT=1` (D-150) and flag 1's two lines (D-167) are in both override files. Receipt: [DEPLOY-dfe1ba6-2026-12-12.md](../evidence/DEPLOY-dfe1ba6-2026-12-12.md). The entries below are older states.
 - **2026-12-09 01:45Z (OBSERVED, read-only):** unchanged from the 2026-12-08 entry below. The file hashes match `1114be6`, `noema-client` is 0.3.6, all eight units are active, and no flag is set in either overrides file.
 - **2026-12-08 (OBSERVED, D-133 and D-134).** All eight units run `noema_orin` at `1114be6` from the shared venv, with `noema-client` 0.3.6. Every v1 flag is off and `NOEMA_CYCLE_WAIT` is unset. `NOEMA_TRANSITION_LOG=1` is on for the six residents (since 2026-11-27) and for `maint` (since 2026-12-08T20:30Z, through `maint-overrides.env`). Receipts: [DEPLOY-CYCLE-WAIT-2026-12-08.md](../evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md) and [MAINT-TRANSITION-LOG-2026-12-08.md](../evidence/MAINT-TRANSITION-LOG-2026-12-08.md).
-- `main` has moved past the deployed commit (#434, #436, #437, #438, #440, #443 and later docs). None of it is on the Orin; the next deploy waits until CW-3's "after" window ends.
 - Earlier: `da8b032` on 2026-12-08 16:46Z (D-131, [receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)); before that the m06 and m04 canary pins, now retired.
 
 ## Cross-repo check (2026-12-09 01:45Z)
