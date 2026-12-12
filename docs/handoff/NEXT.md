@@ -34,7 +34,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **m04.** It still INSPECTs (78% of its turns) but no longer holds the clock. #436's fix (#426) ships with step 2.
 - **Rollback.** Runbook 1e stays available at any time.
 
-**T-9's two downloads are done (2026-12-10, 23:41–23:55Z).** Both files are in `~/models/cand/` on the Orin and match their pinned sizes and sha256 (receipt on #402). Nothing has loaded them. **The window is ready to run right after flag 1's (D-168):** `scripts/t9_window.py` runs the whole batch as one detached job that always gives the residents back, within 2 h. An attended session starts it by [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md).
+**T-9's two downloads are done (2026-12-10, 23:41–23:55Z).** Both files are in `~/models/cand/` on the Orin and match their pinned sizes and sha256 (receipt on #402). Nothing has loaded them. **The window is ready to run right after flag 1's (D-168):** `scripts/t9_window.py` runs the whole batch as one detached job that always gives the residents back, within 2 h. An attended session starts it by [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md). The harness is on the Orin since 10:20Z on 2026-12-12 (`~/noema-bakeoff/harness-85e2b9d`), and its read-only `check` says `ready`; `selftest` waits for flag 1's window to end.
 
 **Step 2 is done (D-152, 2026-12-11).** `main` at `f32200e` and client 0.3.7 run on all seven Controllers, flags off and CW-3's rule on.
 - **The checks.** 0 Tracebacks and 0 restarts after the deploy roll. m01 took 16 turns in 16 minutes on 0.3.7 before the rest rolled.
@@ -152,7 +152,10 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
   - **Health was not clean; the owner counted the soak anyway (D-167).** maint-patrol and m06 had each restarted once (item 9). The owner's words: "Yes, count it".
   - **Flag 1 is on since 2026-12-12T04:44Z.** First `main` was deployed with D-160, D-163 and D-164 ([receipt](../evidence/DEPLOY-dfe1ba6-2026-12-12.md)) and checked for 10 minutes. Then both override files gained `NOEMA_INFERENCE_SCHEDULER=1` and `NOEMA_SCHED_TURN_DEADLINE_S=5`, with backups and log marks at `20261212T043746Z`.
     - **The roll.** It reached `done` at 04:44:36Z. All seven units printed `"inference_scheduler": "on"`, with `NRestarts` 0 and no Traceback.
-    - **Readings.** Scheduled tasks on the Mac take +6 h (`noema-flag1-plus6h`, 10:45Z, a comment on #393) and +24 h with the receipt PR (`noema-flag1-plus24h-receipt`, 2026-12-13T04:46Z, not merged). Stop rules: [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#flag-1-the-scheduler-with-a-5-s-turn-deadline). Each reading is saved on the Orin in `~/backups/flag1-readings/`, by `reading.sh` there (counts and aggregates only).
+    - **Readings.** A scheduled task on the Mac took +6 h at 10:46Z (a comment on #393). Another takes +24 h with the receipt PR (`noema-flag1-plus24h-receipt`, 2026-12-13T04:46Z, not merged). Stop rules: [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#flag-1-the-scheduler-with-a-5-s-turn-deadline). Each reading is saved on the Orin in `~/backups/flag1-readings/`, by `reading.sh` there (counts and aggregates only).
+    - **+6 h (10:46Z): every stop rule clear, flag 1 stays on.**
+      - **Since the roll:** `turn` 55 `DONE` and 0 missed; `survival` 26 `DONE` and 1 missed (m01, 05:54Z). `running` null, `NRestarts` 0 on every unit, 0 Tracebacks, 0 transport drops.
+      - **maint-patrol has no scheduler rows, and that is not a bypass.** It is `cloud_first`, so the cloud answered its 55 model turns. Its local fallback goes through the scheduler too, and even a failed call would leave a row.
     - **+1 h (05:45Z): every stop rule clear, flag 1 stays on.**
       - **The deadline rule.** `turn` had 3 finished, 0 `DEADLINE_MISSED` (share 0.000, against the 0.5 limit), with a p95 wait of 23 ms.
       - **No stuck slot.** `running` was empty.
@@ -177,7 +180,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
    - **#337's native run: limit approved (D-142).** The owner's words: "Yes, 100,000 limit for the native run".
      - The run uses `NOEMA_SCHED_RECEIPTS_LIMIT=100000`, no pruning, and lasts 24 h at most; then the flag goes off.
      - It follows the first v1 flag (the scheduler), attended, in a gap between flag windows. It provisions the store with `init-receipts`. Its commands are in [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md).
-     - **Stop rule.** End early if `receipts-summary` shows `used_pct` at 90 or more, or the scheduler `summary` shows calls requested but none `DONE` over its 15-minute window (a stuck hold). At one call a second, 24 h is 86,400 calls, so the run fits at up to about 1.15 calls a second.
+     - **Stop rule.** End early if `receipts-summary` shows `used_pct` at 90 or more, or the scheduler `summary` shows chat calls requested but none `DONE` over its 15-minute window (a stuck hold; how to read and confirm it is in the runbook). At one call a second, 24 h is 86,400 calls, so the run fits at up to about 1.15 calls a second.
    - **Before the flag becomes standing: pruning.** Without it a full store fails closed, so every chat call abstains.
      - **Decided and built (D-143).** The owner's words: "agreed", to [RECEIPT-PRUNING-BRIEF.md](RECEIPT-PRUNING-BRIEF.md). Terminal receipts are pruned 24 h after they resolve, by `NOEMA_SCHED_RECEIPTS_KEEP_S=86400`, with per-hour counts kept and the ledger pruned with them. Held rows are never touched.
      - **Still needs its own yes:** a standing `NOEMA_SCHED_RECEIPTS=1`, with KEEP set, after #337's native run. The native run itself keeps KEEP unset.
