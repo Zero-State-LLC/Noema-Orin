@@ -59,8 +59,9 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **Step 2 (2d) also** sends llama-server's output to a file, stops the syslog copy, and compresses the old 4.3 GB syslog to about 410 MB (owner: "Yes, compress it").
 - **The AP's channel (D-153).** The owner pins 5 GHz to a non-DFS channel (36 to 48, or 149 to 161) on their router before flag 1. The agent records the time when told.
 - **The Ethernet cable is a direct Mac-to-Orin link (D-166, owner, 2026-12-12).** The owner's words: "cable should just provide faster comms from the mac to the orin". The fleet stays on Wi-Fi (D-148). D-165, a move to the router, is withdrawn and was never carried out.
-  - **Not usable yet.** NetworkManager's wired profile asks for DHCP and gets no answer. Each time an attempt fails, it removes the Orin's link-local address on the cable until the next attempt.
-  - **Waiting for the owner's yes.** After the soak's last reading, set `Wired connection 1` to `ipv4.method disabled` and `ipv6.method link-local`, which installs no default route. Then point `ssh orin` at the cable, with Wi-Fi as the fallback (D-166).
+  - **Set up 2026-12-12T04:08:48Z** ([receipt](../evidence/MAC-ORIN-CABLE-2026-12-12.md)). The Orin's wired profile is IPv6 link-local only, so there is no DHCP and no default route; the fleet's route is still Wi-Fi.
+    - **`ssh orin`**, including `ssh -4 orin`, takes the cable whenever the Orin answers on it, and Wi-Fi otherwise. `ssh orin-wifi` always takes Wi-Fi.
+    - **Speed.** The cable gave 97.8 MB/s and 0.8 ms; Wi-Fi gave 32.6 MB/s and 17 ms.
 
 **Unit logs are files.** The residents and `maint` log to `~/noema-players/logs/<unit>.log`, not the journal. [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines) now counts from those files: its `journalctl` checks would always have read 0.
 

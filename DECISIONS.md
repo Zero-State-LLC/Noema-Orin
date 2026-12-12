@@ -1552,3 +1552,6 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **On the Orin.** Set `Wired connection 1` to `ipv4.method disabled` and `ipv6.method link-local`. It then activates without DHCP, keeps its link-local address, and installs no default route. The fleet's route stays `wlP1p1s0`.
   - **On the Mac.** `ssh orin` uses the cable whenever it answers, and Wi-Fi otherwise. A `Match exec` test of port 22 on the Orin's link-local address picks the path. A `ProxyCommand` over the cable keeps `ssh -4 orin` working, and `HostKeyAlias linux.local` keeps the known host key.
 - **Not done.** No IPv4 on the link: that would need a manual address on the Mac's adapter, which is a macOS system setting.
+- **Done, 2026-12-12T04:08:48Z (owner: "Yes, set it up").**
+  - **Verified.** The Orin's link holds its address. The fleet's routes and units are unchanged. `ssh orin`, including `ssh -4 orin`, runs over the cable, and `orin-wifi` over Wi-Fi.
+  - **Speed.** The cable gave 97.8 MB/s and 0.8 ms; Wi-Fi gave 32.6 MB/s and 17 ms. The [receipt](docs/evidence/MAC-ORIN-CABLE-2026-12-12.md) has the details.
