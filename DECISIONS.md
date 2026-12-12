@@ -1522,6 +1522,8 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 
 ## D-165: The Orin moves to the router's Ethernet; Wi-Fi stays as the fallback (owner, 2026-12-12)
 
+**Withdrawn by D-166 the same hour.** The owner's intent was a direct cable between the Mac and the Orin, not a move to the router. Nothing below was carried out: the cable never left the Mac, and the fleet stayed on Wi-Fi.
+
 - **The owner's words.** "Yes, use the router", answering "Move the Orin's cable from the Mac to the router after the 03:56Z reading?". Then: "yes use the router for the ssh connection".
 - **What it reverses.** D-148's "Keep Wi-Fi". Its other parts stand: the journal stays on the NVMe, and the Wi-Fi profile retries forever.
 - **Why (#470).** The Wi-Fi's band moves caused 46 keepalive drops and both #355 soak restarts (D-164, [SOAK-355-RESTARTS-2026-12-11.md](docs/evidence/SOAK-355-RESTARTS-2026-12-11.md)).
@@ -1536,3 +1538,17 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - the Traceback shape since the soak's `log-marks`.
 
   The receipt is a short evidence note.
+
+## D-166: The Orin's Ethernet cable is a direct link to the Mac; the fleet stays on Wi-Fi (owner, 2026-12-12)
+
+- **The owner's words.** "cable should just provide faster comms from the mac to the orin".
+  - It withdraws D-165, which read "Yes, use the router" as moving the fleet off Wi-Fi.
+  - D-148's "Keep Wi-Fi" stands.
+- **The link.** The cable runs from the Orin's `enP8p1s0` to the Mac's USB Ethernet adapter (`en7`, 1000 Mbit/s). Neither end has a DHCP server, so only IPv6 link-local addresses work on it.
+- **Why it was not usable yet (`OBSERVED`, 03:17Z).**
+  - NetworkManager's `Wired connection 1` asks for DHCP. Each attempt times out after 45 s, and the device goes to `disconnected`. Then it removes its link-local address until the next attempt.
+  - So between attempts the Mac cannot reach the Orin over the cable. ssh worked at 02:26Z only because that was during an attempt.
+- **The change, on the owner's approval, after the #355 soak's last reading:**
+  - **On the Orin.** Set `Wired connection 1` to `ipv4.method disabled` and `ipv6.method link-local`. It then activates without DHCP, keeps its link-local address, and installs no default route. The fleet's route stays `wlP1p1s0`.
+  - **On the Mac.** `ssh orin` uses the cable whenever it answers, and Wi-Fi otherwise. A `Match exec` test of port 22 on the Orin's link-local address picks the path. A `ProxyCommand` over the cable keeps `ssh -4 orin` working, and `HostKeyAlias linux.local` keeps the known host key.
+- **Not done.** No IPv4 on the link: that would need a manual address on the Mac's adapter, which is a macOS system setting.

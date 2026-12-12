@@ -58,16 +58,9 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **Applied on 2026-12-10, no restarts.** At 07:33:46Z the system journal moved from RAM to the NVMe; at 07:34:13Z Wi-Fi was set to retry forever.
 - **Step 2 (2d) also** sends llama-server's output to a file, stops the syslog copy, and compresses the old 4.3 GB syslog to about 410 MB (owner: "Yes, compress it").
 - **The AP's channel (D-153).** The owner pins 5 GHz to a non-DFS channel (36 to 48, or 149 to 161) on their router before flag 1. The agent records the time when told.
-- **The Orin moves to the router's Ethernet (D-165, owner, 2026-12-12).** The owner's words: "Yes, use the router" and "yes use the router for the ssh connection". This reverses "Keep Wi-Fi": the fleet's route and `ssh orin` both go over the cable, and Wi-Fi stays as the fallback.
-  - **Until then.** Since 02:24:27Z the cable has run from the Orin to the Mac's USB adapter (`en7`). It carries only a management path (`ssh -6 -o HostKeyAlias=linux.local scrimshawlife@fe80::3456:cb36:e49:a82c%en7`), and the fleet is still on Wi-Fi ([note](../evidence/SOAK-355-RESTARTS-2026-12-11.md#the-mac-to-orin-cable-470)).
-  - **When.** The owner moves the cable after the soak's last reading, once `~/backups/soak-355-r2/mark-7.json` exists (the 03:56Z task), and not inside a flag window. It is a live change, so it goes alone, not together with the deploy of D-160, D-163 and D-164.
-  - **Nothing changes on the Orin.** NetworkManager's `Wired connection 1` takes DHCP and the default route at metric 100, ahead of Wi-Fi's 600. The Wi-Fi profile stays and retries forever (D-148).
-  - **The agent verifies:**
-    - the default route is via `enP8p1s0`, and `ip route get` to an outside address goes through it;
-    - every unit is active, with `NRestarts` unchanged since the soak's close;
-    - the Traceback shape since the soak's `log-marks`. One keepalive drop per unit at the switch is expected.
-  - **The ssh alias.** Then `orin` in the Mac's `~/.ssh/config` points at the wired IPv4 address, with `HostKeyAlias linux.local`, and `orin-wifi` keeps `linux.local`. A DHCP reservation on the router would keep the wired address fixed; that is the owner's option.
-  - **A known risk until D-164 is deployed.** A command response cut off at the switch could still restart a unit (`INFERRED`, as in item 9).
+- **The Ethernet cable is a direct Mac-to-Orin link (D-166, owner, 2026-12-12).** The owner's words: "cable should just provide faster comms from the mac to the orin". The fleet stays on Wi-Fi (D-148). D-165, a move to the router, is withdrawn and was never carried out.
+  - **Not usable yet.** NetworkManager's wired profile asks for DHCP and gets no answer. Each time an attempt fails, it removes the Orin's link-local address on the cable until the next attempt.
+  - **Waiting for the owner's yes.** After the soak's last reading, set `Wired connection 1` to `ipv4.method disabled` and `ipv6.method link-local`, which installs no default route. Then point `ssh orin` at the cable, with Wi-Fi as the fallback (D-166).
 
 **Unit logs are files.** The residents and `maint` log to `~/noema-players/logs/<unit>.log`, not the journal. [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines) now counts from those files: its `journalctl` checks would always have read 0.
 
