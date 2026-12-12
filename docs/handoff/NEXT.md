@@ -152,9 +152,17 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
   - **Health was not clean; the owner counted the soak anyway (D-167).** maint-patrol and m06 had each restarted once (item 9). The owner's words: "Yes, count it".
   - **Flag 1 is on since 2026-12-12T04:44Z.** First `main` was deployed with D-160, D-163 and D-164 ([receipt](../evidence/DEPLOY-dfe1ba6-2026-12-12.md)) and checked for 10 minutes. Then both override files gained `NOEMA_INFERENCE_SCHEDULER=1` and `NOEMA_SCHED_TURN_DEADLINE_S=5`, with backups and log marks at `20261212T043746Z`.
     - **The roll.** It reached `done` at 04:44:36Z. All seven units printed `"inference_scheduler": "on"`, with `NRestarts` 0 and no Traceback.
-    - **Readings.** They are due at +1 h (05:45Z), +6 h (about 10:45Z) and +24 h (about 2026-12-13T04:45Z), with the stop rules in [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#flag-1-the-scheduler-with-a-5-s-turn-deadline).
-    - **What the first minutes showed.** Only `embed` calls reached the scheduler: 3,067 `DONE`, the longest 126 ms. The residents run `local_first`, so their model turns go through the queue as `turn` or `survival`. None had taken a model turn under the flag yet; most turns come from the planner. maint-patrol runs `cloud_first`, so its model turns reach the local queue only as a fallback.
-    - **The +1 h reading checks both.** If residents have taken model turns by then and the `turn` and `survival` classes are still empty, that is a wiring defect to investigate.
+    - **Readings.** Scheduled tasks on the Mac take +6 h (`noema-flag1-plus6h`, 10:45Z, a comment on #393) and +24 h with the receipt PR (`noema-flag1-plus24h-receipt`, 2026-12-13T04:46Z, not merged). Stop rules: [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#flag-1-the-scheduler-with-a-5-s-turn-deadline). Each reading is saved on the Orin in `~/backups/flag1-readings/`, by `reading.sh` there (counts and aggregates only).
+    - **+1 h (05:45Z): every stop rule clear, flag 1 stays on.**
+      - **The deadline rule.** `turn` had 3 finished, 0 `DEADLINE_MISSED` (share 0.000, against the 0.5 limit), with a p95 wait of 23 ms.
+      - **No stuck slot.** `running` was empty.
+      - **Health.** All seven units have `NRestarts` 0, with no Traceback and no transport drop. `MemAvailable` is 2.21 GB.
+      - **Other classes.** `embed` had 7,870 `DONE`. The other classes were empty, as expected: flags 2 to 4 are off, and no resident hit the energy floor.
+    - **The queue sees model turns.** From the roll to 05:45Z it logged 7 `turn` calls, from m02 and m06, all `DONE`. The fleet's model turns after each process logged `"inference_scheduler": "on"` were m02 1, m06 5 and maint 5.
+      - **One extra call (`INFERRED`, not traced call by call).** A model call can end as a non-model turn. Either the adapter rejects the answer and falls back, or a loop break overrides it; m02 and m06 logged 5 `loop_break` turns each. So the queue's 7 against 6 model turns is expected.
+      - **maint-patrol** is `cloud_first`, so its turns reach the local queue only as a fallback.
+      - **m06's earlier model turns** ran in its old process, before the roll restarted it, because the flag's log marks precede the roll.
+    - **Few model turns.** Most turns come from planners, so the window's `turn` sample will be small.
 - **The order after flag 1.** T-9, then #337's native run, then flag 2.
 - **The owner's router.** The owner pins its 5 GHz channel before flag 1.
 - **Unchanged or deferred.** The embed server's log stays in the journal. T-11's live export waits until after flag 4.
