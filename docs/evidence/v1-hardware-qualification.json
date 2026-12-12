@@ -11,11 +11,14 @@
       "id": "355-soak",
       "issue": 355,
       "closes_when": "A 24 h multi-role closed-session useful_outcomes soak with full denominators: every role at 1 or more, or each zero explained by an observed cause.",
-      "status": "PENDING",
+      "status": "OBSERVED",
       "evidence": [
+        "docs/evidence/SOAK-355-2026-12-12.md",
+        "docs/evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md",
+        "docs/evidence/SOAK-355-RESTARTS-2026-12-11.md",
         "docs/evidence/T1-IDLE-DIAGNOSIS-2026-12-08.md"
       ],
-      "next": "NEXT.md step 3, observation only, right after step 2's deploy (about 2026-12-10 21:00Z). D-136 makes refused SUPPLY messages readable, so m02's presence race can be OBSERVED rather than INFERRED."
+      "note": "24 h from 2026-12-11T03:54:51Z, 7 chained windows (#511). Five roles AT_LEAST_ONE; the quartermaster ZERO over 7 EXACT windows, with a cause observed from its own verbs and refusals. Two LOWER_BOUND cells, both roles already at 1 or more. Two restarts from a Wi-Fi band move, fixed by D-164; the owner counted the soak anyway (D-167)."
     },
     {
       "id": "stall-measures",
