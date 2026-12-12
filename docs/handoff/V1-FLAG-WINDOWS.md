@@ -197,7 +197,11 @@ while read -r u off; do f=$L/$u.log
   grep -v maint $M | while read -r u off; do tail -c +$((off+1)) $L/$u.log; done | grep -o '"reflection_route": "[a-z_]*"' | sort | uniq -c
   ```
   Also the `reflection` class in the summary.
-- **Stop.** Roll back if the `turn` class's `DEADLINE_MISSED` share more than doubles against flag 1's +24 h reading.
+- **Stop.** Roll back if both hold, counted from the end of the flag's roll (`--window-s` set to the seconds since then):
+  - the `turn` class has at least 20 finished calls;
+  - its `DEADLINE_MISSED` share is above 10 %, and above twice flag 1's 24 h share.
+
+  Twice alone is not enough. Flag 1 missed 0 of its first 50 `turn` calls in 5.5 h, and twice 0 trips on the first miss. At about 9 calls an hour, 20 calls take two to three hours.
 
 ## Flag 3: the goal planner
 
