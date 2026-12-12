@@ -157,6 +157,16 @@ while read -r u off; do f=$L/$u.log
 - **Took effect when** each of the seven units prints `"inference_scheduler": "on"` at start. Check with the count snippet below and `P='"inference_scheduler": "on"'`; each of the seven units should print `1`.
 - **Measure.** From the summary, per class: state counts, `DEADLINE_MISSED`, p95 wait, and Jain's index (overall and per class).
 - **The stall measures (D-144).** This window also qualifies the named stall measures that replace PSI. At +24 h, run the summary with `--window-s 86400` and keep each class's `stall` entry: p50 and p95 of each measure, their Spearman against latency and running time, and `by_outcome`. These are `INFERRED`, and they go in the receipt and the bundle's `stall-measures` row.
+- **The admission signals (D-169).** At +24 h, reduce the window's capture and read the units' counters again:
+  ```bash
+  A=~/backups/flag1-readings/admission; S=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/app.slice
+  PYTHONPATH=$A PYTHONDONTWRITEBYTECODE=1 ~/noema-players/.venv/bin/python -m noema_orin.admission_signals summary $A/signals.jsonl
+  cat $A/events-start.txt
+  for d in $S/noema-{llama,embed}-server.service $S/app-noema*player.slice/noema-player@m0*.service $S/noema-maint-patrol.service; do
+    echo "$(basename $d) $(grep -E '^(high|oom|oom_kill) ' $d/memory.events | tr '\n' ' ')"
+  done
+  ```
+  Put these in the receipt and the bundle's `336-substitute-admission` row as evidence: each level's share, the longest stretch that was not GREEN, the lowest `mem_available` against AMBER's 1,536 MiB, and any counter that rose since `events-start.txt` (16:35Z). The row stays `PENDING`: it closes with flag 2.
 - **Stop.** Roll back if either holds:
   - at the +1 h reading, `turn` `DEADLINE_MISSED` is more than half of its finished calls;
   - `running.running_ms` is above 60,000 on two readings in a row, which means a stuck slot.
