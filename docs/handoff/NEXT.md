@@ -69,6 +69,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Cross-repo checks (2026-12-12).** OBSERVED Run `PYTHONPATH=src python3 scripts/check_cross_repo.py ../Noema` with the candidate Noema commit checked out and `ENGINE_PIN` available in its Git history. CI checks Noema main. It compares each cited TypeScript excerpt, allowing relocation and indentation changes. A match covers only those excerpts. It cannot prove equivalent behavior in their callers.
 
+- OBSERVED Run `PYTHONPATH=src python3 scripts/check_engine_behavior.py ../Noema` with Node 24 for the ten isolated cases at ENGINE_PIN. [Adapter evidence](../ENGINE-COMPARISON.md) explains the reviewed candidate comparison, the generated result and the limits of the in-memory run.
 - OBSERVED The check also compares both workflows with Noema’s `spec-compat.json` client pin and hosted version. For a reviewed release, append `--write` to regenerate checkout refs, SHA checks and version fields. The Orin support table and independent qualification tests still require review. D-161’s historical receipt pin stays frozen.
 - OBSERVED CI checks the PR title, body and commit messages for issue-closing syntax on pull request runs. Use `Refs owner/repo#N` and repeat the D-159 manual check after an edit. These checks provide no authority for a rollout or a change to an owner pause.
 
