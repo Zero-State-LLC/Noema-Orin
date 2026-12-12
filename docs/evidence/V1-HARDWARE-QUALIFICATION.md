@@ -20,7 +20,7 @@
 
 | Item | Issue | Closes when | Status today | Evidence, cause or gate |
 |---|---|---|---|---|
-| `355-soak` | #355 | A 24 h multi-role closed-session `useful_outcomes` soak, with full denominators. Every role is at 1 or more, or each zero is explained by an observed cause | `PENDING` | **When.** NEXT.md step 3, observation only, right after step 2's deploy (about 2026-12-10 21:00Z). **What changes.** D-136 makes refused SUPPLY messages readable, so m02's presence race can be `OBSERVED`. **Background.** [T-1 diagnosis](T1-IDLE-DIAGNOSIS-2026-12-08.md) |
+| `355-soak` | #355 | A 24 h multi-role closed-session `useful_outcomes` soak, with full denominators. Every role is at 1 or more, or each zero is explained by an observed cause | `OBSERVED` | **The soak** ran 24 h from 2026-12-11T03:54:51Z in 7 chained windows ([report](SOAK-355-2026-12-12.md), #511). **Five roles** read `AT_LEAST_ONE`. **The quartermaster** reads `ZERO` over 7 `EXACT` windows; its cause is observed from its own verbs and refusals ([role looks](SOAK-355-ROLE-LOOKS-2026-12-11.md)). **Two `LOWER_BOUND` cells,** both in reading 7, are for roles already at 1 or more. **Two restarts** came from a Wi-Fi band move, fixed by D-164 ([restarts](SOAK-355-RESTARTS-2026-12-11.md)); the owner counted the soak anyway (D-167). **Background.** [T-1 diagnosis](T1-IDLE-DIAGNOSIS-2026-12-08.md) |
 | `stall-measures` | #336 | Named stall measures, qualified on the target (D-144). This replaces `336-psi`. | `PENDING` | **What.** Run-queue wait, direct-reclaim, compaction and refault rates, and NVMe busy share, recorded per scheduled call and set against its latency (Spearman). Each keeps its own name, and none is PSI. **When.** Flag 1's 24 h window and the T-9 window ([STALL-MEASURES.md](../agency/STALL-MEASURES.md)). **Why PSI is gone.** Stock R39.2.2 has no `CONFIG_PSI`, there is no spare board, and the residents' Orin has no boot fallback. #336 is closed as not planned. **Checked.** The sampler ran on the Orin read-only on 2026-12-09: run-queue wait share 0.07 to 0.25 |
 | `336-substitute-admission` | #336 | Substitute-signal admission, qualified under its real labels | `PENDING` | **Approved** (D-140, step 3.1). The scheduler flag is the first v1 flag, after step 3's soak. Then T-3's signals (MemAvailable, cgroup memory, the `pswpin` rate, GPU load and temperature) are read live under their real labels ([INFERENCE-SCHEDULER.md](../agency/INFERENCE-SCHEDULER.md)) |
 | `337-receipts` | #337 | A native run on the #333 single-hold fixture, with durable `COMPLETED` receipts and one ADVERSARY pass, plus Danny's explicit yes (D-124) | `PENDING` | **Approved** (D-140, steps 1 and 6). T-13 is done in source (D-141), behind `NOEMA_SCHED_RECEIPTS`, which is off. The native run's limit is approved (D-142): 100,000 rows, no pruning, 24 h at most, after the scheduler flag. #337 closes after that run and one ADVERSARY pass. **Evidence so far.** [2026-12-06 §3](PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md) holds the non-resident harness checks only |
@@ -34,9 +34,9 @@
 
 ## Today's count
 
-- **Nine `PENDING`.** Seven were approved by the owner on 2026-12-09 (D-140) and wait for their turn in NEXT.md's order. #310's canary is authorized but waits on its own open items.
+- **Eight `PENDING`.** Seven were approved by the owner on 2026-12-09 (D-140) and wait for their turn in NEXT.md's order. #310's canary is authorized but waits on its own open items.
 - **No `NOT_COMPUTABLE`.** PSI's row was replaced by `stall-measures` (D-144).
-- **Two `OBSERVED`:** the #194 reports, and #194's Stage 2 decision.
+- **Three `OBSERVED`:** the #355 soak (2026-12-12), the #194 reports, and #194's Stage 2 decision.
 - **No `OWNER_GATED`.**
 
 ## The owner's asks
