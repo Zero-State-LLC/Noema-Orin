@@ -58,6 +58,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **Applied on 2026-12-10, no restarts.** At 07:33:46Z the system journal moved from RAM to the NVMe; at 07:34:13Z Wi-Fi was set to retry forever.
 - **Step 2 (2d) also** sends llama-server's output to a file, stops the syslog copy, and compresses the old 4.3 GB syslog to about 410 MB (owner: "Yes, compress it").
 - **The AP's channel (D-153).** The owner pins 5 GHz to a non-DFS channel (36 to 48, or 149 to 161) on their router before flag 1. The agent records the time when told.
+- **A cable from the Mac (2026-12-12T02:24:27Z).** The owner plugged the Orin's Ethernet port into the Mac's USB Ethernet adapter (`en7`). It gives a management path that does not need the Wi-Fi: `ssh -6 -o HostKeyAlias=linux.local scrimshawlife@fe80::3456:cb36:e49:a82c%en7` works. The fleet's route is still Wi-Fi, because nothing on that link hands out an address. For the fleet to leave Wi-Fi, the cable must go to the router instead, which would reverse "Keep Wi-Fi". That is the owner's call, and not before the soak's last reading ([note](../evidence/SOAK-355-RESTARTS-2026-12-11.md#the-mac-to-orin-cable-470)).
 
 **Unit logs are files.** The residents and `maint` log to `~/noema-players/logs/<unit>.log`, not the journal. [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#counting-log-lines) now counts from those files: its `journalctl` checks would always have read 0.
 
@@ -111,7 +112,8 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
        - **What it means for the soak.** That is an observed cause, which is what step 3 needs. Three options for a fix are written down, and none is built: each changes resident behaviour, so not during the soak or a flag window.
        - **Readings so far (`~/backups/soak-355-r2/`).** Readings 1 to 5 run to 18:55Z. Reading 6 ran 18:55 to 21:15:55Z.
          - **The counts.** Every window is `EXACT`. The quartermaster reads ZERO in all six.
-         - **Health since mark 0.** 25 Tracebacks, all 1011 keepalive network drops, and 0 restarts.
+         - **Health since mark 0.** At reading 6: 25 Tracebacks, all 1011 keepalive network drops, and 0 restarts.
+         - **Then two restarts ([SOAK-355-RESTARTS-2026-12-11.md](../evidence/SOAK-355-RESTARTS-2026-12-11.md), read at 02:25Z).** maint-patrol exited at 21:55:22Z and m06 at 22:05:17Z, each with status 1, and each has `NRestarts=1`. Both raised `http.client.IncompleteRead` while the Wi-Fi was moving between bands. By then there were 48 Tracebacks: 46 keepalive drops and these 2 raises. D-164 fixes the cause in source (item 12). The soak report cites the note under health.
          - **Memory ([ORIN-MEMORY-2026-12-11.md](../evidence/ORIN-MEMORY-2026-12-11.md)).** MemAvailable fell from 3.15 GB at mark 0 to about 2.2 GB by 15:41Z, then held at 2.12 to 2.22 GB. The residents' memory was flat. The fall was llama-server's prompt cache refilling after its 00:19Z restart, under its 1024 MiB cap (`INFERRED`). The soak report should cite it under health, and flag 1 should compare against about 2.2 GB.
          - **Scheduled (owner: "Yes, schedule it").** The task `noema-soak-355-close` runs once on the owner's Mac at 2026-12-12T03:56Z, while the app is open; if the app is closed then, it runs at the next launch. It takes reading 7, the last, from 21:15:55Z to the end. Then it writes `docs/evidence/SOAK-355-2026-12-12.md`, opens a docs PR (no merge), and comments on #355. It is read-only on the Orin. Do not take reading 7 by hand: the task stops if `mark-7.json` exists. At about 25 settled rows an hour, the window stays `EXACT` for m02.
      - Five of six residents sit at 0 to 5 energy.
@@ -134,10 +136,18 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
    - **The fix.** `decide()` fills `scar_id` from the target on any COMMEMORATE or REMEDIATE that names neither ref, as the engine's own text command does.
    - **D-162, as merged, was wrong.** It recorded `commemorated` for the proposal's target on that refusal, which here would have marked the open scar as done. It now records the fact only when the proposal named its ref, so the engine checked that one.
    - **Deploy.** It ships with D-160 in the next deploy of `main`, after the soak, never during a flag window. Until then nothing live changes: D-162 never ran on the Orin.
+12. **Done in source (D-164): a cut-off HTTP response ends the session, not the process.**
+   - **The bug.** noema-client 0.3.7 retries a command only on `OSError`-family faults. A response cut off mid-body raises `http.client.IncompleteRead`, an `HTTPException`, and `_run_player` re-raised it. So a Wi-Fi blip in the middle of a turn ended the process, and systemd restarted it. It did so twice in the soak (item 9).
+   - **The fix.** `_is_transport_drop` also counts `http.client.HTTPException`. The session ends, the loop reconnects after one cooldown, and the process stays up. A bug in our own code still raises.
+   - **Not built.** Retrying within the turn under the same idempotency key belongs in noema-client, which is another repository.
+   - **Deploy.** It ships with D-160 and D-163 in the next deploy of `main`, after the soak.
 
 **Owner answers of 2026-12-11 (D-153).** The owner's words: "Yes, all nine".
 - **#422.** M2 is re-derived to at least 98% counting late WAITs, and #422 closes.
 - **Flag 1.** It starts when the soak ends, on clean health, without waiting for the owner. The soak's verdict does not gate it.
+  - **Health is not clean (2026-12-11).** maint-patrol and m06 each restarted once (item 9), and clean health needs `NRestarts` unchanged. So flag 1 does not start on its own. It waits for the owner, in an attended session, to choose one of two paths:
+    - **Recommended.** Count the soak as the baseline, with both restarts explained by a Wi-Fi blip and fixed by D-164. Deploy D-160, D-163 and D-164 in the gap, then start flag 1.
+    - **The alternative.** Deploy, then run a new 24 h soak before flag 1.
 - **The order after flag 1.** T-9, then #337's native run, then flag 2.
 - **The owner's router.** The owner pins its 5 GHz channel before flag 1.
 - **Unchanged or deferred.** The embed server's log stays in the journal. T-11's live export waits until after flag 4.

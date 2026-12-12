@@ -8,6 +8,7 @@ current session at the next turn boundary (D-099). Decisions come from an OpenAI
 
 import argparse
 import contextlib
+import http.client
 import json
 import os
 import signal
@@ -206,6 +207,18 @@ def _is_retryable_ws(exc: BaseException) -> bool:
     except ImportError:
         return "ConnectionClosed" in type(exc).__name__
     return isinstance(exc, NoemaTransportError) or is_retryable_ws_error(exc)
+
+
+def _is_transport_drop(exc: BaseException) -> bool:
+    """True for a network fault, which ends the session; the loop reconnects (D-164).
+
+    `http.client.HTTPException` covers a response cut off mid-body (`IncompleteRead`), which is
+    not an `OSError`. noema-client 0.3.7's `send_command` retries only `OSError`-family faults, so
+    an `IncompleteRead` reaches `play()`'s caller. Anything else is a bug and still raises.
+    """
+    if isinstance(exc, (ConnectionError, EOFError, OSError, http.client.HTTPException)):
+        return True
+    return _is_retryable_ws(exc)
 
 
 class PacedAdapter:
@@ -437,7 +450,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         try:
             report = client.play(duration=ns.session_seconds, cooldown=cooldown, adapter=paced, stop_event=stop)
         except Exception as exc:
-            if not isinstance(exc, (ConnectionError, EOFError, OSError)) and not _is_retryable_ws(exc):
+            if not _is_transport_drop(exc):
                 raise
             print(json.dumps({"member": ns.member, "transport_drop": type(exc).__name__, "retry_in_s": cooldown}), flush=True)
             client.close() if hasattr(client, "close") else None

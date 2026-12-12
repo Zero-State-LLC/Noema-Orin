@@ -1506,3 +1506,16 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Live effect.** None: D-162 never reached the Orin.
 - **Deploy.** It ships with D-160 in the next deploy of `main`, in a gap between measurement windows.
 - **Unchanged.** D-162's note that the engine could show `commemorated_ref` still stands, but it is no longer needed for this loop.
+
+## D-164: A cut-off HTTP response ends the session, never the process (2026-12-11)
+
+- **What happened (`OBSERVED`, [SOAK-355-RESTARTS-2026-12-11.md](docs/evidence/SOAK-355-RESTARTS-2026-12-11.md)).** During the #355 soak, maint-patrol exited at 21:55:22Z and m06 at 22:05:17Z, each with status 1, and systemd restarted both. Each time the Orin's Wi-Fi was moving between bands. Each stack ends in noema-client's `default_http` raising `http.client.IncompleteRead`: a command response was cut off mid-body.
+- **Why it reached the process.**
+  - **noema-client 0.3.7.** `send_command` retries only `TimeoutError`, `URLError`, `ConnectionError` and `OSError`. `IncompleteRead` is an `HTTPException`.
+  - **`_run_player`.** It treated only `ConnectionError`, `EOFError`, `OSError` and retryable websocket errors as a transport drop, and re-raised anything else.
+- **The rule.**
+  - `players._is_transport_drop` adds `http.client.HTTPException` to the transport drops. The session ends, the loop reconnects after one cooldown, and the process stays up.
+  - **What still raises.** Anything that is not a network fault, such as a `ValueError` or `KeyError` from our own code.
+  - **A turn whose response was lost** is handled like any other dropped session. Its receipt stays unknown and is never replayed (`outcome_journal.begin_session`).
+- **Not done.** Retrying within the turn, under the same request id and idempotency key, belongs in noema-client's `send_command`. That is another repository.
+- **Deploy.** It ships with D-160 and D-163 in the next deploy of `main`, in a gap between measurement windows.
