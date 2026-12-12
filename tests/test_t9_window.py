@@ -35,12 +35,13 @@ class FakeHost:
         self.calls.append(line)
         if any(b in line for b in self.broken):
             return SimpleNamespace(returncode=1, stdout="", stderr="broken")
-        if "is-active" in line:
+        verb = argv[2] if list(argv[:2]) == ["systemctl", "--user"] else None
+        if verb == "is-active":
             up = argv[-1] in self.active
             return SimpleNamespace(returncode=0 if up else 3, stdout="active\n" if up else "inactive\n", stderr="")
-        if "systemctl --user stop" in line:
+        if verb == "stop":
             self.active -= set(argv[3:])
-        if "systemctl --user start" in line:
+        if verb == "start":
             self.active |= set(argv[3:])
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
