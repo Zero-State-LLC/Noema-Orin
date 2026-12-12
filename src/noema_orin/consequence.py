@@ -5,7 +5,7 @@ estimates whether the command is rejected, how each budget changes, and whether 
 
 Boundaries:
 - An approximation fitted from this Controller's own turns. The hosted reducers remain the only world
-  truth; every estimate here is INFERRED, private (ADR-0002) and never placed on the wire.
+  truth; every estimate here is INFERRED, private (Noema-Specs ADR-0002) and never placed on the wire.
 - Pure standard library, no model server. A prediction is a few dictionary lookups.
 - The context key reads only: the action, whether its affordance is advertised as available, whether
   the affordance's stated requirements are met, an energy bucket, the room id, and whether the target

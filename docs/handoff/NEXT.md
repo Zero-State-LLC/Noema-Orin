@@ -67,6 +67,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Transition logs are archived (D-157, 2026-12-11).** The KEEP prune had already deleted about 60–75% of all rows. All 213 segments are now copied to `~/noema-archive/transitions/` on the Orin's NVMe, and since 19:04Z an hourly user timer copies each new one ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md)). Neither touches a Controller. Exporting, moving or training on the archive stays an owner gate.
 
+**Cross-repo checks (2026-12-12).** OBSERVED Run `PYTHONPATH=src python3 scripts/check_cross_repo.py ../Noema` with the candidate Noema commit checked out and `ENGINE_PIN` available in its Git history. CI checks Noema main. It compares each cited TypeScript excerpt, allowing relocation and indentation changes. A match covers only those excerpts. It cannot prove equivalent behavior in their callers.
+
+- OBSERVED The check also compares both workflows with Noema’s `spec-compat.json` client pin and hosted version. For a reviewed release, append `--write` to regenerate checkout refs, SHA checks and version fields. The Orin support table and independent qualification tests still require review. D-161’s historical receipt pin stays frozen.
+- OBSERVED CI checks the PR title, body and commit messages for issue-closing syntax on pull request runs. Use `Refs owner/repo#N` and repeat the D-159 manual check after an edit. These checks provide no authority for a rollout or a change to an owner pause.
+
 **Cross-repo drift (D-159 onward).** The [drift report](CROSS-REPO-DRIFT-2026-12-11.md) ranked four risks highest, and the owner asked for all four to be fixed, one PR each. Done so far:
 - **D-159.** The route-candidate gate qualifies on client 0.3.7, the Orin's client. A test now holds it to `ci.yml`'s pin.
 - **#337 is reopened.** A keyword in #456's body had auto-closed it, against D-124. #497's body did the same at 20:11Z with "closed" before the reference, and it was reopened within the minute. D-159's warning and `docs/agents/issue-tracker.md` now list all nine keywords and the grep to run before opening a PR.

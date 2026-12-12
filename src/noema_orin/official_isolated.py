@@ -14,9 +14,10 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .official_client import SUPPORTED_CLIENT_VERSIONS
+
 ISOLATED_PREFIX = "test.hosted-canonical."
 _SUFFIX_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,47}$", re.I)
-SUPPORTED_CLIENT_VERSIONS = frozenset({"0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.3.6", "0.3.7"})
 HOSTED_SERVER = "https://noema.guru"
 
 

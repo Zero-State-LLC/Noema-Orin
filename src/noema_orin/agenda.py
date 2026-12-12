@@ -2,7 +2,7 @@
 
 Synthesizes concrete sub-goals from controller-local `shared/map.db` (shared_work,
 observed_listings, observed_equipment, scarred_rooms, cohort_claims) weighted by
-`persona_traits`. Never enters wire payloads (`ADR-0002`).
+`persona_traits`. Never enters wire payloads (`Noema-Specs ADR-0002`).
 """
 
 from __future__ import annotations

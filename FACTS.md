@@ -16,8 +16,8 @@ Project facts that were learned the hard way. Read before deploying.
   never an item, and only while energy is below 80 (cargo.ts:50-63 applyCargoFuel at Noema `acfac76f`); the zero/zero
   lockout rest needs energy 0 and a full hold.
 - Copied engine rules live in `src/noema_orin/engine_rules.py`, pinned to Noema `ENGINE_PIN` (`acfac76f`) with each
-  rule's engine file and line (D-160). To re-check, compare the cited files at the pin with Noema `main`
-  (`gh api 'repos/Zero-State-LLC/Noema/commits?path=<file>&since=<pin date>'`), then update the pin and the values together.
+  rule's engine file and line (D-160). Run `PYTHONPATH=src python3 scripts/check_cross_repo.py ../Noema`
+  against a checkout containing the pin and candidate HEAD. Review changed excerpts and their callers before revising rules.
 - The Orin's IP is DHCP and changes (was .99, became .100 on 2026-11-25). `~/.ssh/config` uses `HostName linux.local` (mDNS). Host keys checked: ED25519 SHA256:1oUCQW2N…
 - `linux.local` can resolve only to IPv6 addresses that have no route from the Mac. `ssh orin` then fails with "No route to host" while the Orin is up. Use `ssh -4 orin` (worked on 2026-12-08 at 10:00Z).
 - `deploy/jetson/noema-power-profile.service` is not installed on the Orin (2026-12-08). The board stays in MAXN_SUPER through nvpmodel's own saved mode, but `jetson_clocks` is not applied: the GPU idles at its 306 MHz floor.
