@@ -39,7 +39,7 @@
       "evidence": [
         "docs/agency/INFERENCE-SCHEDULER.md"
       ],
-      "next": "Approved (D-140, step 3.1): the scheduler flag is the first v1 flag, after step 3's soak. T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) are then read live under their real labels."
+      "next": "Closes with flag 2's receipt (D-169). T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) read live under flag 1, but flag 1's classes are never held, so its window cannot test the gate. Flag 2's reflection is the first class admission can hold: count what it held, and which signal held it."
     },
     {
       "id": "337-receipts",

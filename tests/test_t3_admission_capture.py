@@ -12,8 +12,10 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from noema_orin import admission_signals as a
+from noema_orin import inference_scheduler
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -69,6 +71,71 @@ class UnitCgroupTests(unittest.TestCase):
             self.assertEqual(a.user_unit_cgroup("noema-player@m01", root=Path(tmp), uid=7), str(nested))
             self.assertEqual(a.user_unit_cgroup("noema-llama-server", root=Path(tmp), uid=7),
                              str(app / "noema-llama-server.service"))
+
+
+class SchedulerUnitsTests(unittest.TestCase):
+    """R4: the live scheduler must read each unit's cgroup memory, not only the host's."""
+
+    def _tree(self, tmp, *units):
+        app = Path(tmp) / f"user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice"
+        for u in units:
+            (app / f"{u}.service").mkdir(parents=True)
+            (app / f"{u}.service/memory.events").write_text("low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n")
+            (app / f"{u}.service/memory.current").write_text("1\n")
+        return app
+
+    def test_the_default_is_the_two_model_servers_and_this_process_s_own_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._tree(tmp, "noema-llama-server", "noema-embed-server", "noema-player@m04")
+            own = f"0::/{(app / 'noema-player@m04.service').relative_to(tmp)}\n"
+            self.assertEqual(a.admission_units({}, root=Path(tmp), own=own),
+                             {u: str(app / f"{u}.service")
+                              for u in ("noema-llama-server", "noema-embed-server", "noema-player@m04")})
+
+    def test_a_host_without_those_units_reads_the_host_signals_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for own in (None, "", "0::/\n", "0::/system.slice/runner.service\n", "garbage"):
+                self.assertEqual(a.admission_units({}, root=Path(tmp), own=own), {})
+
+    def test_named_units_are_kept_even_when_absent_so_they_count_as_amber(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = a.admission_units({"NOEMA_ADMIT_UNITS": " noema-llama-server, gone "}, root=Path(tmp), own=None)
+            self.assertEqual(list(got), ["noema-llama-server", "gone"])
+            s = a.AdmissionSampler(units=got)
+            s.sample()
+            self.assertEqual(s.sample().level, "AMBER")
+            self.assertEqual(a.admission_units({"NOEMA_ADMIT_UNITS": ""}, root=Path(tmp), own=None), {})
+
+    def test_the_scheduler_holds_reflection_while_the_model_server_hits_its_memory_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._tree(tmp, "noema-llama-server")
+            units = a.admission_units({}, root=Path(tmp), own=None)
+            seen = {}
+            host = {"/proc/meminfo": "MemAvailable: 2200000 kB\n", "/proc/vmstat": "pswpin 5\n",
+                    a._GPU_LOAD_PATHS[0]: "0\n", a._GPU_TEMP_PATH: "50000\n"}
+
+            class Probe:  # a healthy host, with the unit's own files read for real
+                def read_text(self, path):
+                    return host[path] if path in host else Path(path).read_text()
+
+            class Spy(a.AdmissionSampler):
+                def __init__(self, **kw):
+                    seen.update(kw)
+                    super().__init__(probe=Probe(), **kw)
+
+            with mock.patch.object(a, "AdmissionSampler", Spy), \
+                    mock.patch.object(a, "admission_units", return_value=units):
+                level = inference_scheduler._default_admission({})
+            self.assertEqual(seen["units"], units)
+            level()  # the first sample has no deltas yet, so it is AMBER
+            time.sleep(0.01)
+            self.assertEqual(level(), "GREEN")
+            events = app / "noema-llama-server.service/memory.events"
+            events.write_text(events.read_text().replace("high 0", "high 3"))
+            held = level()
+            self.assertEqual(held, "AMBER")
+            self.assertFalse(a.admits(held, "reflection"))
+            self.assertTrue(a.admits(held, "turn"))
 
 
 class RecordTests(unittest.TestCase):

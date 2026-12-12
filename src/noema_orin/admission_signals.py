@@ -298,6 +298,33 @@ def user_unit_cgroup(unit: str, *, root: Path = Path("/sys/fs/cgroup"), uid: int
     return str(manager / "app.slice" / name)
 
 
+# The servers whose memory the model calls share. A resident also reads its own unit.
+_DEFAULT_UNITS = ("noema-llama-server", "noema-embed-server")
+
+
+def _own_unit(text: str | None, uid: int) -> str | None:
+    """This process's unit under its user manager, from `/proc/self/cgroup` (cgroup v2), or None."""
+    m = re.search(rf"^0::/user\.slice/user-{uid}\.slice/user@{uid}\.service/(?:.*/)?([^/\n]+)\.service$",
+                  text or "", re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def admission_units(env: Mapping[str, str], *, root: Path = Path("/sys/fs/cgroup"),
+                    own: str | None = None) -> dict[str, str]:
+    """The units whose cgroup memory admission reads (R4), as name -> cgroup directory.
+
+    `NOEMA_ADMIT_UNITS` (comma-separated) names them exactly, and an absent one stays in, so it reads AMBER.
+    Unset, it is the two model servers and `own`'s unit (the text of `/proc/self/cgroup`), each only if it runs
+    here: a host without them keeps the host-wide signals alone.
+    """
+    raw = env.get("NOEMA_ADMIT_UNITS")
+    if raw is not None:
+        return {u: user_unit_cgroup(u, root=root) for u in (n.strip() for n in raw.split(",")) if u}
+    names = [*_DEFAULT_UNITS, *filter(None, [_own_unit(own, os.getuid())])]
+    found = {u: user_unit_cgroup(u, root=root) for u in names}
+    return {u: path for u, path in found.items() if os.path.isdir(path)}
+
+
 def _row(full: Sample, host: Sample) -> dict[str, Any]:
     return {"t": round(full.read_at, 3), "level": full.level, "host_level": host.level,
             "reasons": list(full.reasons), "values": {s.name: s.value for s in full.signals}}
