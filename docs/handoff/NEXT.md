@@ -73,7 +73,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 - **D-160 (row 1, done in source).** Copied engine rules now live in `engine_rules.py`, pinned to Noema `acfac76f`. The adapter's REFINE and CONVERT checks are retired, because the engine's `available` is exact since Noema #990.
   - **No live effect expected.** None of 4,090 recent turns carried items or a rig, or chose REFINE or CONVERT.
-  - **Deploy.** It ships with the next deploy of `main`, in a gap between measurement windows, never during the soak or a flag window.
+  - **Deployed 2026-12-12T04:27Z** as `dfe1ba6` ([receipt](../evidence/DEPLOY-dfe1ba6-2026-12-12.md), D-167).
 
 - **D-161 (rows 3 and 4).** The Specs source pin `619d0674` is frozen and labelled (owner: "Freeze and label"). SPEC.md, the README and `receipts.py` call it the historical approval pin and point to the glossary pin `e42851f6`, ADR-013 and ADR-015. Receipts are unchanged.
 
@@ -139,19 +139,22 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
      - **The playbooks were fine.** The archivist playbook and the founder planner already set the ref; only the model's path dropped it.
    - **The fix.** `decide()` fills `scar_id` from the target on any COMMEMORATE or REMEDIATE that names neither ref, as the engine's own text command does.
    - **D-162, as merged, was wrong.** It recorded `commemorated` for the proposal's target on that refusal, which here would have marked the open scar as done. It now records the fact only when the proposal named its ref, so the engine checked that one.
-   - **Deploy.** It ships with D-160 in the next deploy of `main`, after the soak, never during a flag window. Until then nothing live changes: D-162 never ran on the Orin.
+   - **Deployed 2026-12-12T04:27Z** as `dfe1ba6` ([receipt](../evidence/DEPLOY-dfe1ba6-2026-12-12.md), D-167).
 12. **Done in source (D-164): a cut-off HTTP response ends the session, not the process.**
    - **The bug.** noema-client 0.3.7 retries a command only on `OSError`-family faults. A response cut off mid-body raises `http.client.IncompleteRead`, an `HTTPException`, and `_run_player` re-raised it. So a Wi-Fi blip in the middle of a turn ended the process, and systemd restarted it. It did so twice in the soak (item 9).
    - **The fix.** `_is_transport_drop` also counts `http.client.HTTPException`. The session ends, the loop reconnects after one cooldown, and the process stays up. A bug in our own code still raises.
    - **Not built.** Retrying within the turn under the same idempotency key belongs in noema-client, which is another repository.
-   - **Deploy.** It ships with D-160 and D-163 in the next deploy of `main`, after the soak.
+   - **Deployed 2026-12-12T04:27Z** as `dfe1ba6` ([receipt](../evidence/DEPLOY-dfe1ba6-2026-12-12.md), D-167).
 
 **Owner answers of 2026-12-11 (D-153).** The owner's words: "Yes, all nine".
 - **#422.** M2 is re-derived to at least 98% counting late WAITs, and #422 closes.
 - **Flag 1.** It starts when the soak ends, on clean health, without waiting for the owner. The soak's verdict does not gate it.
-  - **Health is not clean (2026-12-11).** maint-patrol and m06 each restarted once (item 9), and clean health needs `NRestarts` unchanged. So flag 1 does not start on its own. It waits for the owner, in an attended session, to choose one of two paths:
-    - **Recommended.** Count the soak as the baseline, with both restarts explained by a Wi-Fi blip and fixed by D-164. Deploy D-160, D-163 and D-164 in the gap, then start flag 1.
-    - **The alternative.** Deploy, then run a new 24 h soak before flag 1.
+  - **Health was not clean; the owner counted the soak anyway (D-167).** maint-patrol and m06 had each restarted once (item 9). The owner's words: "Yes, count it".
+  - **Flag 1 is on since 2026-12-12T04:44Z.** First `main` was deployed with D-160, D-163 and D-164 ([receipt](../evidence/DEPLOY-dfe1ba6-2026-12-12.md)) and checked for 10 minutes. Then both override files gained `NOEMA_INFERENCE_SCHEDULER=1` and `NOEMA_SCHED_TURN_DEADLINE_S=5`, with backups and log marks at `20261212T043746Z`.
+    - **The roll.** It reached `done` at 04:44:36Z. All seven units printed `"inference_scheduler": "on"`, with `NRestarts` 0 and no Traceback.
+    - **Readings.** They are due at +1 h (05:45Z), +6 h (about 10:45Z) and +24 h (about 2026-12-13T04:45Z), with the stop rules in [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#flag-1-the-scheduler-with-a-5-s-turn-deadline).
+    - **What the first minutes showed.** Only `embed` calls reached the scheduler: 3,067 `DONE`, the longest 126 ms. The residents run `local_first`, so their model turns go through the queue as `turn` or `survival`. None had taken a model turn under the flag yet; most turns come from the planner. maint-patrol runs `cloud_first`, so its model turns reach the local queue only as a fallback.
+    - **The +1 h reading checks both.** If residents have taken model turns by then and the `turn` and `survival` classes are still empty, that is a wiring defect to investigate.
 - **The order after flag 1.** T-9, then #337's native run, then flag 2.
 - **The owner's router.** The owner pins its 5 GHz channel before flag 1.
 - **Unchanged or deferred.** The embed server's log stays in the journal. T-11's live export waits until after flag 4.
