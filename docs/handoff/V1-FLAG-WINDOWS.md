@@ -197,6 +197,17 @@ while read -r u off; do f=$L/$u.log
   grep -v maint $M | while read -r u off; do tail -c +$((off+1)) $L/$u.log; done | grep -o '"reflection_route": "[a-z_]*"' | sort | uniq -c
   ```
   Also the `reflection` class in the summary.
+- **Before this flag: deploy D-169,** in a gap between windows. Reflection is the first class that admission can hold, and without D-169 the scheduler cannot see llama-server reach its memory limit.
+- **Measure admission too (bundle row `336-substitute-admission`).** Count the reflections that admission held. This prints each finished `reflection` state and reason:
+  ```bash
+  ~/noema-players/.venv/bin/python - <<'PY'
+  import os, sqlite3
+  db = os.path.expanduser("~/noema-players/shared/inference-scheduler.db")
+  con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+  print(con.execute("select state, reason, count(*) from sched_v1 where cls='reflection' group by 1, 2").fetchall())
+  PY
+  ```
+  If any reason is `not_admitted`, take a 5-minute `admission_signals sample` (INFERENCE-SCHEDULER.md) to see which signal holds it. The row closes on these counts.
 - **Stop.** Roll back if both hold, counted from the end of the flag's roll (`--window-s` set to the seconds since then):
   - the `turn` class has at least 20 finished calls;
   - its `DEADLINE_MISSED` share is above 10 %, and above twice flag 1's 24 h share.

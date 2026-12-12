@@ -25,7 +25,14 @@ database is created.
   not a positive number stops the resident at start-up rather than run with a guessed table.
 - **Admission (R4).** The scheduler samples `admission_signals` at most once a second. RED admits only `survival`
   and `turn`; AMBER holds `reflection` and `batch`. An unreadable sample counts as AMBER. A held call waits for its
-  turn until its deadline; it does not block calls behind it.
+  turn until its deadline; it does not block calls behind it. A call held to its deadline has the reason
+  `not_admitted`.
+  - **Units (D-169).** Beside the host's signals it reads the cgroup memory of `noema-llama-server`,
+    `noema-embed-server` and the resident's own unit, each only if it runs on that host. `NOEMA_ADMIT_UNITS`
+    (comma-separated) names other units, and a named unit that is absent reads AMBER.
+  - **Recording them.** The scheduler keeps no sample. For a receipt, `python3 -m noema_orin.admission_signals sample
+    --duration-s N --unit noema-llama-server > FILE` writes one line a second, and `summary FILE` reduces them.
+    `level` includes the units; `host_level` is the host's signals alone.
 - **Deadlines.** The deadline starts when the call is queued. If it passes while the call waits, the call never
   runs. If the answer arrives after it, the answer is discarded. Either way the caller gets `SchedulerAbstain`:
   `_ask` returns no choice (the same path as an unusable model answer, so the planner fallback decides and the

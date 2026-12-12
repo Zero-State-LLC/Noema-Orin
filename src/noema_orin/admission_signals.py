@@ -10,15 +10,24 @@ Levels: GREEN admits every priority class, AMBER stops `reflection` and `batch`,
 and `turn`. A signal that cannot be read, or a rate or delta that cannot be computed yet, is
 `NOT_COMPUTABLE` and counts as AMBER, never GREEN.
 
-Source only: nothing calls this yet. T-2 (#395) wires it into the scheduler behind its own flag.
+The scheduler (T-2, #395) reads the level behind its own flag and keeps no sample, so nothing it saw can be
+checked later. `python3 -m noema_orin.admission_signals sample` records the same signals for a receipt and
+`summary` reduces them. Both are read-only TELEMETRY.
 """
 from __future__ import annotations
 
+import argparse
+import json
 import math
+import os
 import re
+import signal
+import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
-from typing import Callable, Mapping
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping
 
 from .jetson_telemetry import _GPU_LOAD_PATHS, _GPU_TEMP_PATH, LocalSysfsProbe, SysfsProbe
 
@@ -271,3 +280,147 @@ class AdmissionSampler:
         if now_count < prev_count:
             return None, "counter_reset"
         return now_count - prev_count, ""
+
+
+# -- recording the signals for a receipt (bundle row `336-substitute-admission`) ---------------------------------
+def user_unit_cgroup(unit: str, *, root: Path = Path("/sys/fs/cgroup"), uid: int | None = None) -> str:
+    """The cgroup directory of one systemd user unit, found by name under this user's manager.
+
+    A unit that is not running has no directory. Its usual place is returned then, so its signals read
+    `NOT_COMPUTABLE` (AMBER) rather than being left out.
+    """
+    name = unit if "." in unit else f"{unit}.service"
+    uid = os.getuid() if uid is None else uid
+    manager = Path(root) / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service"
+    for base, dirs, _files in os.walk(manager):
+        if name in dirs:
+            return str(Path(base) / name)
+    return str(manager / "app.slice" / name)
+
+
+# The servers whose memory the model calls share. A resident also reads its own unit.
+_DEFAULT_UNITS = ("noema-llama-server", "noema-embed-server")
+
+
+def _own_unit(text: str | None, uid: int) -> str | None:
+    """This process's unit under its user manager, from `/proc/self/cgroup` (cgroup v2), or None."""
+    m = re.search(rf"^0::/user\.slice/user-{uid}\.slice/user@{uid}\.service/(?:.*/)?([^/\n]+)\.service$",
+                  text or "", re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def admission_units(env: Mapping[str, str], *, root: Path = Path("/sys/fs/cgroup"),
+                    own: str | None = None) -> dict[str, str]:
+    """The units whose cgroup memory admission reads (R4), as name -> cgroup directory.
+
+    `NOEMA_ADMIT_UNITS` (comma-separated) names them exactly, and an absent one stays in, so it reads AMBER.
+    Unset, it is the two model servers and `own`'s unit (the text of `/proc/self/cgroup`), each only if it runs
+    here: a host without them keeps the host-wide signals alone.
+    """
+    raw = env.get("NOEMA_ADMIT_UNITS")
+    if raw is not None:
+        return {u: user_unit_cgroup(u, root=root) for u in (n.strip() for n in raw.split(",")) if u}
+    names = [*_DEFAULT_UNITS, *filter(None, [_own_unit(own, os.getuid())])]
+    found = {u: user_unit_cgroup(u, root=root) for u in names}
+    return {u: path for u, path in found.items() if os.path.isdir(path)}
+
+
+def _row(full: Sample, host: Sample) -> dict[str, Any]:
+    return {"t": round(full.read_at, 3), "level": full.level, "host_level": host.level,
+            "reasons": list(full.reasons), "values": {s.name: s.value for s in full.signals}}
+
+
+def _distribution(values: list[float]) -> dict[str, float]:
+    ordered = sorted(values)
+
+    def rank(q: float) -> float:
+        return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
+
+    return {"min": ordered[0], "p5": rank(0.05), "p50": rank(0.5), "p95": rank(0.95), "max": ordered[-1]}
+
+
+def _longest_not_green(rows: list[dict[str, Any]], key: str) -> float:
+    """Seconds of the longest stretch no sample was GREEN, up to the GREEN sample that ended it."""
+    longest, since = 0.0, None
+    for r in rows:
+        if r[key] != GREEN:
+            since = r["t"] if since is None else since
+        if since is not None:
+            longest = max(longest, r["t"] - since)
+        if r[key] == GREEN:
+            since = None
+    return round(longest, 1)
+
+
+def summarize(lines: Iterable[str]) -> dict[str, Any]:
+    """Level shares, why a sample was not GREEN, and each signal's spread. A cut-off line is skipped and counted."""
+    rows, skipped = [], 0
+    for line in lines:
+        try:
+            row = json.loads(line)
+            rows.append({"t": float(row["t"]), "level": row["level"], "host_level": row["host_level"],
+                         "reasons": list(row["reasons"]), "values": dict(row["values"])})
+        except (ValueError, KeyError, TypeError):
+            skipped += 1
+    out: dict[str, Any] = {"label": "TELEMETRY", "samples": len(rows), "skipped_lines": skipped}
+    if not rows:
+        return {**out, "status": NOT_COMPUTABLE, "reason": "no_samples"}
+    gaps = [b["t"] - a["t"] for a, b in zip(rows, rows[1:])]
+    out.update(status=OBSERVED, first_t=rows[0]["t"], last_t=rows[-1]["t"],
+               longest_gap_s=round(max(gaps), 1) if gaps else 0.0)
+    for key in ("level", "host_level"):
+        seen = Counter(r[key] for r in rows)
+        out[key] = {"counts": {lv: seen[lv] for lv in (GREEN, AMBER, RED)},
+                    "green_share": round(seen[GREEN] / len(rows), 5),
+                    "longest_not_green_s": _longest_not_green(rows, key)}
+    out["reasons"] = dict(Counter(re.sub(r"\+[0-9]+$", "", why) for r in rows for why in r["reasons"]))
+    out["signals"] = {}
+    for name in sorted({n for r in rows for n in r["values"]}):
+        got = [r["values"].get(name) for r in rows]
+        have = [v for v in got if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        out["signals"][name] = {"observed": len(have), "not_computable": len(got) - len(have),
+                                **(_distribution(have) if have else {})}
+    return out
+
+
+def _record(ns: argparse.Namespace) -> int:
+    units = {u: user_unit_cgroup(u, root=ns.cgroup_root) for u in ns.unit}
+    thresholds = Thresholds.from_env(os.environ)
+    full, host = AdmissionSampler(units=units, thresholds=thresholds), AdmissionSampler(thresholds=thresholds)
+    stop = threading.Event()
+    try:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: stop.set())
+    except ValueError:
+        pass  # not the main thread
+    end = time.monotonic() + ns.duration_s if ns.duration_s else math.inf
+    while not stop.is_set():
+        print(json.dumps(_row(full.sample(), host.sample()), sort_keys=True, separators=(",", ":")), flush=True)
+        if time.monotonic() + ns.interval_s > end:
+            break
+        stop.wait(ns.interval_s)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="noema_orin.admission_signals")
+    sub = ap.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("sample", help="print one JSON line per sample; it changes nothing on the host")
+    s.add_argument("--interval-s", type=float, default=1.0, help="the scheduler itself samples at most once a second")
+    s.add_argument("--duration-s", type=float, default=0.0, help="0 runs until SIGTERM or SIGINT")
+    s.add_argument("--unit", action="append", default=[], help="a systemd user unit whose cgroup memory to read")
+    s.add_argument("--cgroup-root", type=Path, default=Path("/sys/fs/cgroup"))
+    r = sub.add_parser("summary", help="reduce recorded lines to one JSON object")
+    r.add_argument("file", type=Path)
+    ns = ap.parse_args(argv)
+    if ns.command == "summary":
+        with ns.file.open(encoding="utf-8") as fh:
+            print(json.dumps(summarize(fh), sort_keys=True))
+        return 0
+    if not (math.isfinite(ns.interval_s) and ns.interval_s > 0 and math.isfinite(ns.duration_s) and ns.duration_s >= 0):
+        ap.error("--interval-s must be positive and --duration-s must not be negative")
+    return _record(ns)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

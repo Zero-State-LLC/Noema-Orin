@@ -378,9 +378,14 @@ class ScheduledEmbedder:
 
 
 def _default_admission(env: Mapping[str, str]) -> Callable[[], str]:
-    from .admission_signals import AdmissionSampler, Thresholds
+    from . import admission_signals as signals
 
-    sampler = AdmissionSampler(thresholds=Thresholds.from_env(env))
+    try:
+        own = Path("/proc/self/cgroup").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        own = None
+    sampler = signals.AdmissionSampler(units=signals.admission_units(env, own=own),
+                                       thresholds=signals.Thresholds.from_env(env))
     return lambda: sampler.sample().level
 
 

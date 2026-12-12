@@ -1588,3 +1588,16 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **What is proven.** Tests run all six runs with the real receipt wrapper and benchmark, against a stand-in server and `nsys`. They also check the close after a failure, a partial stop and a repeat.
 - **Not proven yet.** Nothing has run on the Orin. The runbook's `selftest` proves the unit's close there before any resident stops, and no candidate has been loaded.
 - **Where.** The harness goes to `~/noema-bakeoff/`, beside the deployed package, so the fleet's code does not change. The runbook is [T9-BAKEOFF-WINDOW.md](docs/handoff/T9-BAKEOFF-WINDOW.md).
+
+## D-169: Admission reads the model servers' cgroup memory, and the gate is qualified in flag 2's window (2026-12-12)
+
+- **The gap (`OBSERVED` in the code).** SPEC R4 says admission reads each unit's cgroup `memory.events` and `memory.current`. The live scheduler built its sampler with no units, so under flag 1 it has read only the host's signals: `MemAvailable`, swap-in, GPU load and temperature.
+- **No effect so far.** Flag 1 runs only `survival` and `turn`, which every level admits. `reflection`, flag 2's class, is the first that AMBER holds.
+- **The fix.** The scheduler passes `noema-llama-server`, `noema-embed-server` and the resident's own unit, each only if it runs on that host. `NOEMA_ADMIT_UNITS` (comma-separated) names other units; a named unit that is absent reads AMBER. A `high` event since the last sample is AMBER; an `oom` or `oom_kill` is RED. The level returns to GREEN at the next sample, at least 1 s later, so one event does not cost a reflection its 30 s deadline.
+- **Evidence from flag 1's window, read at 16:23Z (`TELEMETRY`).**
+  - 135 scheduled chat calls. None was held by admission. Swap-in during a call was at most 8.2 pages/s, p95 1.7; AMBER starts above 64.
+  - `high`, `oom` and `oom_kill` are 0 for all six residents and maint-patrol since flag 1's roll restarted them.
+  - llama-server's `high` count is 840 and did not move between 16:19Z and 16:23Z. Its peak, 3,274 MiB, is above its `MemoryHigh` of 3,200 MiB and it holds 2,662 MiB now, so the events probably date from its start on 2026-12-11 (`INFERRED`). Nothing here recorded when they happened.
+- **What this changes for the bundle.** Row `336-substitute-admission` was to close on flag 1's live signals. Flag 1 can show that the signals read and where they sit, but not that the gate works. So the row now closes on flag 2's receipt: how many reflections admission held, and which signal held them.
+- **New commands, read-only.** `python3 -m noema_orin.admission_signals sample` records the signals once a second, with and without the units, and `summary` reduces the file to level shares, reasons and the longest stretch that was not GREEN. A 10 s trial on the Orin used 1.5% of one core, start-up included, and 15 MB.
+- **Not live yet.** It must be deployed before flag 2, in a gap between windows, by the ordinary procedure in FACTS.md.
