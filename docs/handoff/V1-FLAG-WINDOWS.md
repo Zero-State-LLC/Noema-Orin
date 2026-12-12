@@ -2,7 +2,7 @@
 
 The owner approved these on 2026-12-09: D-140 step 3 for the flags, and D-142 for the native run's store limit. The owner's words were "Yes, approve all seven" and "Yes, 100,000 limit for the native run".
 
-This page is the exact procedure. Nothing here has run yet.
+This page is the exact procedure. Flag 1 has been on since 2026-12-12T04:44Z (D-167); its 24 h window ends about 2026-12-13T04:46Z. Flags 2 to 4 and the native run have not run yet.
 
 - **When.** Step 4 starts after steps 1 to 3: CW-3's after window, the deploy of `main` with client 0.3.7, and the 24 h #355 soak. That deploy carries T-13 and `receipts-summary` (#453, #454).
   - **Flag 1 starts when the soak's 24 h end,** if health is clean: every unit active with `NRestarts` unchanged, and every Traceback a network drop, told apart as in "Telling a network drop from a raise" below.

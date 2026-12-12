@@ -112,6 +112,22 @@ def _quantile(values: list[float], q: float) -> float | None:
     return round(ordered[min(len(ordered) - 1, int(q * len(ordered)))], 4)
 
 
+def _share(rows_by_member: Mapping[str, list[Any]], limit: int) -> dict[str, list[Any]]:
+    """At most `limit` rows, dealt one per member per round, then evenly spaced within each member's log.
+
+    Taking the first `limit` scored m01's role alone. The choice depends only on the cases, so every candidate
+    run over the same logs answers the same ones.
+    """
+    quota = dict.fromkeys(sorted(rows_by_member), 0)
+    left = max(0, limit)
+    while left and any(quota[m] < len(rows_by_member[m]) for m in quota):
+        for m in quota:
+            if left and quota[m] < len(rows_by_member[m]):
+                quota[m] += 1
+                left -= 1
+    return {m: [rows_by_member[m][i * len(rows_by_member[m]) // n] for i in range(n)] for m, n in quota.items()}
+
+
 def evaluate_goal_replay(
     cases_by_member: Mapping[str, list[Mapping[str, Any]]],
     policy: GoalPolicy,
@@ -124,9 +140,11 @@ def evaluate_goal_replay(
 ) -> dict[str, Any]:
     """Score `policy` on the held-out boundary cases. Counts only (`INFERRED`: a replay, not a live effect)."""
     total, by_role, skipped = _tally(), {}, Counter()
-    loaded = scored = 0
+    loaded = 0
+    eligible: dict[str, list[Any]] = {}
     latencies: list[float] = []
     for member in sorted(cases_by_member):
+        rows = eligible.setdefault(member, [])
         for case in cases_by_member[member]:
             loaded += 1
             session = case.get("session")
@@ -139,33 +157,37 @@ def evaluate_goal_replay(
             if split_of(session, salt=salt, heldout_pct=heldout_pct) != "heldout":
                 skipped["train"] += 1
                 continue
-            if max_cases is not None and scored >= max_cases:
-                skipped["max_cases"] += 1
-                continue
             try:
-                system, user, fmt = planner_prompt(case)
+                rows.append((case, planner_prompt(case)))
             except (KeyError, TypeError, ValueError):
                 skipped["malformed"] += 1
-                continue
-            scored += 1
-            role = by_role.setdefault(case["role"], _tally())
-            started = clock()
-            try:
-                raw = policy(system, user, fmt, case)
-            except Exception:
-                raw = None
-            latencies.append(clock() - started)
-            if not isinstance(raw, dict) or not raw:
-                for t in (total, role):
-                    t["no_answer"] += 1
-                continue
-            _proposal, rule = validate_case(raw, case)
+    if max_cases is not None:
+        found = sum(map(len, eligible.values()))
+        eligible = _share(eligible, max_cases)
+        if over := found - sum(map(len, eligible.values())):
+            skipped["max_cases"] = over
+    scored = sum(map(len, eligible.values()))
+    for case, (system, user, fmt) in (row for rows in eligible.values() for row in rows):
+        role = by_role.setdefault(case["role"], _tally())
+        started = clock()
+        try:
+            raw = policy(system, user, fmt, case)
+        except Exception:
+            raw = None
+        latencies.append(clock() - started)
+        if not isinstance(raw, dict) or not raw:
             for t in (total, role):
-                t["answers"] += 1
-                if rule is None:
-                    t["valid"] += 1
-                else:
-                    t["rejected"][rule if rule in RULES else "unknown"] += 1
+                t["no_answer"] += 1
+            continue
+        _proposal, rule = validate_case(raw, case)
+        for t in (total, role):
+            t["answers"] += 1
+            if rule is None:
+                t["valid"] += 1
+            else:
+                t["rejected"][rule if rule in RULES else "unknown"] += 1
+    limit = {} if max_cases is None else {
+        "limit": {"max_cases": max_cases, "method": "equal share per member, evenly spaced"}}
     return {
         "schema_version": 1,
         "mode": "goal-replay",
@@ -174,7 +196,7 @@ def evaluate_goal_replay(
         "policy": policy_name,
         "catalog_version": CATALOG_VERSION,
         "split": split_descriptor(salt=salt, heldout_pct=heldout_pct),
-        "cases": {"loaded": loaded, "scored": scored, "skipped": dict(sorted(skipped.items()))},
+        "cases": {"loaded": loaded, "scored": scored, "skipped": dict(sorted(skipped.items())), **limit},
         "goal_proposal_validity": _rate_of(total),
         "by_role": {r: _rate_of(t) for r, t in sorted(by_role.items())},
         "latency_s": {"n": len(latencies), "p50": _quantile(latencies, 0.5), "p95": _quantile(latencies, 0.95)},

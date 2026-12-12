@@ -620,7 +620,8 @@ def main(argv: list[str] | None = None) -> int:
                       help="the candidate's OpenAI route on a cand-* slot; the residents' :8081 is refused")
     goal.add_argument("--goal-model", default=None)
     goal.add_argument("--goal-timeout", type=float, default=15.0)
-    goal.add_argument("--max-cases", type=int, default=None)
+    goal.add_argument("--max-cases", type=int, default=None,
+                      help="score at most this many held-out cases, shared equally by the members")
     args = parser.parse_args(argv)
 
     if args.mode == "goal-replay":

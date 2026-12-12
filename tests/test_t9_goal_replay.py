@@ -262,6 +262,34 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(report["split"]["salt"], SALT)
         self.assertEqual(report["claim_label"], "INFERRED")
 
+    def test_a_case_limit_is_shared_by_every_member(self):
+        # `--max-cases 20` on the Orin scored 20 founder cases and nobody else's (2026-12-12): it took m01's first.
+        roles = {"m01": "founder", "m02": "quartermaster", "m03": "custodian"}
+        cases = {m: [dict(self.case, session=self.held, role=roles[m], seq=SEQ + i) for i in range(n)]
+                 for m, n in (("m01", 10), ("m02", 10), ("m03", 2))}
+        seen = []
+        report = evaluate_goal_replay(cases, lambda _s, _u, _f, case: seen.append((case["role"], case["seq"] - SEQ)),
+                                      policy_name="scripted", salt=SALT, heldout_pct=50, max_cases=12)
+        self.assertEqual({r: t["no_answer"] for r, t in report["by_role"].items()},
+                         {"founder": 5, "quartermaster": 5, "custodian": 2}, "a short member's share goes to the rest")
+        self.assertEqual([i for r, i in seen if r == "founder"], [0, 2, 4, 6, 8], "spread over the log, not its start")
+        self.assertEqual((report["cases"]["scored"], report["cases"]["skipped"]), (12, {"max_cases": 10}))
+        self.assertEqual(report["cases"]["limit"], {"max_cases": 12, "method": "equal share per member, evenly spaced"})
+        again = []
+        evaluate_goal_replay(cases, lambda _s, _u, _f, case: again.append((case["role"], case["seq"] - SEQ)),
+                             policy_name="other", salt=SALT, heldout_pct=50, max_cases=12)
+        self.assertEqual(seen, again, "every candidate answers the same cases")
+
+    def test_a_limit_above_the_case_count_scores_them_all(self):
+        fleet = self._fleet()
+        free = evaluate_goal_replay(fleet, first_untargeted, policy_name="p", salt=SALT, heldout_pct=50,
+                                    clock=lambda: 0.0)
+        capped = evaluate_goal_replay(fleet, first_untargeted, policy_name="p", salt=SALT, heldout_pct=50,
+                                      max_cases=99, clock=lambda: 0.0)
+        self.assertNotIn("limit", free["cases"])
+        self.assertEqual(capped["cases"].pop("limit")["max_cases"], 99)
+        self.assertEqual(free, capped)
+
     def test_the_report_holds_counts_only(self):
         report = evaluate_goal_replay(self._fleet(), first_untargeted, policy_name="first-untargeted", salt=SALT,
                                       heldout_pct=50)
