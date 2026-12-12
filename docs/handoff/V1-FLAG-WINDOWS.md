@@ -179,7 +179,9 @@ while read -r u off; do f=$L/$u.log
   Also take the scheduler summary at each reading.
 - **Stop (D-142).** End early if either holds:
   - `used_pct` is 90 or more;
-  - the summary shows calls requested but none `DONE` over its 15-minute window, which is a hold stuck fail-closed.
+  - the summary shows **chat** calls requested but none `DONE` over its 15-minute window, which is a hold stuck fail-closed.
+    - **Read it from the summary's `residents` totals,** which leave embeddings out. Embeddings take no receipt and kept logging about 27,000 `DONE` rows an hour under flag 1, so a count over every class would never trip.
+    - **Then confirm the hold.** Chat calls are few: 77 in flag 1's first 5.5 h. One failed call in a quiet window looks the same. Run `receipts-summary` twice, 2 minutes apart. It is a stuck hold if `held` is 1 both times and the other counts did not move. If `held` is 0, note the failed call and carry on.
 - **End at 24 h at the latest.** Set `NOEMA_SCHED_RECEIPTS=0` in both files and roll. Keep the store: no pruning, and the store is the evidence.
 - **Then:**
   - write the receipt, with the counts per terminal state and confirmation that no `COMPLETED` was claimed without a commit;
@@ -195,7 +197,11 @@ while read -r u off; do f=$L/$u.log
   grep -v maint $M | while read -r u off; do tail -c +$((off+1)) $L/$u.log; done | grep -o '"reflection_route": "[a-z_]*"' | sort | uniq -c
   ```
   Also the `reflection` class in the summary.
-- **Stop.** Roll back if the `turn` class's `DEADLINE_MISSED` share more than doubles against flag 1's +24 h reading.
+- **Stop.** Roll back if both hold, counted from the end of the flag's roll (`--window-s` set to the seconds since then):
+  - the `turn` class has at least 20 finished calls;
+  - its `DEADLINE_MISSED` share is above 10 %, and above twice flag 1's 24 h share.
+
+  Twice alone is not enough. Flag 1 missed 0 of its first 50 `turn` calls in 5.5 h, and twice 0 trips on the first miss. At about 9 calls an hour, 20 calls take two to three hours.
 
 ## Flag 3: the goal planner
 
