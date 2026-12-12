@@ -55,7 +55,7 @@ T9="$HOME/noema-players/.venv/bin/python $HOME/noema-bakeoff/harness/scripts/t9_
 
 ```bash
 $T9 check       # files, tools, units, port, power mode, VDD_IN
-$T9 selftest    # a 2 s unit that stops nothing: proves ExecStopPost runs after a timeout, and that sudo works there
+$T9 selftest    # a 2 s unit that stops nothing: proves ExecStopPost runs after a timeout, with sudo and systemctl
 $T9 start       # dry run: prints the systemd-run command
 ```
 

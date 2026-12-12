@@ -181,13 +181,13 @@ class WindowTests(unittest.TestCase):
                 fh.write('{"turn": 2}\n')
             self.assertEqual(t9.verify(self.run_dir, sh=show, limit_s=0), 0)
 
-    def test_the_selftest_proves_sudo_works_after_a_timeout(self):
+    def test_the_selftest_proves_close_can_do_its_work_after_a_timeout(self):
         host = FakeHost()
         with mock.patch.object(t9.time, "sleep"), redirect_stdout(io.StringIO()):
             self.assertEqual(t9.selftest(base=self.run_dir, sh=host), 1, "no proof file, no pass")
         (line,) = host.calls
         self.assertIn("RuntimeMaxSec=2", line)
-        self.assertIn("sudo -n true && touch ", line)
+        self.assertIn("sudo -n true && systemctl --user is-active noema-llama-server && touch ", line)
         self.assertNotIn("close", line)
 
     def test_start_prints_the_plan_unless_applied(self):

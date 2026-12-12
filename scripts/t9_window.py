@@ -6,7 +6,7 @@ it ends after 2 h at most, and its `ExecStopPost` runs `close` however the batch
 killed). `close` restores the clocks and starts exactly the units `open` stopped. Runbook: T9-BAKEOFF-WINDOW.md.
 
   check [--hash]     read-only: is everything ready? --hash also reads both candidate files (3.6 GB)
-  selftest           a 2 s unit that stops nothing: proves ExecStopPost runs after a timeout, and can use sudo
+  selftest           a 2 s unit that stops nothing: proves ExecStopPost runs after a timeout, with sudo and systemctl
   start [--apply]    check with hashes, then launch; without --apply it only prints the command
   verify RUN_DIR     after the window: every resident took a fresh turn, and the clocks are dynamic again
   summary RUN_DIR    the aggregates that may leave the Orin (OPERATIONS.md section 4)
@@ -364,14 +364,15 @@ def selftest(*, base: Path = BASE_DIR, sh: Callable[..., Any] = _sh) -> int:
     run_dir = base / time.strftime("selftest-%Y%m%dT%H%M%SZ", time.gmtime())
     run_dir.mkdir(parents=True)
     proof = run_dir / "stop-post-ran"
+    post = f"sudo -n true && systemctl --user is-active {RESIDENT_SERVER} && touch {shlex.quote(str(proof))}"
     _must(sh, launch_command(run_dir, unit=f"{UNIT}-selftest", limit_s=2, main=["/usr/bin/sleep", "60"],
-                             post=["/bin/sh", "-c", f"sudo -n true && touch {shlex.quote(str(proof))}"]))
+                             post=["/bin/sh", "-c", post]))
     for _ in range(20):
         if proof.exists():
-            print("ok: systemd ended the unit at its limit and ran ExecStopPost")
+            print("ok: systemd ended the unit at its limit, and ExecStopPost could use sudo and systemctl")
             return 0
         time.sleep(1.0)
-    print("FAILED: ExecStopPost did not run; do not open the window")
+    print("FAILED: ExecStopPost did not run, or could not use sudo and systemctl; do not open the window")
     return 1
 
 
