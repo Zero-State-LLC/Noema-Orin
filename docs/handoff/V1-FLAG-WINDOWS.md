@@ -179,7 +179,9 @@ while read -r u off; do f=$L/$u.log
   Also take the scheduler summary at each reading.
 - **Stop (D-142).** End early if either holds:
   - `used_pct` is 90 or more;
-  - the summary shows calls requested but none `DONE` over its 15-minute window, which is a hold stuck fail-closed.
+  - the summary shows **chat** calls requested but none `DONE` over its 15-minute window, which is a hold stuck fail-closed.
+    - **Read it from the summary's `residents` totals,** which leave embeddings out. Embeddings take no receipt and kept logging about 27,000 `DONE` rows an hour under flag 1, so a count over every class would never trip.
+    - **Then confirm the hold.** Chat calls are few: 77 in flag 1's first 5.5 h. One failed call in a quiet window looks the same. Run `receipts-summary` twice, 2 minutes apart. It is a stuck hold if `held` is 1 both times and the other counts did not move. If `held` is 0, note the failed call and carry on.
 - **End at 24 h at the latest.** Set `NOEMA_SCHED_RECEIPTS=0` in both files and roll. Keep the store: no pruning, and the store is the evidence.
 - **Then:**
   - write the receipt, with the counts per terminal state and confirmation that no `COMPLETED` was claimed without a commit;
