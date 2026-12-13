@@ -45,7 +45,7 @@ def _proof(m, o):
             and org["created_cycle"] == a["started"] and coop._member(org, peers, role))
 
 
-def _begin(data, floor):
+def _begin(data, floor, watch):
     result = mutual.decide(data)
     if result["reason"] != "mutual_complete":
         return result
@@ -58,7 +58,7 @@ def _begin(data, floor):
         tool=y["tool"], condition=y["condition"], harvests=0, receipts=[], signals=[], burns=[],
         peak=deepcopy(y["peak"]), last_fuel_id=a["last_fuel_id"],
     )
-    return _decide(dict(data, memory=m, outcome=None, fuel_outcome=None), floor)
+    return _decide(dict(data, memory=m, outcome=None, fuel_outcome=None), floor, watch)
 
 
 def _reserve(work, o, floor=False):
@@ -90,7 +90,35 @@ def _reserve(work, o, floor=False):
                               deficit=target-energy, stock_before=before)
 
 
-def _plan(m, o, floor):
+def _stalled(j, stock, source):
+    """Confirm two consecutive local intervals without replenishment before dispatch."""
+    full, drop = handover._stock_signal(j, stock, source)
+    prior = j.pop("shortfall", None)
+    if j["phase"] != "watch" or j["loaded"] or stock is None or source is None:
+        return full, False
+    cycle, seq = j["cycle"], j["sequence"]
+    if drop:
+        j["shortfall"] = dict(start=cycle, cycle=cycle, sequence=seq, stock=stock,
+                              source=source, target=j["peak"]["cache"])
+    elif prior and prior["source"] == source and prior["target"] == j["peak"]["cache"]:
+        step = cycle - prior["cycle"]
+        if step == 0 and stock == prior["stock"] and seq >= prior["sequence"]:
+            j["shortfall"] = dict(prior, sequence=seq)
+        elif step == 1 and seq > prior["sequence"]:
+            age = cycle - prior["start"]
+            if age not in (1, 2):
+                return full, False
+            if stock > prior["stock"] or age == 2:
+                stalled = stock <= prior["stock"]
+                # Bounded observation history. These are local changes, never causal claims.
+                row = dict(prior, observed=cycle, end_sequence=seq, after=stock, stalled=stalled)
+                j["checks"] = (j.get("checks", []) + [row])[-12:]
+                return full, stalled
+            j["shortfall"] = dict(prior, cycle=cycle, sequence=seq, stock=stock)
+    return full, False
+
+
+def _plan(m, o, floor, watch):
     j = m["continuity"]
     if j["phase"] == "travel" and j["receipts"][-1].get("purpose") == "fuel_top_up":
         j["phase"] = "burn"
@@ -106,15 +134,16 @@ def _plan(m, o, floor):
         j.update(phase="deferred", stop="reserve")
     # Borrow the trip planner without overwriting the evidence of the first three trips.
     work = dict(m, replenish=j)
-    result = service._plan(work, o, handover._stock_signal, limit=TRIPS)
-    if result["reason"] == "replenish_watch":
+    signal = _stalled if watch else handover._stock_signal
+    result = service._plan(work, o, signal, limit=TRIPS)
+    if not watch and result["reason"] == "replenish_watch":
         result = _reserve(work, o, floor) or result
     return dict(result, memory=m, reason=result["reason"].replace("replenish_", "continuity_"))
 
 
-def _decide(data, floor):
+def _decide(data, floor, watch):
     if "continuity" not in (data.get("memory") or {}):
-        return _begin(data, floor)
+        return _begin(data, floor, watch)
     m = deepcopy(data["memory"])
     j, o = m["continuity"], data["observation"]
     scope, seq, room = observation_key(data)
@@ -151,12 +180,12 @@ def _decide(data, floor):
             or len(j["burns"]) > 3*(PULLS+TRIPS) or len(j["burns"]) != j.get("fuel_units", 0)
             or 2*len(j["burns"]) != j["fuel_energy"]):
         raise ValueError
-    return _plan(m, o, floor)
+    return _plan(m, o, floor, watch)
 
 
-def decide(data, *, floor=False):
+def decide(data, *, floor=False, watch=False):
     try:
-        return _decide(data, floor)
+        return _decide(data, floor, watch)
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, NoemaError, RecursionError, OverflowError):
         return _abstain("invalid_input", data.get("memory") if isinstance(data, dict) else None)
 

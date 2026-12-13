@@ -236,3 +236,48 @@ class Continuity(unittest.TestCase):
                 quote["available"] = False
             self.assertEqual(tick(p)["reason"], "continuity_watch")
             self.assertIsNone(tick(p)["proposal"], case)
+
+
+class RecoveryWatch(unittest.TestCase):
+    def step(self, p, amount, jump=1):
+        o = p["observation"]
+        o["location"]["entities"][0]["stock_amount"] = amount
+        result = policy.decide(p, watch=True)
+        self.assertEqual(result["reason"], "continuity_watch")
+        self.assertIsNone(result["proposal"])
+        p["memory"] = result["memory"]
+        o["sequence"] += 1
+        o["cycle"] += jump
+
+    def test_stall_dispatch_and_no_clock_acceleration(self):
+        p = ready()
+        for amount in (26, 26):
+            self.step(p, amount)
+        self.step(p, 22, 0)
+        self.step(p, 22)
+        self.step(p, 22)
+        result = policy.decide(p, watch=True)
+        self.assertEqual(result["reason"], "continuity_harvest")
+        self.assertEqual(result["proposal"]["arguments"]["entity_id"], mutual.SOURCE)
+        self.assertTrue(result["memory"]["continuity"]["checks"][-1]["stalled"])
+
+    def test_no_dispatch_after_rebound_gap_or_source_loss(self):
+        for case in ("rebound", "gap", "source"):
+            p = ready()
+            for amount in (26, 26):
+                self.step(p, amount)
+            self.step(p, 22, 2 if case == "gap" else 1)
+            source = p["observation"]["location"]["entities"][1]
+            if case == "source":
+                source["stock_amount"] = 8
+            self.step(p, 23 if case == "rebound" else 22)
+            source["stock_amount"] = 9
+            self.step(p, 22)
+            self.step(p, 22)
+
+    def test_history_bound(self):
+        p = ready()
+        for _ in range(15):
+            for amount in (26, 26, 22, 23):
+                self.step(p, amount)
+        self.assertEqual(len(p["memory"]["continuity"]["checks"]), 12)
