@@ -30,9 +30,17 @@ the order book, release times, world ledger or another resident's memory.
 
 ## Evidence and limits
 
-Private `memory.proficiency` version 1 binds world, genesis, player, role,
+Fuel evidence starts on the Worker observation cycle of the fifth settled
+WAIT debit. A receipt settled at cycle 42 and processed at 43 is usable
+through cycle 66. At cycle 67 it is 25 cycles old and the controller falls
+back to the 45-energy threshold.
+
+Private `memory.proficiency` version 2 binds world, genesis, player, role,
 origin, annex and node. It retains one batch of five debit sequences and
-uses the controller's bounded repair and restoration histories. The active
+uses the controller's bounded repair and restoration histories. Version 1 cached
+the processing cycle, so version 2 requires fresh fuel evidence when resuming
+an earlier cache. This leaves identity, pending actions and the underlying
+repair and restoration histories intact. The active
 level is recomputed at each service decision. Level 1 selects 30, level 0
 selects 45. `last_extension` records a recent decision in the range where
 the thresholds differ, including its observed energy and evidence sequences.
