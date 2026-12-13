@@ -174,7 +174,7 @@ def _begin(data):
     return _continue(m, data["observation"])
 
 
-def _continue(m, o, *, observe=_observe):
+def _continue(m, o, *, observe=_observe, guide=None):
     j = m["paths"]
     room = j["room"]
     if balance(o) != j["balance"] or j["balance"]["cargo"]:
@@ -198,6 +198,9 @@ def _continue(m, o, *, observe=_observe):
         j.pop("delivering", None)
     elif room in j["sites"] and not j["sites"][room]["route"]:
         j["delivering"] = room
+    prefer, satisfied = guide(j, o) if guide else (None, False)
+    if satisfied:
+        j["phase"] = "returning"
     if j["phase"] == "exploring":
         candidates = sorted(
             (v["energy"], sum(dest in r["exits"] for r in j["rooms"].values()), dest)
@@ -205,7 +208,7 @@ def _continue(m, o, *, observe=_observe):
             if dest not in j["rooms"]
         )
         if candidates and not j.get("delivering"):
-            price, _, dest = candidates[0]
+            price, _, dest = next((row for row in candidates if row[2] == prefer), candidates[0])
             if price + 2 + cost <= budget and remaining >= len(home) + 1:
                 target = dest
             else:
@@ -242,7 +245,7 @@ def _continue(m, o, *, observe=_observe):
                 j.update(phase="returning", stop="detour")
     if target is None:
         if room == j["home"]:
-            if not j.get("stop") and any(
+            if not satisfied and not j.get("stop") and any(
                 t not in j["rooms"] for r in j["rooms"].values() for t in r["exits"]
             ):
                 j.update(stop="unreached")
