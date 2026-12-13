@@ -1,6 +1,8 @@
 """One local power reserve objective after verified equipped work in the foundry lab."""
 
+from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass
 import hashlib
 import json
 
@@ -21,6 +23,15 @@ MAX_DRAWS = 5
 WINDOW = 24
 REPAIR = dict(energy=3, compute=2, storage=1)
 PRICE = dict(energy=8, compute=3, storage=4, influence=0)
+
+
+@dataclass(frozen=True)
+class Limits:
+    profile: str = "grid/1"
+    draws: int = MAX_DRAWS
+    cycles: int = WINDOW
+    second_service: Callable[[dict, dict], bool] | None = None
+    fuel_plan: Callable[[dict, dict, bool], tuple | None] | None = None
 
 
 def _open(m):
@@ -136,6 +147,8 @@ def _verify(g, r, seq, cycle):
         foundry.verify(scratch, r, actor, seq, cycle)
         g.update(condition=scratch["condition"], harvests=g["harvests"] + 1)
         row.update(cost=p["cost"], received=3)
+        if p.get("purpose") == "fuel_top_up":
+            row.update(purpose=p["purpose"], deficit=p["deficit"])
     elif op == "CONSTRUCT":
         debit = events[0]["payload"]
         target = _id(payload["entity_id"])
@@ -218,17 +231,21 @@ def _verify(g, r, seq, cycle):
     g.update(balance=balance(after), loaded=_cargo(after))
 
 
-def _service(g, obs, machine, personal):
+def _service(g, obs, machine, personal, limits):
     target = machine["entity_id"]
     if (
         not g["builder"]
         or g["draws"] < 3
-        or machine["condition"] > 92
         or machine.get("repairable") is not True
-        or any(r["op"] == "REPAIR" for r in g["receipts"])
         or not _one(g["receipts"], op="CONSTRUCT", generator=target, cost=PRICE)
         or len([r for r in g["receipts"] if _matches(r, op="RECHARGE", generator=target, gained=4)]) < 3
     ):
+        return
+    repairs = sum(row["op"] == "REPAIR" for row in g["receipts"])
+    if repairs:
+        if repairs != 1 or limits.second_service is None or not limits.second_service(g, machine):
+            return
+    elif machine["condition"] > 92:
         return
     offer = _one(
         personal,
@@ -258,7 +275,7 @@ def _service(g, obs, machine, personal):
         return foundry.harvest(g, obs, "apply")
 
 
-def _select(g, obs):
+def _select(g, obs, limits):
     machines = [e for e in obs["location"]["entities"] if e.get("label") == "generator"]
     personal = [
         a
@@ -287,10 +304,15 @@ def _select(g, obs):
         )
         if not offer or type(offer["available"]) is not bool or "requires" in offer:
             return
-        maintenance = _service(g, obs, machine, personal)
+        ready = offer["available"] and obs["cycle"] - g.get("last_draw", -3) >= 3
+        if limits.fuel_plan:
+            fuel = limits.fuel_plan(g, obs, ready)
+            if fuel:
+                return fuel
+        maintenance = _service(g, obs, machine, personal, limits)
         if maintenance:
             return maintenance
-        if offer["available"] and obs["cycle"] - g.get("last_draw", -3) >= 3:
+        if ready:
             return "RECHARGE", dict(entity_id=target), {}, dict(condition=condition)
         return
     if not g["builder"] or "generator" in g:
@@ -320,7 +342,7 @@ def _select(g, obs):
         return foundry.harvest(g, obs, "apply")
 
 
-def _decide(data):
+def _decide(data, limits):
     saved = data.get("memory") or {}
     if saved.get("phase") != "grid":
         choice = foundry.decide(data)
@@ -328,6 +350,8 @@ def _decide(data):
             return choice
         m = choice["memory"]
         _open(m)
+        if limits.profile != "grid/1":
+            m["grid"]["profile"] = limits.profile
         data = dict(data, outcome=None)
     else:
         m = deepcopy(saved)
@@ -345,10 +369,11 @@ def _decide(data):
         or _number(m["sequence"]) > seq
         or _number(m["cycle"]) > cycle
         or (seq == m["sequence"] and cycle != m["cycle"])
-        or _number(g["draws"]) > MAX_DRAWS
+        or g.get("profile", "grid/1") != limits.profile
+        or _number(g["draws"]) > limits.draws
         or _number(g["harvests"]) > 2
         or g["phase"] not in ("seeking", "awaiting", "charging", "fuel_reserved", "deferred", "complete")
-        or len(g["receipts"]) > MAX_DRAWS + 4
+        or len(g["receipts"]) > limits.draws + 4 + int(limits.second_service is not None)
     ):
         return _abstain("scope_conflict", saved)
     if "pending" in g:
@@ -377,16 +402,16 @@ def _decide(data):
     if g["phase"] not in ("deferred", "complete"):
         if g["balance"]["energy"] >= RESERVE:
             g.update(phase="complete", stop="reserve_observed")
-        elif g["draws"] >= MAX_DRAWS:
+        elif g["draws"] >= limits.draws:
             g.update(phase="deferred", stop="draw_limit")
-        elif cycle - _number(g["started"]) >= WINDOW:
+        elif cycle - _number(g["started"]) >= limits.cycles:
             g.update(phase="deferred", stop="window_closed")
         elif g["balance"]["energy"] + g["loaded"] * 2 >= RESERVE:
             g["phase"] = "fuel_reserved"
             return _abstain("grid_wait", m)
     if g["phase"] in ("deferred", "complete"):
         return _abstain("grid_" + g["phase"], m)
-    selected = _select(g, obs)
+    selected = _select(g, obs, limits)
     if not selected:
         # A missing offer alone does not prove abandonment. Observe briefly,
         # then retire this objective without claiming any lost ownership.
@@ -410,9 +435,9 @@ def _decide(data):
     return dict(memory=m, request_id=rid, proposal=wire, reason="grid_" + op.lower())
 
 
-def decide(data):
+def decide(data, *, limits=Limits()):
     try:
-        return _decide(data)
+        return _decide(data, limits)
     except (
         KeyError,
         TypeError,
