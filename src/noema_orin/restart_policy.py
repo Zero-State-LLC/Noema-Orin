@@ -174,7 +174,7 @@ def _stop(m, reason):
     return _abstain("restart_deferred", m)
 
 
-def _gather(m, o, machine):
+def _gather(m, o, machine, *, minimum_energy=64):
     g = m["restart"]
     if not _abandoned(o) or g["cycle"] - g["delivered"] >= 4:
         return _stop(m, "no_service_terms")
@@ -196,7 +196,7 @@ def _gather(m, o, machine):
         or g["loaded"] != g["harvests"] * 3
         or g["condition"] <= 3 * (2 - g["harvests"])
         or g["initial"]["free"] < 6
-        or g["initial"]["energy"] < 64
+        or g["initial"]["energy"] < minimum_energy
         or _number(o["budgets"]["compute"]) < 5 - g["harvests"]
     ):
         return _stop(m, "terms_changed")
