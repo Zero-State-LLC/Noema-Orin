@@ -14,6 +14,7 @@ REQUEST = "Can you reopen Civic power for four charges?"
 OLD_REQUEST = "Can you maintain Solar Yard for seven charges?"
 OLD_REPLY = "Solar Yard restored. Seven charges agreed."
 NOTICE = ["The generator is unclaimed."]
+REPAIR = dict(energy=3, compute=2, storage=1)
 PRICE = dict(energy=8, compute=3, storage=4, influence=0)
 
 
@@ -158,12 +159,12 @@ def _move(o, direction):
     return _act("MOVE", direction=direction)
 
 
-def _stock(o, solo):
+def _stock(o, solo, reserve=0):
     cache = _one(o["location"]["entities"], entity_id=CACHE)
     stock = cache["stock_amount"]
     return (cache["entity_type"] == "NODE" and cache["harvestable"] is True
             and cache["stock_resource"] == "materials" and type(stock) in (int,float)
-            and math.isfinite(stock) and stock >= (13 if solo else 8)
+            and math.isfinite(stock) and stock >= (13 if solo else 8+reserve)
             and _quote(o,"HARVEST",CACHE,dict(energy=2 if solo else 1,compute=1)))
 
 
@@ -175,11 +176,11 @@ def _cargo(o, count, solo):
             and (not count or type(lots[0]["amount"]) is int))
 
 
-def _harvest(row, actor, solo):
+def _harvest(row, actor, solo, reserve=0):
     r = row["result"]
     v = r["observation"]
-    amount = 9 if solo else 2
-    units = 9 if solo else 4
+    amount = 9 if solo else 2+reserve
+    units = 9 if solo else 4+reserve
     _check(len(r["events"]) == (3 if solo else 4))
     if not solo:
         gear = v["equipment"]["TOOL_SLOT"]
@@ -207,7 +208,8 @@ def _machine(o):
     return g["entity_id"], _num(g["condition"],100)
 
 
-def _provider(o, history, peer, start, age):
+def _provider(o, history, peer, start, age, maintained):
+    reserve = int(maintained)
     actor = o["player_id"]
     _one(o["players_here"],player_id=peer)
     message = _one(o["messages"],sender_id=peer,text=REQUEST,delivered_cycle=start)
@@ -221,19 +223,20 @@ def _provider(o, history, peer, start, age):
         _check(age == 0 and item["item_id"] == gear["item_id"] and item["equipped_slot"] == "TOOL_SLOT"
                and gear["archetype_id"] == item["archetype_id"] == "plasma_cutter"
                and _num(gear["condition"]) == item["condition"] > 3 and _cargo(o,0,False)
-               and o["budgets"]["energy"] >= 29 and o["budgets"]["compute"] >= 4
-               and condition >= 50 and o["unclaimed_lines"] == NOTICE and _stock(o,False)
+               and (o["budgets"]["energy"] == 78 if maintained else o["budgets"]["energy"] >= 29)
+               and o["budgets"]["compute"] >= 4+2*reserve
+               and condition >= 50 and o["unclaimed_lines"] == NOTICE and _stock(o,False,reserve)
                and _quote(o,"RESTORE",target,dict(PRICE,storage=5),False))
-        return _act("COMMIT",operation="HARVEST",entity_id=CACHE,amount=2)
+        return _act("COMMIT",operation="HARVEST",entity_id=CACHE,amount=2+reserve)
     _check(history[0]["command"] == "COMMIT")
-    _harvest(history[0],actor,False)
+    _harvest(history[0],actor,False,reserve)
     first = history[0]["result"]["observation"]
-    _check(_machine(first)[0] == target)
+    _check(_machine(first)[0] == target and (not maintained or first["budgets"]["energy"] == 77))
     if n == 1:
-        _check(age == 0 and _cargo(o,4,False) and o["equipment"] == first["equipment"]
+        _check(age == 0 and _cargo(o,4+reserve,False) and o["equipment"] == first["equipment"]
                and o["budgets"] == first["budgets"] and condition >= 50 and o["unclaimed_lines"] == NOTICE
                and _quote(o,"RESTORE",target,PRICE) and o["budgets"]["energy"] >= 28
-               and o["budgets"]["compute"] >= 3)
+               and o["budgets"]["compute"] >= 3+2*reserve)
         return _act("BUILD",operation="RESTORE",entity_id=target)
     restore = history[1]
     debit, update = restore["result"]["events"]
@@ -244,34 +247,66 @@ def _provider(o, history, peer, start, age):
            and update["event_type"] == "ENTITY_UPDATE" and update["payload"]["entity_id"] == target
            and update["payload"]["operation"] == "RESTORE" and update["payload"]["set"] == dict(
                unclaimed=False, condition=50,last_steward_cycle=start)
-           and _cargo(v,0,False) and _cargo(o,0,False) and v["cycle"] == start
+           and _cargo(v,reserve,False) and _cargo(o,reserve if n <= 3 else 0,False) and v["cycle"] == start
            and v["budgets"]["energy"] == first["budgets"]["energy"]-8)
-    return _power(o,history[2:],v,False,start,age,target,condition)
+    if maintained and n >= 3:
+        first_draw = history[2]
+        charged = first_draw["result"]["observation"]
+        _check(first_draw["command"] == "RECHARGE" and charged["cycle"] == start
+               and _draw(first_draw,actor,target,69) == 50 and _cargo(charged,1,False)
+               and _machine(charged) == (target,48))
+        if n == 3:
+            _check(age == 0 and condition == 46 and o["sequence"] > charged["sequence"]
+                   and not o["unclaimed_lines"] and o["budgets"]["energy"] == 73
+                   and o["budgets"]["compute"] >= 2 and _quote(o,"REPAIR",target,REPAIR))
+            return _act("COMMIT",operation="REPAIR",entity_id=target)
+        repair = history[3]
+        debit, update = repair["result"]["events"]
+        v = repair["result"]["observation"]
+        payment, change = debit["payload"], update["payload"]
+        if "quality_bonus" in change:
+            _check(_num(change["quality_bonus"]) == 5)
+        gain = 15 + change.get("quality_bonus",0)
+        _check(repair["command"] == "COMMIT" and repair["arguments"] == dict(operation="REPAIR",entity_id=target)
+               and debit["event_type"] == "BUDGET_CONSUMED" and payment["reason"] == "REPAIR"
+               and payment["player_id"] == actor and payment["cost_paid"] == REPAIR
+               and all(p.get(k) is None for p in (payment,change) for k in ("acting_for","office_id","extent"))
+               and update["event_type"] == "ENTITY_UPDATE" and change["entity_id"] == target
+               and change["actor_id"] == actor and change["operation"] == "REPAIR"
+               and change["field"] == "condition" and _num(change["from"]) == 46 and _num(change["to"]) == 46+gain
+               and _machine(v) == (target,46+gain) and _cargo(v,0,False) and v["cycle"] == start
+               and v["budgets"]["energy"] == 70)
+        return _power(o,history[4:],v,False,start,age,target,condition,gain,1)
+    return _power(o,history[2:],v,False,start,age,target,condition,0)
 
 
-def _power(o, draws, previous, observer, start, age, target, condition):
+def _power(o, draws, previous, observer, start, age, target, condition, gain, offset=0):
+    def expected(i):
+        base = max(38,48-4*i) if observer else 50-4*i
+        return base + (gain if i else 0)
+
     limit = 4 if observer else 3
-    _check(len(draws) <= limit)
-    for i,row in enumerate(draws):
+    _check(offset+len(draws) <= limit)
+    for i,row in enumerate(draws,offset):
         v = row["result"]["observation"]
         _check(row["command"] == "RECHARGE" and v["cycle"] == start+3*i)
         before = _draw(row,o["player_id"],target,previous["budgets"]["energy"])
-        _check(before == (max(38,48-4*i) if observer else 50-4*i))
+        _check(before == expected(i))
         previous = v
     energy = o["budgets"]["energy"]
     _check(energy == previous["budgets"]["energy"])
-    count = len(draws)
+    count = offset+len(draws)
     if count == limit or energy == 80 or age > count*3:
         return _move(o,"north") if observer else None
     if age < count*3:
         return None
-    expected = max(38,48-4*count) if observer else 50-4*count
-    if condition != expected or o["unclaimed_lines"] or not _quote(o,"RECHARGE",target,{}):
+    if condition != expected(count) or o["unclaimed_lines"] or not _quote(o,"RECHARGE",target,{}):
         return None
     return _act("RECHARGE",entity_id=target)
 
 
-def _observer(o, history, peer, start, age, solo):
+def _observer(o, history, peer, start, age, mode):
+    solo = mode == "solo"
     actor = o["player_id"]
     _check(not o["inventory"] and not o["equipment"])
     if not history:
@@ -309,14 +344,22 @@ def _observer(o, history, peer, start, age, solo):
     _sent(second,actor,peer,REQUEST)
     target, condition = _machine(o)
     _check(_machine(v)[0] == target)
-    return _power(o,history[2:],v,True,start,age,target,condition)
+    draws = history[2:]
+    gain = 0
+    if mode == "maintained" and draws:
+        # Only this actor's local second quote or subsequent paid draw history
+        # can establish the condition offset. Never infer it from a message.
+        seen = condition if len(draws)==1 else _num(draws[1]["result"]["events"][0]["payload"]["from"])
+        gain = seen - 44
+        _check(gain in (15,20))
+    return _power(o,draws,v,True,start,age,target,condition,gain)
 
 
 def decide(observation, history, job_role, mode, prior):
     """Return one proposal or abstain. The authority settles all effects."""
     try:
         o = observation
-        _check(job_role in ("observer","provider") and mode in ("cooperative","solo")
+        _check(job_role in ("observer","provider") and mode in ("cooperative","solo","maintained")
                and o["in_world"] is True and o["trades"] == [] and type(history) is list
                and len(history) <= 7 and re.fullmatch(r"player\.[\w.:-]{1,120}",o["player_id"],re.ASCII))
         observer = job_role == "observer"
@@ -336,10 +379,10 @@ def decide(observation, history, job_role, mode, prior):
             _check(v["location"]["room_id"] == HOME)
             previous = v["sequence"]
         if observer and not history:
-            return _observer(o,history,peer,start,0,mode=="solo")
+            return _observer(o,history,peer,start,0,mode)
         _check(o["location"]["room_id"] == HOME)
         if observer:
-            return _observer(o,history,peer,start,cycle-start,mode=="solo")
-        return _provider(o,history,peer,start,cycle-start)
+            return _observer(o,history,peer,start,cycle-start,mode)
+        return _provider(o,history,peer,start,cycle-start,mode=="maintained")
     except (KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError):
         return None
