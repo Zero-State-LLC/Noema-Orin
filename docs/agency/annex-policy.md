@@ -55,3 +55,50 @@ cost three energy and two compute. Round 19 ended at sequence 81 before
 the second receipt was processed by the controller. Reopening the paired
 stores for round 20 recorded both repairs exactly once. The workshop waived
 cargo in this run. The paid cargo path was exercised with unit observations.
+
+## Caretaker recall under renewed demand
+
+The optional `caretaker` role uses the mechanic's initial build and repair
+decisions, then considers one restoration of its own abandoned production
+node. The Worker supplies the node ID on construction. A unique personal
+RESTORE offer for that ID, a recognized price and an explicit lack of cargo
+allow a single trip down to inspect stocks. There is no demand or abandonment
+signal from the scheduler to this controller.
+
+* In `demand`, the caretaker stays downstairs when whole harvestable material
+  stock exceeds eight units. It floors each source independently. At most
+  eight is a conservative experiment trigger for a single local producer.
+  It measures scarcity, not known order volume. At least the quoted three or
+  four units must be obtainable from personal offers before gathering starts.
+  The controller reserves the return and restoration budget. Additional
+  harvests can only fill the unpaid remainder of that lot.
+* In `restoring`, the caretaker compares a fresh personal offer for the same
+  node with its saved price. A missing offer, changed price, open trade or
+  mismatched inventory suspends spending. The Worker must settle the debit,
+  clear the cargo and remove the unclaimed flag. The new condition must agree
+  with both the observed entity and the Worker cap of 50. Explicit refusal
+  ends the attempt. Unresolved receipts block any second request.
+* After one confirmed restoration the controller returns to `monitoring`.
+  It will not buy another restoration in this assignment. The rolling repair
+  history remains bounded at 16 entries.
+
+During upkeep the caretaker leaves 12 energy uncommitted. Two travel legs
+at up to two energy each, one two-energy harvest and two three-energy repairs
+motivate the floor. This is a policy allowance, not a guarantee of available
+supplies or a new Worker reservation. The price check includes the entire
+known trip and the floor. The mechanic's budget policy remains unchanged.
+
+Use the candidate Worker with matching RESTORE quotes and debits and the
+candidate SDK's existing BUILD mapping. From the isolated Orin worktree run
+
+```sh
+PYTHONPATH=src:../sdk-candidate/src python3 -m unittest discover -s tests -p 'test_*policy.py'
+(cd ../integration && node recall.test.mjs)
+```
+
+In a local 72-cycle run of the recall harness on seed `canyon-29`, the
+caretaker descended at cycle 39. It harvested three units and restored at
+cycle 45. The host reopened the paired stores and replayed that same request
+without a second charge. The four delayed residents received 60 material
+units by cycle 55 and held 48 at cycle 72. The caretaker retained 12 energy.
+These observations cover one deterministic scenario and one restoration.
