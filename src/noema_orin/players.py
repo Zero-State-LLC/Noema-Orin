@@ -54,12 +54,29 @@ def session_decisions(now: dict, at_start: dict) -> dict:
     return {k: int(v) - int(at_start.get(k, 0)) for k, v in now.items()}
 
 
-def build_policy(role: str, *, independent_mode: bool = False):
+def _client_policy(**options):
+    """Require SDK support when guarded voting is requested. Leave older clients alone by default."""
     from noema_client.policy import ClientPolicy
 
+    setting = os.environ.get("NOEMA_GUARD_WAIT", "0")
+    if setting == "0":
+        return ClientPolicy(**options)
+    if setting != "1":
+        raise ValueError("NOEMA_GUARD_WAIT must be 0 or 1")
+    error = "NOEMA_GUARD_WAIT requires noema-client with guard_wait support"
+    try:
+        policy = ClientPolicy(guard_wait=True, **options)
+    except TypeError as exc:
+        raise RuntimeError(error) from exc
+    if getattr(policy, "guard_wait", None) is not True:
+        raise RuntimeError(error)
+    return policy
+
+
+def build_policy(role: str, *, independent_mode: bool = False):
     spec = role_for(role, independent_mode=independent_mode)
     if spec.get("operator"):
-        return ClientPolicy(
+        return _client_policy(
             allow_trade=False,
             allow_trade_p2p=False,
             allow_shop_fulfill=False,
@@ -75,7 +92,7 @@ def build_policy(role: str, *, independent_mode: bool = False):
             max_consecutive_failures=3,
         )
     if independent_mode:
-        return ClientPolicy(
+        return _client_policy(
             allow_trade=True,
             allow_trade_p2p=True,
             allow_shop_fulfill=True,
@@ -90,7 +107,7 @@ def build_policy(role: str, *, independent_mode: bool = False):
             denied_actions=list(deny_list(independent_mode=True)),
             max_consecutive_failures=3,
         )
-    return ClientPolicy(
+    return _client_policy(
         allow_trade=False,
         allow_trade_p2p=False,
         allow_shop_fulfill=True,
