@@ -11,17 +11,21 @@ from noema_client.observations import to_observation
 from noema_client.policy import ClientPolicy
 from noema_client.types import ActionProposal
 
+from .keeper import balance, fresh_need, idle_fuel
 from .maintenance_policy import _damaged, _reconcile as _maintenance_receipt
 from .construction_policy import COST, HARVEST_COST, _abstain, _id, _number, harvest_proposal, observation_key, run_stdio
 
 SURVEY = {"energy": 1, "compute": 1}
 EXTEND = {"energy": 6, "compute": 3, "storage": 5}
 NODE = {"energy": 7, "compute": 3, "storage": 3, "influence": 0}
-ROLES = {"architect": 5, "builder": 1, "operator": 3, "mechanic": 3, "caretaker": 3}
-MAINTAINERS = ("mechanic", "caretaker")
+ROLES = {"architect": 5, "builder": 1, "operator": 3, "mechanic": 3, "caretaker": 3, "keeper": 3}
+RECLAIMERS = ("caretaker", "keeper")
+MAINTAINERS = ("mechanic", *RECLAIMERS)
 SERVICE_THRESHOLD = 75
 # Reserve two worst-case moves, one harvest and two repairs (4 + 2 + 6).
 CARETAKER_RESERVE = 12
+KEEPER_LOW = 45
+KEEPER_TARGET = 67
 FINISHED = {"extended", "commissioned", "returned", "rejected"}
 
 
@@ -72,10 +76,52 @@ def _quote(cost):
     return _same(cost, NODE) or _same(cost, dict(NODE, storage=4))
 
 
+def _local_stock(obs):
+    view = _whole_stock(obs)
+    stock = sum(e["stock_amount"] for e in view["location"]["entities"]
+                if e.get("stock_resource") == "materials" and e.get("harvestable") is True)
+    return view, stock
+
+
+def _keeper_parent(m, obs, room, energy, compute, loaded):
+    if room != m["origin"] or _link(obs, "up") != m["annex"]:
+        return None
+    view, stock = _local_stock(obs)
+    # Finish an inspected return before reconsidering a new fuel batch.
+    if m["phase"] == "demand":
+        return _demand(m, obs, room, energy, compute, loaded)
+    actual = m["balance"]["energy"]
+    # A personal service receipt rules out abandonment for twelve cycles.
+    last = max(m["built_cycle"], m.get("restoration", {}).get("cycle", 0),
+               m["history"][-1]["cycle"] if m["history"] else 0)
+    if stock >= 10 and m["cycle"] - last >= 12:
+        m["inspection_armed"] = True
+    if not loaded and actual <= KEEPER_LOW:
+        m["charging"] = True
+    if not loaded and actual >= KEEPER_TARGET:
+        m["charging"] = False
+    if m.get("charging"):
+        if loaded:
+            return None
+        if stock >= 16:
+            harvest = harvest_proposal(view, 5, {"energy": 0, "compute": 0})
+            if harvest and harvest.arguments["amount"] == 5:
+                return harvest, HARVEST_COST
+        if actual < 40 or stock > 8:
+            return None
+        m["charging"] = False
+    if (not loaded and stock <= 8 and m.get("inspection_armed") and energy >= 16 and compute >= 4):
+        move = _move(obs, "up", energy)
+        if move:
+            m["inspection_armed"] = False
+            return move
+    return None
+
+
 def _demand(m, obs, room, energy, compute, loaded):
     quote = m["restore_quote"]
     if (room != m["origin"] or _link(obs, "up") != m["annex"] or not _quote(quote)
-            or m.get("restores") or loaded > quote["storage"]):
+            or (m["scope"][-1] == "caretaker" and m.get("restores")) or loaded > quote["storage"]):
         return None
     up = _move(obs, "up", energy)
     if not up:
@@ -85,9 +131,7 @@ def _demand(m, obs, room, energy, compute, loaded):
         return None
     if loaded == quote["storage"]:
         return up
-    view = _whole_stock(obs)
-    stock = sum(e["stock_amount"] for e in view["location"]["entities"]
-                if e.get("stock_resource") == "materials" and e.get("harvestable") is True)
+    view, stock = _local_stock(obs)
     # Count all visible whole stock, including stock without a personal offer.
     # Split harvests must still cover the remaining cost at each step.
     if not quote["storage"] - loaded <= stock <= 8:
@@ -102,7 +146,8 @@ def _demand(m, obs, room, energy, compute, loaded):
 
 def _recall(m, obs, entity, energy, compute, loaded):
     offer = _one(_builds(obs, "RESTORE"), target_id=m["node"])
-    if (not offer or not _quote(offer["requires"]) or m.get("restores")
+    keeper = m["scope"][-1] == "keeper"
+    if (not offer or not _quote(offer["requires"]) or (not keeper and m.get("restores"))
             or entity.get("entity_type") != "INFRASTRUCTURE" or entity.get("scar")
             or _number(entity["condition"]) > 100):
         return None
@@ -110,6 +155,8 @@ def _recall(m, obs, entity, energy, compute, loaded):
     if energy < price["energy"] or compute < price["compute"]:
         return None
     if m["phase"] == "restoring":
+        if keeper and not fresh_need(m):
+            return None
         if (offer["available"] is True and _same(price, m["restore_quote"]) and loaded == price["storage"]):
             return ActionProposal(action="RESTORE", target_id=m["node"]), price
         return None
@@ -118,6 +165,11 @@ def _recall(m, obs, entity, energy, compute, loaded):
             and _matches(offer, available=False, reason="You do not have materials in hold.")
             and energy >= down[1]["energy"] + 2 + HARVEST_COST["energy"] + price["energy"]
             and compute >= HARVEST_COST["compute"] + price["compute"]):
+        if keeper:
+            if m["cycle"] <= m.get("restoration", {}).get("cycle", -1):
+                return None
+            m["abandonment"] = dict(sequence=m["sequence"], cycle=m["cycle"])
+            m.pop("shortage", None)
         m["restore_quote"] = dict(price)
         return down
     return None
@@ -127,7 +179,10 @@ def _service(m, obs, room, energy, compute):
     loaded = sum(_number(lot["amount"]) for lot in obs["material_lots"])
     if obs["trades"] or loaded != m["loaded"]:
         return None
-    caretaker = m["scope"][-1] == "caretaker"
+    keeper = m["scope"][-1] == "keeper"
+    if keeper and m["phase"] in ("refuel", "demand"):
+        return _keeper_parent(m, obs, room, energy, compute, loaded)
+    caretaker = m["scope"][-1] in RECLAIMERS
     if caretaker and m["phase"] == "demand":
         return _demand(m, obs, room, energy, compute, loaded)
     if loaded > 1 and m["phase"] != "restoring":
@@ -156,6 +211,16 @@ def _service(m, obs, room, energy, compute):
     if caretaker and (m["phase"] == "restoring" or any(
             _matches(a, operation="RESTORE", target_id=node) for a in obs["affordances"])):
         return _recall(m, obs, entity, energy, compute, loaded)
+    # Protect useful service after an urgent restoration. Leave enough
+    # above contingency for descent and a paid fuel harvest.
+    stabilizing = (keeper and m.get("restores") and _number(entity["condition"]) < 60
+                   and energy >= 6 and compute >= 3)
+    if keeper and not stabilizing and not loaded and m["balance"]["energy"] <= KEEPER_LOW:
+        down = _move(obs, "down", energy)
+        if down and energy >= down[1]["energy"] + HARVEST_COST["energy"]:
+            m["charging"] = True
+            return down
+        return None
     damage = next((item for item in _damaged(obs) if item[1] == node), None)
     if not damage:
         return None
@@ -180,14 +245,16 @@ def _select(m, obs, room):
     _, _, actor, role = m["scope"]
     energy, compute = (_number(obs["budgets"][k]) for k in ("energy", "compute"))
     phase = m["phase"]
-    if (role in MAINTAINERS and phase in ("monitoring", "resupply")
-            or role == "caretaker" and phase in ("demand", "restoring")):
-        if role == "caretaker":
-            if energy <= CARETAKER_RESERVE:
-                return None
-            energy -= CARETAKER_RESERVE
-            # Harvest planning also checks the budget inside the observation.
-            obs = dict(obs, budgets=dict(obs["budgets"], energy=energy))
+    service = (role in MAINTAINERS and phase in ("monitoring", "resupply")
+               or role in RECLAIMERS and phase in ("demand", "restoring")
+               or role == "keeper" and phase == "refuel")
+    if role == "keeper" or (role == "caretaker" and service):
+        if energy <= CARETAKER_RESERVE:
+            return None
+        energy -= CARETAKER_RESERVE
+        # Harvest planning also checks the budget inside the observation.
+        obs = dict(obs, budgets=dict(obs["budgets"], energy=energy))
+    if service:
         return _service(m, obs, room, energy, compute)
     if room != (m.get("annex") if phase in ("inside", "return") else m["origin"]) or obs["trades"]:
         return None
@@ -314,7 +381,10 @@ def _advance(m, result, seq):
         if m["scope"][-1] in MAINTAINERS and "node" in m:
             if direction == "down" and _link(after, "up") != m["annex"]:
                 raise ValueError
-            if m["scope"][-1] == "caretaker" and m.get("restore_quote") and not m.get("restores"):
+            if m["scope"][-1] == "keeper" and m.get("charging"):
+                return {"phase": "refuel", "inspection_armed": False}
+            if m["scope"][-1] in RECLAIMERS and m.get("restore_quote") and (
+                    m["scope"][-1] == "keeper" or not m.get("restores")):
                 return {"phase": "restoring" if direction == "up" else "demand"}
             return {"phase": "monitoring" if direction == "up" else "resupply"}
         return {"phase": "inside" if direction == "up" else "returned"}
@@ -327,20 +397,25 @@ def _advance(m, result, seq):
         expect(1, kind="harvest", resource="materials", from_id=args["entity_id"], to_id=actor, amount=args["amount"])
         expect(2, entity_id=args["entity_id"], field="stock_amount", operation=op)
         return {"loaded": m["loaded"] + args["amount"]}
-    if op == "RESTORE" and kinds[1:] == ["ENTITY_UPDATE"] and m["scope"][-1] == "caretaker":
+    if op == "RESTORE" and kinds[1:] == ["ENTITY_UPDATE"] and m["scope"][-1] in RECLAIMERS:
         expect(0, **{"class": "production_node"})
         expect(1, operation=op, entity_id=m["node"], unset=["unclaimed"])
         cycle = _number(after["cycle"])
         condition = min(50, _number(pending["condition"]))
         node = _one(after["location"]["entities"], entity_id=m["node"])
-        if (location != m["annex"] or not node or after["material_lots"] or m.get("restores")
+        if (location != m["annex"] or not node or after["material_lots"]
+                or (not fresh_need(m) if m["scope"][-1] == "keeper" else m.get("restores"))
                 or args["entity_id"] != m["node"] or not _same(cost, m["restore_quote"])
                 or not _matches(node, entity_type="INFRASTRUCTURE", condition=condition)
                 or not _matches(payloads[1]["set"], unclaimed=False, condition=condition, last_steward_cycle=cycle)
                 or any(a.get("target_id") == m["node"] for a in _builds(after, "RESTORE"))):
             raise ValueError
-        return dict(phase="monitoring", loaded=0, restores=1,
-                    restoration=dict(cycle=cycle, sequence=indices[-1], condition=condition, paid=cost))
+        record = dict(cycle=cycle, sequence=indices[-1], condition=condition, paid=cost)
+        update = dict(phase="monitoring", loaded=0, restores=m.get("restores", 0)+1, restoration=record)
+        if m["scope"][-1] == "keeper":
+            update.update(restore_quote=None, restorations=[*m.get("restorations", []),
+                          dict(record, abandonment=m["abandonment"], shortage=m["shortage"])][-8:])
+        return update
     if op == "SURVEY_SITE" and kinds[1:] == ["SITE_SURVEYED"]:
         expect(1, site_id=args["entity_id"], room_id=location, direction="up", actor_id=actor)
         return {"phase": "surveyed", "site": args["entity_id"]}
@@ -385,6 +460,8 @@ def _decide(data):
         if data.get("outcome", None) and data["outcome"].get("ok") is True:
             if not previous <= _number(data["outcome"]["observation"]["cycle"]) <= cycle:
                 return _abstain("invalid_receipt", m)
+    if data.get("fuel_outcome") is not None and (role != "keeper" or "pending" in m or data.get("outcome")):
+        return _abstain("invalid_receipt", m)
     if "pending" in m:
         if data.get("outcome") is None:
             return _abstain("pending", m)
@@ -392,6 +469,10 @@ def _decide(data):
         del m["pending"]
     elif data.get("outcome") is not None:
         return _abstain("unmatched_result", m)
+    elif role == "keeper" and not idle_fuel(m, obs, data.get("fuel_outcome")):
+        return _abstain("invalid_receipt", m)
+    if role == "keeper":
+        m["balance"] = balance(obs)
     m["sequence"] = seq
     if role in MAINTAINERS:
         m["cycle"] = cycle

@@ -102,3 +102,45 @@ cycle 45. The host reopened the paired stores and replayed that same request
 without a second charge. The four delayed residents received 60 material
 units by cycle 55 and held 48 at cycle 72. The caretaker retained 12 energy.
 These observations cover one deterministic scenario and one restoration.
+
+## Repeat stewardship
+
+The optional `keeper` uses the same Worker authority and scoped production
+node as the mechanic. It reserves 12 energy for the whole assignment, including
+initial construction. At 45 energy or less it descends while the node can
+still produce. Each personal fuel harvest costs two energy. The controller
+harvests a five-unit lot only with at least 16 whole harvestable units locally
+visible, five available on one personal offer, no outstanding trade and
+an empty hold. Waits can convert that lot to ten energy. A 67-energy target
+leaves room for a full restoration, several repairs and the next trip.
+
+The scheduler still owns WAIT. On a fuel burn it supplies `fuel_outcome` in
+the next keeper packet, separate from the ordinary action receipt. It must
+persist this result with the outbox before advancing and never overwrite an
+unreconciled action. A burn requires a settled receipt, the same player and
+room, an ordered WAIT and personal WAIT_FUEL debit, one less cargo, one more
+free storage slot and two more energy up to the Worker cap. A quorum WAIT
+may also carry ordered scheduled world changes. Additional personal changes
+or receipt replay hold the controller for reconciliation. Observing an idle
+turn by itself earns no fuel credit. Confirmed partial burns update the
+remaining load before any new proposal.
+
+On renewed scarcity the keeper can interrupt charging at 40 energy or above.
+A fall from ten or more whole units to eight or fewer permits one inspection
+after twelve cycles without personal service. Once the keeper has inspected
+an abandoned plant, returning with materials takes priority over charging.
+With condition below 60 after a restoration it can pay for additional
+workshop repairs while reserving three energy for descent and harvest
+above contingency. Payment requires a fresh offer
+for the same node, a subsequent low-stock observation, a paid harvest and
+a matching second offer back upstairs. The host independently checks the
+latest abandonment transition and ownership. The controller retains the
+latest eight restoration records, 16 repair records, aggregate counts and
+the last fuel receipt ID. Only the `keeper` repeats restorations.
+
+Run `node upkeep.mjs upkeep canyon-29 180` in the sibling integration lab.
+The experimental release schedule belongs to the host. The controller does
+not receive order release times. Compare service, material consumption,
+residual energy and missed restoration opportunities at equal cycle horizons.
+Orders delivered and cargo retained are separate measures because the
+recipients may also spend cargo during WAIT.
