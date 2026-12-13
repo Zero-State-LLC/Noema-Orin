@@ -73,6 +73,41 @@ def move(p, action, exits, target=None, usable=False):
 
 
 class Survey(unittest.TestCase):
+    def test_repair_without_a_personal_grant(self):
+        for condition, lines, recovered in [(75, [], True), (49, [], False), (35, [], False),
+                                             (75, ["The generator is unclaimed."], False)]:
+            p = start()
+            o = p["observation"]
+            machine = o["location"]["entities"][0]
+            machine.update(condition=49, repairable=True)
+            tick(p)
+            machine.update(condition=condition)
+            o["unclaimed_lines"] = lines
+            self.assertIsNone(tick(p)["proposal"])
+            trigger = p["memory"]["survey"]["trigger"]
+            self.assertEqual(len(trigger), 2 if recovered else 1)
+            self.assertFalse(trigger[-1]["usable"])
+            power(o)
+            self.assertEqual(tick(p)["proposal"] is not None, recovered)
+
+    def test_recovery_history_needs_the_original_repair_evidence(self):
+        p = start()
+        o = p["observation"]
+        o["location"]["entities"][0]["condition"] = 49
+        tick(p)
+        o["location"]["entities"][0]["condition"] = 75
+        o["unclaimed_lines"] = []
+        tick(p)
+        power(o)
+        for change in (dict(condition=49), dict(usable=True), dict(observed_repair=False)):
+            stale = deepcopy(p)
+            stale["memory"]["survey"]["trigger"][1].update(change)
+            self.assertEqual(tick(stale)["reason"], "invalid_input")
+        action = tick(p)
+        move(p, action, (("north", ROOM, 1),) if p["memory"]["survey"]["pending"]["to"] == YARD
+             else (("down", ROOM, 2),))
+        self.assertIsNotNone(tick(p)["proposal"])
+
     def test_no_trigger_without_recovery_and_same_topology(self):
         for case in ("never", "wrong", "paid", "org", "links", "duplicate", "scope"):
             p = start()
