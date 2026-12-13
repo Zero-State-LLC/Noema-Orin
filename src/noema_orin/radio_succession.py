@@ -134,7 +134,8 @@ def _moved(events, actor, north):
 
 def _keeper(o, m, events, loss, closing, energy, compute):
     phase = m["phase"]
-    fuel = m["succession"] == "fuel"
+    reserve = m["succession"] == "reserve"
+    fuel = reserve or m["succession"] == "fuel"
     if phase == "fuel":
         burn = _one(closing["events"], event_type="BUDGET_CONSUMED")["payload"]
         _check(burn["player_id"] == m["actor"] and burn["reason"] == "WAIT_FUEL"
@@ -185,17 +186,26 @@ def _keeper(o, m, events, loss, closing, energy, compute):
     if phase == "return":
         _moved(events, m["actor"], False)
         m["services"] += 1
+        if reserve and energy > 62:
+            return _action(m, "ready")
         if fuel and energy >= FLOOR+2 and compute >= 1 and _stock(o) >= 9:
-            return _harvest(o, m, 5)
+            # At most nine burns restore the cost of two trips and one pull.
+            amount = 9 if reserve and _stock(o) >= 13 else 5
+            if reserve:
+                m.update(batch=amount, expected_energy=energy-2)
+            return _harvest(o, m, amount)
         return _action(m, "ready")
     _check(phase == "refuel" and fuel)
-    _collected(events, m, 5)
-    m.update(remaining_fuel=5, fuel_energy=energy)
+    amount = m.pop("batch") if reserve else 5
+    if reserve:
+        _check(energy == _number(m.pop("expected_energy"), 60) and energy >= FLOOR)
+    _collected(events, m, amount)
+    m.update(remaining_fuel=amount, fuel_energy=energy)
     return _action(m, "fuel")
 
 
 def _decide(o, memory, prior, closing, mode):
-    _check(type(memory) is dict and mode in ("fuel", "finite") and prior["observation"] == o)
+    _check(type(memory) is dict and mode in ("fuel", "finite", "reserve") and prior["observation"] == o)
     m = memory.copy()
     actor, c, seq = o["player_id"], _number(o["cycle"]), _number(o["sequence"])
     phase = m["phase"]
@@ -222,8 +232,11 @@ def _decide(o, memory, prior, closing, mode):
     b = o["budgets"]
     energy, compute = _number(b["energy"], 80), _number(b["compute"], 64)
     cargo = 1 if phase in ("collect", "arrive") else 5 if phase == "refuel" else 0
+    if phase == "refuel" and mode == "reserve":
+        cargo = _number(m["batch"])
+        _check(cargo in (5, 9))
     if phase == "fuel":
-        _check(mode == "fuel" and 1 <= _number(m["remaining_fuel"], 5))
+        _check(mode != "finite" and 1 <= _number(m["remaining_fuel"], 9 if mode == "reserve" else 5))
         cargo = m["remaining_fuel"]-1
     lots = [dict(material="SALVAGE_COMPOSITE", grade="SOUND", origin_room_id=HOME, amount=cargo)] if cargo else []
     home = keeper and phase not in ("arrive", "verify")
@@ -245,6 +258,8 @@ def _decide(o, memory, prior, closing, mode):
                    and previous < wait["sequence"] <= close["sequence"] <= seq
                    and close["location"]["room_id"] == HOME
                    and close["material_lots"] == lots and close["budgets"]["energy"] == energy)
+            if mode == "reserve":
+                _check(close["budgets"]["storage"] == 16-cargo)
             return _keeper(o, m, events, 0, closing, energy, compute)
         loss = _loss(closing, actor, c, 0, seq)
         if paid:

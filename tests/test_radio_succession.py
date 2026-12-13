@@ -85,7 +85,7 @@ class Succession(unittest.TestCase):
         return self.step(d["memory"],sent(personal(670,121,78),duty.ACCEPT),c,"WAIT",mode)["memory"]
 
     def test_departure_floor_and_loss(self):
-        for mode, minimum in (("fuel",30),("finite",28)):
+        for mode, minimum in (("reserve",30),("fuel",30),("finite",28)):
             m = self.accept(mode)
             for loss, energy, stock in ((False,78,20),(True,minimum-1,20),(True,78,4.9)):
                 d = self.step(m,receipt(personal(675,122,energy,stock=stock)),wait(675,122,loss=loss),"WAIT",mode)
@@ -93,11 +93,14 @@ class Succession(unittest.TestCase):
             d = self.step(m,receipt(personal(675,122,minimum,stock=5)),wait(675,122,loss=True),"COMMIT",mode)
             self.assertEqual(d["arguments"],dict(operation="HARVEST",entity_id=CACHE,amount=1))
 
-    def repair(self, mode, stock):
+    def repair(self, mode, stock, start=78, batch=0):
         c = wait(675,122,loss=True)
         def advance(m, seq, cmd, energy, events, condition=None, cargo=0):
             o = personal(seq,122,energy,condition,cargo,stock)
-            return self.step(m,receipt(o,*events),c,cmd,mode)["memory"]
+            d = self.step(m,receipt(o,*events),c,cmd,mode)
+            if seq == 682 and batch:
+                self.assertEqual(d["arguments"],dict(operation="HARVEST",entity_id=CACHE,amount=batch))
+            return d["memory"]
 
         def harvest(seq, amount):
             return [event(seq-2,"BUDGET_CONSUMED",player_id=ACTOR,reason="HARVEST",
@@ -105,28 +108,56 @@ class Succession(unittest.TestCase):
                     dict(sequence=seq-1,event_type="RESOURCE_TRANSFER",payload=dict(kind="harvest",from_id=CACHE,to_id=ACTOR,
                           resource="materials",grade="SOUND",amount=amount)),
                     event(seq,"ENTITY_UPDATE",entity_id=CACHE,field="stock_amount",operation="HARVEST",
-                          to=stock if amount==1 else stock-5)]
+                          to=stock if amount==1 else stock-amount)]
 
-        m = advance(self.accept(mode),675,"COMMIT",78,[])
-        m = advance(m,678,"MOVE",76,harvest(678,1),cargo=1)
+        m = advance(self.accept(mode),675,"COMMIT",start,[])
+        m = advance(m,678,"MOVE",start-2,harvest(678,1),cargo=1)
         north = event(679,"MOVE",player_id=ACTOR,direction="north",cost_paid=dict(energy=2),
                       **{"from":HOME,"to":SITE})
-        bad = personal(679,122,74,60,1)
+        bad = personal(679,122,start-4,60,1)
         self.step(m,receipt(bad,north),c,"WAIT",mode)
-        m = advance(m,679,"COMMIT",74,[north],45,1)
+        m = advance(m,679,"COMMIT",start-4,[north],45,1)
         repair = [event(680,"BUDGET_CONSUMED",player_id=ACTOR,reason="REPAIR",
                         cost_paid=dict(energy=3,compute=2,storage=1)),
                   event(681,"ENTITY_UPDATE",entity_id=RELAY,field="condition",operation="REPAIR",actor_id=ACTOR,
                         **{"from":45,"to":60})]
-        m = advance(m,681,"MOVE",71,repair,60)
+        m = advance(m,681,"MOVE",start-7,repair,60)
         south = event(682,"MOVE",player_id=ACTOR,direction="south",cost_paid=dict(energy=1),
                       **{"from":SITE,"to":HOME})
-        refuel = mode=="fuel" and stock>=9
-        m = advance(m,682,"COMMIT" if refuel else "WAIT",70,[south])
-        if refuel:
-            m = advance(m,685,"WAIT",68,harvest(685,5),cargo=5)
+        if mode=="fuel" and stock>=9:
+            batch = 5
+        m = advance(m,682,"COMMIT" if batch else "WAIT",start-8,[south])
+        if batch:
+            if mode == "reserve":
+                for qty, energy, cargo in ((batch-1,start-10,batch),(batch,start-9,batch),(batch,start-10,batch-1)):
+                    bad = advance(m,685,"WAIT",energy,harvest(685,qty),cargo=cargo)
+                    self.assertEqual(bad["phase"],"deferred")
+            m = advance(m,685,"WAIT",start-10,harvest(685,batch),cargo=batch)
         self.assertEqual(m["services"],1)
         return m
+
+    def test_reserve_batch_and_fallback(self):
+        for start, stock, batch in ((78,20,0),(71,13,0),(70,8.99,0),(70,9,5),(70,12.99,5),(70,13,9)):
+            m = self.repair("reserve", stock, start, batch)
+            self.assertEqual(m.get("remaining_fuel",0), batch)
+            self.assertEqual(m["phase"], "fuel" if batch else "ready")
+            for i in range(1,batch+1):
+                seq, cycle = 685+2*i, 122+i
+                o = personal(seq,cycle,start-10+2*i,cargo=batch-i,stock=stock-batch)
+                c = wait(seq-1,cycle)
+                c.update(observation=o,settled=True)
+                c["events"].append(event(seq,"BUDGET_CONSUMED",player_id=ACTOR,reason="WAIT_FUEL",
+                                         cost_paid=dict(storage=1),energy_gained=2))
+                wrong_gain, wrong_storage, wrong_lots = deepcopy(c), deepcopy(c), deepcopy(c)
+                wrong_gain["events"][-1]["payload"]["energy_gained"] = 1
+                wrong_storage["observation"]["budgets"]["storage"] -= 1
+                wrong_lots["observation"]["material_lots"].append({"amount":1})
+                for bad in (wrong_gain, wrong_storage, wrong_lots, dict(c,settled=False)):
+                    d = self.step(m,receipt(o),bad,"WAIT","reserve")
+                    self.assertEqual(d["memory"]["phase"],"deferred")
+                m = self.step(m,receipt(o),c,"WAIT","reserve")["memory"]
+                self.assertEqual(m["phase"],"fuel" if i<batch else "ready")
+                self.assertEqual(m["remaining_fuel"],batch-i)
 
     def test_maintenance_and_five_verified_paid_waits(self):
         self.assertEqual(self.repair("finite",20)["phase"],"ready")
