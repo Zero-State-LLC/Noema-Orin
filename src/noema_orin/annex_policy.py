@@ -11,12 +11,14 @@ from noema_client.observations import to_observation
 from noema_client.policy import ClientPolicy
 from noema_client.types import ActionProposal
 
+from .maintenance_policy import _damaged, _reconcile as _maintenance_receipt
 from .construction_policy import COST, HARVEST_COST, _abstain, _id, _number, harvest_proposal, observation_key, run_stdio
 
 SURVEY = {"energy": 1, "compute": 1}
 EXTEND = {"energy": 6, "compute": 3, "storage": 5}
 NODE = {"energy": 7, "compute": 3, "storage": 3, "influence": 0}
-ROLES = {"architect": 5, "builder": 1, "operator": 3}
+ROLES = {"architect": 5, "builder": 1, "operator": 3, "mechanic": 3}
+SERVICE_THRESHOLD = 75
 FINISHED = {"extended", "commissioned", "returned", "rejected"}
 
 
@@ -59,14 +61,61 @@ def _harvest(obs, units, reserve):
     return harvest_proposal(dict(obs, location=dict(obs["location"], entities=entities)), units, reserve)
 
 
+def _service(m, obs, room, energy, compute):
+    loaded = sum(_number(lot["amount"]) for lot in obs["material_lots"])
+    if obs["trades"] or loaded != m["loaded"] or loaded > 1:
+        return None
+    if m["phase"] == "resupply":
+        if room != m["origin"] or _link(obs, "up") != m["annex"]:
+            return None
+        up = _move(obs, "up", energy)
+        if not up or energy < up[1]["energy"] + 3 or compute < 2:
+            return None
+        if loaded:
+            return up
+        harvest = _harvest(obs, 1, {"energy": up[1]["energy"] + 3, "compute": 2})
+        return (harvest, HARVEST_COST) if harvest else None
+
+    if room != m["annex"] or _link(obs, "down") != m["origin"]:
+        return None
+    node = m["node"]
+    entity = _one(obs["location"]["entities"], entity_id=node)
+    # Multi-cycle nodes promote on a cycle boundary. An outstanding contribution
+    # offer still identifies an unfinished build, even when unavailable.
+    if (not entity or entity.get("in_progress") or m["cycle"] <= m["built_cycle"]
+            or any(_matches(a, operation="BUILD_CONTRIBUTE", target_id=node) for a in obs["affordances"])
+            or (m["history"] and m["cycle"] <= m["history"][-1]["cycle"])):
+        return None
+    damage = next((item for item in _damaged(obs) if item[1] == node), None)
+    if not damage:
+        return None
+    condition, _, cost, available = damage
+    if condition > SERVICE_THRESHOLD or energy < cost["energy"] or compute < cost["compute"]:
+        return None
+    cargo = cost.get("storage", 0)
+    if available is True and cargo <= loaded:
+        return ActionProposal(action="REPAIR", target_id=node), cost
+    # A workshop normally waives cargo. Depart only for an explicit shortage.
+    if (available is False and cargo and not loaded and _number(obs["budgets"]["storage"]) >= 1
+            and _one(obs["affordances"], operation="REPAIR", target_id=node,
+                     available=False, reason="You do not have materials in hold.")):
+        down = _move(obs, "down", energy)
+        # Reserve up to two energy for the unseen return leg.
+        if down and energy >= down[1]["energy"] + 2 + HARVEST_COST["energy"] + cost["energy"] and compute >= 3:
+            return down
+    return None
+
+
 def _select(m, obs, room):
     _, _, actor, role = m["scope"]
     energy, compute = (_number(obs["budgets"][k]) for k in ("energy", "compute"))
     phase = m["phase"]
+    if role == "mechanic" and phase in ("monitoring", "resupply"):
+        return _service(m, obs, room, energy, compute)
     if room != (m.get("annex") if phase in ("inside", "return") else m["origin"]) or obs["trades"]:
         return None
     if phase in ("inside", "return"):
-        if role != "operator" or m.get("origin_quote") != 4 or _link(obs, "down") != m["origin"]:
+        if role not in ("operator", "mechanic") or m.get("origin_quote") != 4 or _link(obs, "down") != m["origin"]:
             return None
         if phase == "inside":
             workshop = _one(obs["location"]["entities"], entity_type="INFRASTRUCTURE", label="workshop")
@@ -149,6 +198,13 @@ def _advance(m, result, seq):
         raise ValueError
     if result["ok"] is False and not result.get("events") and not result.get("settled"):
         return {"phase": "rejected"}
+    if pending["action"] == "REPAIR" and m["scope"][-1] == "mechanic":
+        before = pending["before"]
+        repair = dict(pending, dest=m["annex"], target=m["node"], before=pending["condition"],
+                      energy=before["energy"], compute=before["compute"], free=before["storage"])
+        settled = _maintenance_receipt(dict(m, pending=repair), result, seq)
+        return {"repairs": _number(m["repairs"]) + 1, "history": settled["history"],
+                "loaded": _number(m["loaded"] - pending["cost"].get("storage", 0))}
     if result["ok"] is not True or result["settled"] is not True or result["provenance"]["player_id"] != actor:
         raise ValueError
     after = result["observation"]
@@ -178,6 +234,10 @@ def _advance(m, result, seq):
         expect(0, direction=direction, player_id=actor, cost_paid=cost, to=dest, **{"from": pending["room"]})
         if location != dest or (direction == "up" and _link(after, "down") != m["origin"]):
             raise ValueError
+        if m["scope"][-1] == "mechanic" and "node" in m:
+            if direction == "down" and _link(after, "up") != m["annex"]:
+                raise ValueError
+            return {"phase": "monitoring" if direction == "up" else "resupply"}
         return {"phase": "inside" if direction == "up" else "returned"}
     if not kinds or kinds[0] != "BUDGET_CONSUMED" or location != pending["room"]:
         raise ValueError
@@ -204,7 +264,11 @@ def _advance(m, result, seq):
         expect(0, **{"class": "production_node"})
         expect(1, owner_id=actor, room_id=m["annex"], entity_type="INFRASTRUCTURE")
         if _matches(payloads[1]["properties"], infra_type="production_node", creator_id=actor, in_progress=True):
-            return {"phase": "return", "node": _id(payloads[1]["entity_id"]), "paid": cost}
+            node = _id(payloads[1]["entity_id"])
+            if m["scope"][-1] == "mechanic":
+                return dict(phase="monitoring", node=node, paid=cost, loaded=0,
+                            built_cycle=_number(after["cycle"]), repairs=0, history=[])
+            return {"phase": "return", "node": node, "paid": cost}
     raise ValueError
 
 
@@ -220,6 +284,14 @@ def _decide(data):
     if m["scope"] != scope or _number(m["version"]) != 1 or _number(m["sequence"]) > seq:
         return _abstain("scope_conflict", m)
     m = dict(m)
+    if role == "mechanic":
+        cycle = _number(obs["cycle"])
+        previous = _number(m.get("cycle", cycle))
+        if previous > cycle or (m["sequence"] == seq and previous != cycle):
+            return _abstain("scope_conflict", m)
+        if data.get("outcome", None) and data["outcome"].get("ok") is True:
+            if not previous <= _number(data["outcome"]["observation"]["cycle"]) <= cycle:
+                return _abstain("invalid_receipt", m)
     if "pending" in m:
         if data.get("outcome") is None:
             return _abstain("pending", m)
@@ -228,6 +300,8 @@ def _decide(data):
     elif data.get("outcome") is not None:
         return _abstain("unmatched_result", m)
     m["sequence"] = seq
+    if role == "mechanic":
+        m["cycle"] = cycle
     if m["phase"] in FINISHED:
         return _abstain(m["phase"], m)
     selected = _select(m, obs, room)
@@ -241,7 +315,7 @@ def _decide(data):
         args["operation"] = op
     if proposal.target_id:
         args["entity_id"] = proposal.target_id
-    expected = {"HARVEST": "COMMIT", "MOVE": "MOVE"}.get(op, "BUILD")
+    expected = {"HARVEST": "COMMIT", "REPAIR": "COMMIT", "MOVE": "MOVE"}.get(op, "BUILD")
     if checked.command != expected or not _same(checked.arguments, args):
         return _abstain("sdk_mismatch", m)
     wire = {"command": checked.command, "arguments": checked.arguments}
@@ -249,6 +323,9 @@ def _decide(data):
     rid = "annex." + hashlib.sha256(key).hexdigest()[:32]
     m["pending"] = {"id": rid, "action": op, "args": args, "room": room, "cost": cost,
                     "before": {k: _number(obs["budgets"][k]) for k in ("energy", "compute", "storage")}}
+    if op == "REPAIR":
+        node = _one(obs["location"]["entities"], entity_id=m["node"])
+        m["pending"]["condition"] = _number(node["condition"])
     return {"proposal": wire, "request_id": rid, "memory": m, "reason": op.lower()}
 
 
