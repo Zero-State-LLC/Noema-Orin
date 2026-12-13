@@ -269,3 +269,140 @@ class Mutual(unittest.TestCase):
             self.assertEqual(p["memory"]["mutual"]["fuel_energy"], (i+1)*2)
         self.assertEqual(receipt["reason"], "mutual_complete")
         self.assertEqual(p["memory"]["mutual"]["balance"], balance(o))
+
+
+class FormationWindow(unittest.TestCase):
+    def missing(self):
+        packet = resident("founder")
+        self.offer = packet["observation"]["affordances"].pop()
+        waiting = mutual._begin(packet)
+        self.assertEqual(waiting["reason"], "mutual_await_offer")
+        self.assertIsNone(waiting["proposal"])
+        packet["memory"] = waiting["memory"]
+        return packet
+
+    def test_only_next_two_cycles_and_only_one_request(self):
+        for delay in (1, 2):
+            p = self.missing()
+            o = p["observation"]
+            o["affordances"].append(self.offer)
+            o["sequence"] += 1
+            same_cycle = mutual.decide(p)
+            self.assertIsNone(same_cycle["proposal"])
+            p["memory"] = same_cycle["memory"]
+            o.update(cycle=50+delay, sequence=180)
+            a = mutual.decide(p)
+            self.assertEqual(a["proposal"]["arguments"], dict(operation="ORG_CREATE", **mutual.TERMS))
+            self.assertEqual(mutual.decide(p), a)
+            p["memory"] = a["memory"]
+            self.assertEqual(mutual.decide(p)["reason"], "pending")
+            p["outcome"] = dict(request_id=a["request_id"], ok=False, settled=False, events=[],
+                                provenance=dict(player_id=PEERS["founder"]))
+            refused = mutual.decide(p)
+            self.assertEqual(refused["reason"], "mutual_rejected")
+            p["memory"] = refused["memory"]
+            del p["outcome"]
+            o.update(cycle=53, sequence=190)
+            self.assertEqual(mutual.decide(p)["reason"], "mutual_rejected")
+
+    def test_missing_offer_never_moves_deadline(self):
+        p = self.missing()
+        for delay in (1, 2, 3, 4):
+            o = p["observation"]
+            o.update(cycle=50+delay, sequence=170+delay)
+            if delay == 3:
+                o["affordances"].append(self.offer)
+            a = mutual.decide(p)
+            self.assertEqual(a["reason"], "mutual_await_offer" if delay < 3 else "mutual_expired")
+            self.assertIsNone(a["proposal"])
+            self.assertEqual(a["memory"]["mutual"]["recovered"], 50)
+            p["memory"] = a["memory"]
+        stale = resident("founder")
+        stale["observation"]["cycle"] += 1
+        self.assertIsNone(mutual._begin(stale)["proposal"])
+
+    def test_revalidate_history_terms_and_context(self):
+        for case in ("proof", "anchor", "stale", "peer", "cargo", "funds", "terms", "duplicate",
+                     "acting_for", "privilege", "formed", "trading", "absence", "offer"):
+            p = self.missing()
+            o, m = p["observation"], p["memory"]
+            o.update(cycle=51, sequence=177)
+            o["affordances"].append(self.offer)
+            if case == "proof":
+                m["replenish"]["receipts"].pop()
+            elif case == "anchor":
+                m["replenish"]["signals"][-1]["recovered"] += 1
+            elif case == "stale":
+                o["sequence"] = 170
+            elif case == "peer":
+                m["restart"]["peer"] = m["exchange"]["peer"] = PEERS["receiver"]
+            elif case == "cargo":
+                o["material_lots"] = [dict(amount=1)]
+            elif case == "funds":
+                o["budgets"]["influence"] = 6
+            elif case == "terms":
+                self.offer["requires"]["compute"] = 1
+            elif case == "duplicate":
+                o["affordances"].append(deepcopy(self.offer))
+            elif case == "acting_for":
+                self.offer["acting_for"] = "org.other"
+            elif case == "privilege":
+                p["role"] = "not_resident"
+            elif case == "formed":
+                o["organizations"].append(dict(name=mutual.NAME))
+            elif case == "trading":
+                o["trades"] = [dict(status="OPEN")]
+            elif case == "absence":
+                o["players_here"] = []
+            else:
+                self.offer["available"] = False
+            self.assertIsNone(mutual.decide(p)["proposal"], case)
+
+    def test_six_cycle_service_deadline_uses_settled_charter(self):
+        p = self.missing()
+        o = p["observation"]
+        o.update(cycle=52, sequence=180)
+        o["affordances"].append(self.offer)
+        a = mutual.decide(p)
+        p["memory"] = a["memory"]
+        members = [dict(agent_id=PEERS["founder"], role="founder")]
+        o["organizations"] = [dict(org_id=ORG, **mutual.TERMS, status="ACTIVE", my_role="founder",
+                                    creator_id=PEERS["founder"], created_cycle=52, members=members, offices=[])]
+        o["sequence"] += 2
+        o["budgets"].update(influence=35, compute=38)
+        p["outcome"] = dict(ok=True, settled=True, provenance=dict(player_id=PEERS["founder"]),
+                            observation=deepcopy(o), request_id=a["request_id"], events=[
+            dict(event_type="BUDGET_CONSUMED", sequence=181, payload=dict(player_id=PEERS["founder"],
+                 cost_paid=dict(influence=5, compute=2), reason="ORG_CREATE")),
+            dict(event_type="ORG_CREATE", sequence=182, payload=dict(org_id=ORG, **mutual.TERMS,
+                 creator_id=PEERS["founder"], members=members))])
+        wrong = deepcopy(p)
+        wrong["outcome"]["observation"]["organizations"][0]["created_cycle"] = 50
+        self.assertEqual(mutual.decide(wrong)["reason"], "invalid_input")
+        created = mutual.decide(p)
+        self.assertEqual(created["memory"]["mutual"]["started"], 52)
+        p["memory"] = created["memory"]
+        del p["outcome"]
+        o.update(cycle=57, sequence=193)
+        self.assertEqual(mutual.decide(p)["reason"], "mutual_created")
+        o.update(cycle=58, sequence=195)
+        self.assertEqual(mutual.decide(p)["reason"], "mutual_expired")
+
+    def test_invalid_initial_offer_is_not_a_missing_offer(self):
+        for case in ("duplicate", "price", "unavailable", "organization"):
+            p = resident("founder")
+            o = p["observation"]
+            good = deepcopy(o["affordances"])
+            if case == "duplicate":
+                o["affordances"].append(deepcopy(o["affordances"][-1]))
+            elif case == "price":
+                o["affordances"][-1]["requires"]["compute"] = 1
+            elif case == "unavailable":
+                o["affordances"][-1]["available"] = False
+            else:
+                o["affordances"][-1]["acting_for"] = ORG
+            result = mutual._begin(p)
+            self.assertEqual(result["reason"], "mutual_withheld")
+            p["memory"] = result["memory"]
+            o.update(cycle=51, sequence=173, affordances=good)
+            self.assertEqual(mutual.decide(p)["reason"], "mutual_withheld")

@@ -13,6 +13,7 @@ NAME = "Maintenance Mutual"
 CHARTER = "Supply three materials to the founder for maintenance fuel."
 TERMS = dict(name=NAME, charter=CHARTER)
 UNITS = 3
+FORMATION_WINDOW = 2
 EXPIRY = 6
 END = {"expired", "rejected", "supplied", "complete", "withheld"}
 
@@ -38,7 +39,7 @@ def _history(m):
     return "steward", dict(founder=other, receiver=other, steward=actor)
 
 
-def _burden(m, o):
+def _burden(m, o, recovered):
     j = m["replenish"]
     rows = j["receipts"]
     signals = j["signals"]
@@ -64,7 +65,7 @@ def _burden(m, o):
                        for r in (group[1], group[-1]))):
             return False
         last = signal["recovered"]
-    return last == o["cycle"] and rows[-1]["sequence"] < o["sequence"]
+    return last == recovered and rows[-1]["sequence"] < o["sequence"]
 
 
 def _heard(o, org, peers, role, after):
@@ -74,6 +75,40 @@ def _heard(o, org, peers, role, after):
     parts = msg["message_id"].split(".")
     if len(parts) == 3 and parts[0] == "msg" and parts[1].isdecimal() and after < int(parts[1]) < o["sequence"]:
         return msg["message_id"]
+
+
+def _eligible(m, o, recovered):
+    return (_burden(m, o, recovered) and not any(org["name"] == NAME for org in o["organizations"])
+            and _number(o["budgets"]["compute"]) >= 8 and _number(o["budgets"]["influence"]) >= 7)
+
+
+def _creation_quotes(o):
+    return [a for a in o["affordances"] if "ORG_CREATE" in (a.get("action"), a.get("operation"))]
+
+
+def _recheck(m, o, role, peers):
+    """Only the absence of a quote opens a window. No request has been sent."""
+    j = m["mutual"]
+    age = j["cycle"] - _number(j["recovered"])
+    if age > FORMATION_WINDOW:
+        j["phase"] = "expired"
+        return _wrap(m)
+    b = balance(o)
+    if (age < 0 or role != "founder" or peers["steward"] != j["partner"]
+            or j["receipts"] or "org" in j or o["trades"] or b != j["initial"] or b != j["balance"]
+            or b["cargo"] or b["free"] < UNITS or not _one(o["players_here"], player_id=j["partner"])
+            or not _eligible(m, o, j["recovered"])):
+        j["phase"] = "withheld"
+        return _wrap(m)
+    quotes = _creation_quotes(o)
+    if not age or not quotes:
+        return _wrap(m)
+    choice = coop._issue(j, o, "ORG_CREATE", TERMS) if len(quotes) == 1 else None
+    if choice and choice.get("proposal"):
+        j.update(phase="observe", started=j["cycle"])
+    else:
+        j["phase"] = "withheld"
+    return _wrap(m, choice)
 
 
 def _begin(data):
@@ -88,10 +123,15 @@ def _begin(data):
              cycle=m["cycle"], started=o["cycle"], initial=b, balance=b, loaded=0, receipts=[],
              trade_id=m["exchange"]["trade_id"])
     if role == "founder":
-        if (not _burden(m, o) or any(org["name"] == NAME for org in o["organizations"])
-                or _number(o["budgets"]["compute"]) < 8 or _number(o["budgets"]["influence"]) < 7):
+        if not _eligible(m, o, o["cycle"]):
             return _abstain("mutual_unavailable", m)
-        proposal = coop._issue(j, o, "ORG_CREATE", TERMS)
+        quotes = _creation_quotes(o)
+        if not quotes:
+            del j["started"]
+            j.update(phase="await_offer", recovered=o["cycle"], partner=other)
+            m["mutual"] = j
+            return _wrap(m)
+        proposal = coop._issue(j, o, "ORG_CREATE", TERMS) if len(quotes) == 1 else None
     else:
         org = coop._organization(o, j, **TERMS)
         if (not org or org["my_role"] is not None or org["offices"] or org.get("creator_id", other) != other
@@ -156,6 +196,11 @@ def _settle(j, r, peers, seq, cycle):
             if op == "HARVEST" and (r["events"][-1]["payload"]["to"] != j["stock"] - UNITS
                                      or _stock(obs, SOURCE) != j["stock"] - UNITS):
                 raise ValueError
+        if op == "ORG_CREATE":
+            charter = coop._organization(obs, j, **TERMS)
+            if _number(charter["created_cycle"]) != obs["cycle"]:
+                raise ValueError
+            j["started"] = charter["created_cycle"]
         if op == "MESSAGE":
             record["message_id"] = r["events"][0]["payload"]["message_id"]
         j["receipts"].append(record)
@@ -214,6 +259,8 @@ def _decide(data):
     m.update(sequence=seq, cycle=cycle)
     if j["phase"] in END:
         return _wrap(m)
+    if j["phase"] == "await_offer":
+        return _recheck(m, o, role, peers)
     org = coop._organization(o, j, **TERMS)
     if j["phase"] == "assigned" and balance(o)["cargo"]:
         office = coop._works(org, j, "OCCUPIED") if org else None
