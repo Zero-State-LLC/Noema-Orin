@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 from . import maintenance_policy as patrol
 from .construction_policy import HARVEST_COST, _abstain, _id, _number, observation_key, run_stdio
@@ -75,6 +76,31 @@ def _need(notice, scope, seq):
     return _id(notice["site"]), target
 
 
+def _validate_skill(skill, scope):
+    _require(skill["version"] == VERSION and skill["scope"] == scope)
+    _require(re.fullmatch("[a-f0-9]{64}", skill["evidence"]) is not None)
+    _require(patrol._equal(skill["cost"], {"energy": 7, "compute": 3, "materials": 1}))
+    _require(_number(skill["sequence"]) > 0)
+    for key in ("target", "source", "origin", "direction", "site"):
+        _id(skill[key])
+
+
+def _returned(saved, receipt, seq):
+    """Allow external routing home only with a subsequent settled personal move."""
+    prev = saved["history"][-1]
+    _require(saved["location"] == saved["skill"]["site"] == prev["site"])
+    _require(prev["target"] == saved["skill"]["target"] and prev["after"] == 100)
+    after = receipt["observation"]
+    payload = receipt["events"][0]["payload"]
+    _require(patrol._equal(payload["cost_paid"], {"energy": 1}) and not after["material_lots"])
+    pending = {"id": _id(receipt["request_id"]), "action": "MOVE", "room": saved["location"],
+               "dest": saved["origin"], "direction": _id(payload["direction"]), "cost": {"energy": 1},
+               "energy": _number(after["budgets"]["energy"]) + 1, "compute": _number(after["budgets"]["compute"])}
+    delta = patrol._reconcile(dict(saved, pending=pending), receipt, seq)
+    _require(delta.get("location") == saved["origin"] and prev["sequence"] < after["sequence"])
+    return _number(after["sequence"])
+
+
 def _decide(data):
     obs = data["observation"]
     scope, seq, room = observation_key(data)
@@ -84,7 +110,13 @@ def _decide(data):
         _require(saved["scope"] == scope and _number(saved["sequence"]) <= seq and "training" not in data)
         if "skill" in saved:
             _require(saved["skill"]["version"] == VERSION and saved["skill"]["scope"] == scope)
-        if saved.get("status") != "trained":
+        if "skill" in saved:
+            _validate_skill(saved["skill"], scope)
+        if saved.get("status") == "restored" and "return_receipt" in data:
+            _require("pending" not in saved and "skill" in saved and saved["origin"] == room)
+            back = _returned(saved, data["return_receipt"], seq)
+            _require(back < seq - 2 and _number(obs["cycle"]) >= saved["history"][-1]["cycle"] + 4)
+        elif saved.get("status") != "trained":
             return patrol.decide(data)
         skill = saved["skill"]
     else:
@@ -92,6 +124,8 @@ def _decide(data):
     _require(data.get("outcome") is None)
     m = {"version": 1, "scope": scope, "sequence": seq, "origin": room, "location": room,
          "status": "trained", "visited": [], "history": [], "collected": False}
+    if saved:
+        m["history"] = list(saved["history"][-16:])
     if skill:
         _require(skill["version"] == VERSION and skill["scope"] == scope and skill["origin"] == room)
         m["skill"] = skill
