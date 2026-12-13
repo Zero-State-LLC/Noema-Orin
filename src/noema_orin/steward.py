@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .construction_policy import HARVEST_COST, _id, _number
 
-VERSION = 1
+VERSION = 2
 MAX_AGE = 24  # two abandonment intervals
 TRAINED = 30
 REPAIR = {"energy": 3, "compute": 2}
@@ -67,7 +67,8 @@ def observe(m, packet, baseline):
             return
         batch.update(burns=burns, gain=2*len(burns))
         if len(burns) == 5:
-            skill["fuel"] = dict(skill.pop("batch"), sequence=sequence, cycle=m["cycle"])
+            # Reconciliation can occur after another resident advances world time.
+            skill["fuel"] = dict(skill.pop("batch"), sequence=sequence, cycle=wait["observation"]["cycle"])
 
 
 def _eligible(m, skill, repair, down, quote):
