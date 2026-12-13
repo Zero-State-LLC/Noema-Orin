@@ -18,20 +18,22 @@ PULL = dict(energy=1, compute=1)
 COSTS = [PULL, PULL, restart.grid.PRICE, restart.grid.REPAIR, restart.grid.REPAIR]
 
 
-def _history(m, g):
+def _history(m, g, previous=None):
     """The local checkpoint must describe a paid prefix of this one job."""
     rows = g["receipts"]
     count = len(rows)
-    if (count > len(OPS) or g["initial"] != m["mutual"]["balance"]
+    initial = previous["balance"] if previous else m["mutual"]["balance"]
+    tool_condition = previous["condition"] if previous else m["yard"]["condition"]
+    if (count > len(OPS) or g["initial"] != initial
             or g["tool"] != m["yard"]["tool"] or _number(g["harvests"]) != min(count, 2)
-            or _number(g["condition"]) != m["yard"]["condition"] - 3*g["harvests"]
+            or _number(g["condition"]) != tool_condition - 3*g["harvests"]
             or _number(g["spent"]) != sum(cost["energy"] for cost in COSTS[:count])
             or _number(g["loaded"]) + _number(g.get("fuel_units", 0)) != (0, 3, 6, 2, 1, 0)[count]
             or _number(g["balance"]["energy"]) != g["initial"]["energy"] - g["spent"] + g.get("fuel_energy", 0)
             or g["balance"]["cargo"] != g["loaded"]
             or g["balance"]["free"] + g["loaded"] != g["initial"]["free"]):
         return False
-    seq, cycle = m["mutual"]["sequence"], g["started"]
+    seq, cycle = (previous["sequence"] if previous else m["mutual"]["sequence"]), g["started"]
     for i, row in enumerate(rows):
         if (not _matches(row, op=OPS[i], cost=COSTS[i])
                 or not seq < _number(row["sequence"]) <= g["sequence"]
@@ -72,9 +74,10 @@ def _office(m, o):
     return office and office.get("holder_player_id") == OWNER and mutual.coop._member(org, peers, "member")
 
 
-def _message(m, o):
+def _message(m, o, visit=1):
     target = _id(m["grid"]["generator"])
-    msg = _one(o["messages"], sender_id=GUEST, text=restart.ASK+target)
+    suffix = "" if visit == 1 else f" visit {visit}"
+    msg = _one(o["messages"], sender_id=GUEST, text=restart.ASK+target+suffix)
     if not msg:
         return
     match = re.fullmatch(r"msg\.([1-9][0-9]*)\.[0-9a-f]{8}", _id(msg["message_id"]))
@@ -95,11 +98,11 @@ def _end(m, reason):
     return _abstain("call_"+g["phase"], m)
 
 
-def _plan(m, o):
+def _plan(m, o, visit=1):
     g = m["call"]
     if g["phase"] in ("complete", "deferred"):
         return _abstain("call_"+g["phase"], m)
-    message = _message(m, o)
+    message = _message(m, o, visit)
     if (not _office(m, o) or o["trades"] or not message
             or not _matches(message, message_id=g["message_id"], delivered_cycle=g["delivered"])
             or not _matches(o["equipment"].get("TOOL_SLOT") or {}, item_id=g["tool"],
@@ -116,7 +119,9 @@ def _plan(m, o):
         # Prefer the local cache over production stock. Never spend the office's grant.
         cache = [a for a in personal if a.get("operation") != "HARVEST" or a.get("target_id") == CACHE]
         offers = cache if restart.foundry.harvest(g, dict(o, affordances=cache), "apply") else personal
-        choice = restart._gather(work, dict(o, affordances=offers), machine)
+        # The original one-off study retains its 64 energy admission rule.
+        minimum = 64 if visit == 1 else 12 + sum(cost["energy"] for cost in COSTS)
+        choice = restart._gather(work, dict(o, affordances=offers), machine, minimum_energy=minimum)
     else:
         if restart.NOTICE in o["unclaimed_lines"]:
             return _end(m, "abandoned")
@@ -132,7 +137,7 @@ def _plan(m, o):
     return dict(choice, memory=m, reason=choice["reason"].replace("restart_", "call_"))
 
 
-def _decide(data, floor, watch):
+def _decide(data, floor, watch, *, previous=None, visit=1):
     saved = data.get("memory") or {}
     if "call" not in saved:
         base = continuity.decide(data, floor=floor, watch=watch)
@@ -150,7 +155,7 @@ def _decide(data, floor, watch):
         if not restart._owner(m, g) or g["generator"] != m["restart"]["generator"]:
             return base
         m["call"] = g
-        return _plan(m, o)
+        return _plan(m, o, visit)
     m, o = deepcopy(saved), data["observation"]
     g = m["call"]
     scope, seq, room = observation_key(data)
@@ -159,7 +164,7 @@ def _decide(data, floor, watch):
             or room != m["origin"] or o["in_world"] is not True or m["version"] != 1
             or not _matches(g, scope=m["scope"], room=room, side="seller", generator=m["grid"]["generator"],
                             sequence=m["sequence"], cycle=m["cycle"], trade_id=m["exchange"]["trade_id"])
-            or not restart._owner(m, g) or not _history(m, g) or seq < g["sequence"] or cycle < g["cycle"]
+            or not restart._owner(m, g) or not _history(m, g, previous) or seq < g["sequence"] or cycle < g["cycle"]
             or seq == g["sequence"] and cycle != g["cycle"]):
         return _abstain("scope_conflict", saved)
     fuel = data.get("fuel_outcome")
@@ -184,11 +189,11 @@ def _decide(data, floor, watch):
         return _end(m, "balance_changed")
     g.update(sequence=seq, cycle=cycle, balance=balance(o))
     m.update(sequence=seq, cycle=cycle)
-    if not _history(m, g):
+    if not _history(m, g, previous):
         raise ValueError
     if fuel is not None and g["phase"] not in ("complete", "deferred"):
         return _end(m, "interrupted")
-    return _plan(m, o)
+    return _plan(m, o, visit)
 
 
 def decide(data, *, floor=False, watch=False):
