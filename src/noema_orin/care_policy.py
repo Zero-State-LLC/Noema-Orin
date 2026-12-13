@@ -129,26 +129,30 @@ def _decide(data, floor, watch):
     if result["reason"] != "continuity_burn":
         return result
     m, o = result["memory"], data["observation"]
-    j = m["continuity"]
+    paid_pull = saved.get("pending", {}).get("purpose") == "fuel_top_up"
+    return _plan(m, m["continuity"], o, paid_pull=paid_pull) or result
 
+
+def _plan(m, j, o, *, paid_pull):
+    """Only a freshly settled personal pull can fund an optional workshop diversion."""
     def issue(op, args, cost, **extra):
         action = service._issue(dict(replenish=j), o, op, args, cost, purpose=PURPOSE, **extra)
         return dict(action, memory=m, reason="care_"+op.lower())
 
     if "care" not in j:
-        if (saved.get("pending", {}).get("purpose") != "fuel_top_up" or not 0 < j["condition"] <= WEAR
+        if (not paid_pull or not 0 < j["condition"] <= WEAR
                 or j["loaded"] != 3 or j["room"] != j["home"] or j["balance"]["energy"] < 18
                 or _number(o["budgets"]["compute"]) < 1):
-            return result
+            return None
         up = service._route(j, o, "up", j["annex"])
         if not up:
-            return result
+            return None
         j["care"] = dict(phase="outbound", trigger_sequence=j["receipts"][-1]["sequence"],
                          tool=j["tool"], before=j["condition"], restored=0, receipts=[])
         return issue("MOVE", dict(direction="up"), up, dest=j["annex"])
     c = j["care"]
     if c["phase"] not in ("repair", "return"):
-        return result
+        return None
     down = service._route(j, o, "down", j["home"])
     if not down:
         c.update(phase="stranded", stop="route")
