@@ -65,7 +65,7 @@ def _claim(o, m, after):
         return False
 
 
-def _decide(o, memory, order, closing, mode):
+def _decide(o, memory, order, closing, mode, shared):
     _check(type(memory) is dict and o["in_world"] is True)
     identity = _identity(order, o["player_id"], mode)
     cycle, seq = _number(o["cycle"]), _number(o["sequence"])
@@ -104,6 +104,15 @@ def _decide(o, memory, order, closing, mode):
             m["claims"] += 1
             return _action(m, "idle")
 
+        if shared and any(row["player_id"] == m["peer"] for row in o["players_here"]):
+            _one(o["players_here"], player_id=m["peer"])
+            cache = _one(loc["entities"], entity_id=CACHE)
+            stock = cache["stock_amount"]
+            _check(cache["stock_resource"] == "materials" and cache["entity_type"] == "NODE"
+                   and type(stock) in (int, float) and math.isfinite(stock) and stock >= 0)
+            if stock < 5:
+                # A second trip cannot supply the repair. This is no claim of success.
+                return _action(m, "idle")
     direction, target = ("north", SITE) if home else ("south", HOME)
     edge = _one(loc["exits"], direction=direction)
     _check(edge["two_way"] is True and _one(loc["exits"], to_room_id=target) is edge)
@@ -135,9 +144,9 @@ def _decide(o, memory, order, closing, mode):
     return _action(m, "gather" if condition == 45 else "idle", "MOVE", direction=direction)
 
 
-def decide(observation, memory, order, closing, mode):
+def decide(observation, memory, order, closing, mode, *, shared=False):
     """Use only the Keeper's own evidence. A deferred result requires a host stop."""
     try:
-        return _decide(observation, memory, order, closing, mode)
+        return _decide(observation, memory, order, closing, mode, shared is True)
     except (ValueError, TypeError, AttributeError, KeyError, OverflowError, IndexError):
         return _action(memory if type(memory) is dict else {}, "deferred")
