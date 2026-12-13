@@ -119,6 +119,11 @@ class Visit(unittest.TestCase):
         self.assertIsNone(decide(current,history,"observer","solo",prior()))
 
     def test_observer_needs_power_before_drawing(self):
+        self._observer_draws("cooperative",[48,44,40,38])
+        self._observer_draws("maintained",[48,59,55,53])
+        self._observer_draws("maintained",[48,64,60,58])
+
+    def _requested_power(self):
         o = frame(47,102,HOME,61)
         history = [move(o,SITE,"south")]
         text = "Can you reopen Civic power for four charges?"
@@ -128,21 +133,54 @@ class Visit(unittest.TestCase):
                              delayed=False, message_id="msg.103.01234567")),
             ("MESSAGE_DELIVERED", dict(message_id="msg.103.01234567", recipient_id=OWNER, delivered_cycle=47))],
             recipient_id=OWNER,text=text))
-        self.assertIsNone(decide(o,history,"observer","cooperative",prior()))
-        self.assertEqual(decide(dict(o,cycle=48),history,"observer","cooperative",prior()),
+        return o, history
+
+    def test_maintained_returns_after_missed_second_draw(self):
+        o, history = self._requested_power()
+        o.update(sequence=110,unclaimed_lines=[])
+        o["budgets"]["energy"]=65
+        o["location"]["entities"][1]["condition"]=46
+        history.append(row(o,"RECHARGE",[("ENTITY_UPDATE",
+            dict({"from":48},to=46,actor_id=SCOUT,entity_id=POWER,operation="RECHARGE",
+                 field="condition",energy_delta=4))],entity_id=POWER))
+        o["affordances"].append(dict(action="RECHARGE",verb="COMMIT",operation="RECHARGE",
+                                      target_id=POWER,available=True))
+        for condition in (46,61,66):  # No repair, or Atlas missed its next draw after repair.
+            with self.subTest(condition=condition):
+                o.update(sequence=115,cycle=50)
+                o["location"]["entities"][1]["condition"]=condition
+                self.assertIsNone(decide(o,history,"observer","maintained",prior()))
+                o.update(sequence=116,cycle=51)
+                self.assertEqual(decide(o,history,"observer","maintained",prior()),
+                                 dict(command="MOVE",arguments=dict(direction="north")))
+                corrupt=deepcopy(history)
+                corrupt[-1]["result"]["events"][0]["payload"]["energy_delta"]=3
+                self.assertIsNone(decide(o,corrupt,"observer","maintained",prior()))
+                blocked=deepcopy(o)
+                blocked["location"]["exits"]=[]
+                self.assertIsNone(decide(blocked,history,"observer","maintained",prior()))
+
+    def _observer_draws(self,mode,conditions):
+        o, history = self._requested_power()
+        self.assertIsNone(decide(o,history,"observer",mode,prior()))
+        self.assertEqual(decide(dict(o,cycle=48),history,"observer",mode,prior()),
                          dict(command="MOVE",arguments=dict(direction="north")))
         o["unclaimed_lines"]=[]
         o["affordances"].append(dict(action="RECHARGE",verb="COMMIT",operation="RECHARGE",
                                       target_id=POWER,available=True))
-        for i,before in enumerate([48,44,40,38]):
+        for i,before in enumerate(conditions):
             o["cycle"]=47+i*3
             o["sequence"]+=5
             o["location"]["entities"][1]["condition"]=before
+            if i >= 2 and mode=="maintained":
+                wrong=deepcopy(o)
+                wrong["location"]["entities"][1]["condition"]+=5 if conditions[1]==59 else -5
+                self.assertIsNone(decide(wrong,history,"observer",mode,prior()))
             quote=o["affordances"][-1]
             quote["acting_for"]="org.x"
-            self.assertIsNone(decide(o,history,"observer","cooperative",prior()))
+            self.assertIsNone(decide(o,history,"observer",mode,prior()))
             del quote["acting_for"]
-            self.assertEqual(decide(o,history,"observer","cooperative",prior()),
+            self.assertEqual(decide(o,history,"observer",mode,prior()),
                              dict(command="RECHARGE",arguments=dict(entity_id=POWER)))
             o["sequence"]+=1
             o["budgets"]["energy"]+=4
@@ -150,10 +188,10 @@ class Visit(unittest.TestCase):
             history.append(row(o,"RECHARGE",[("ENTITY_UPDATE",
                 dict({"from":before},to=before-2,actor_id=SCOUT,entity_id=POWER,operation="RECHARGE",
                      field="condition",energy_delta=4))],entity_id=POWER))
-        self.assertEqual(decide(o,history,"observer","cooperative",prior()),
+        self.assertEqual(decide(o,history,"observer",mode,prior()),
                          dict(command="MOVE",arguments=dict(direction="north")))
         history[-1]["result"]["events"][0]["payload"]["to"]=39
-        self.assertIsNone(decide(o,history,"observer","cooperative",prior()))
+        self.assertIsNone(decide(o,history,"observer",mode,prior()))
 
 
 def provider():
@@ -245,24 +283,38 @@ class Provider(unittest.TestCase):
             self.assertIsNone(decide(wrong,[],"provider","cooperative",old))
 
     def test_owner_restores_four_paid_units_and_caps_at_three_draws(self):
+        self._provider_draws("cooperative",4,[50,46,42])
+
+    def test_maintained_service_reserves_one_refined_unit_and_repairs_after_pair(self):
+        o,old=provider()
+        self.assertEqual(decide(o,[],"provider","maintained",old),
+                         dict(command="COMMIT",arguments=dict(operation="HARVEST",entity_id=CACHE,amount=3)))
+        o["location"]["entities"][0]["stock_amount"]=8.9
+        self.assertIsNone(decide(o,[],"provider","maintained",old))
+        self._provider_draws("maintained",5,[50,61,57])
+        self._provider_draws("maintained",5,[50,66,62])
+
+    def _provider_draws(self,mode,units,conditions):
         o, old = provider()
         o.update(sequence=108)
         o["equipment"]["TOOL_SLOT"]["condition"]=o["inventory"][0]["condition"]=61
-        o["budgets"].update(energy=77,storage=11,compute=63)
-        o["material_lots"]=[dict(material="SALVAGE_COMPOSITE",origin_room_id=HOME,grade="REFINED",amount=4)]
-        o["location"]["entities"][0]["stock_amount"]=16
+        o["budgets"].update(energy=77,storage=15-units,compute=63)
+        o["material_lots"]=[dict(material="SALVAGE_COMPOSITE",origin_room_id=HOME,grade="REFINED",amount=units)]
+        o["location"]["entities"][0]["stock_amount"]=20-units
         o["affordances"][-1]["requires"]["storage"]=4
         o["affordances"][-1]["available"]=True
         history=[row(o,"COMMIT",[
             ("ENTITY_UPDATE",dict(entity_id="item.cutter",set=dict(condition=61,equipped_slot="TOOL_SLOT"),unset=[])),
             ("BUDGET_CONSUMED",dict(reason="HARVEST",player_id=OWNER,cost_paid=dict(energy=1,compute=1))),
-            ("RESOURCE_TRANSFER",dict(kind="harvest",from_id=CACHE,to_id=OWNER,amount=4,resource="materials",grade="REFINED")),
-            ("ENTITY_UPDATE",dict(entity_id=CACHE,field="stock_amount",operation="HARVEST",to=16))],
-            operation="HARVEST",entity_id=CACHE,amount=2)]
-        self.assertEqual(decide(o,history,"provider","cooperative",old),
+            ("RESOURCE_TRANSFER",dict(kind="harvest",from_id=CACHE,to_id=OWNER,amount=units,resource="materials",grade="REFINED")),
+            ("ENTITY_UPDATE",dict(entity_id=CACHE,field="stock_amount",operation="HARVEST",to=20-units))],
+            operation="HARVEST",entity_id=CACHE,amount=units-2)]
+        self.assertEqual(decide(o,history,"provider",mode,old),
                          dict(command="BUILD",arguments=dict(operation="RESTORE",entity_id=POWER)))
         o.update(sequence=110,unclaimed_lines=[],material_lots=[])
-        o["budgets"].update(energy=69,storage=15,compute=60)
+        o["budgets"].update(energy=69,storage=19-units,compute=60)
+        if units == 5:
+            o["material_lots"]=[dict(material="SALVAGE_COMPOSITE",origin_room_id=HOME,grade="REFINED",amount=1)]
         o["location"]["entities"][1]["condition"]=50
         price=o["affordances"].pop()["requires"]
         o["affordances"].append(dict(action="RECHARGE",verb="COMMIT",operation="RECHARGE",
@@ -271,10 +323,10 @@ class Provider(unittest.TestCase):
             ("BUDGET_CONSUMED",dict(reason="RESTORE",cost_paid=price,player_id=OWNER)),
             ("ENTITY_UPDATE",dict(entity_id=POWER,operation="RESTORE",set=dict(
                 condition=50,unclaimed=False,last_steward_cycle=47)))],operation="RESTORE",entity_id=POWER))
-        for i,before in enumerate([50,46,42]):
+        for i,before in enumerate(conditions):
             o["cycle"]=47+i*3
             o["location"]["entities"][1]["condition"]=before
-            self.assertEqual(decide(o,history,"provider","cooperative",old),
+            self.assertEqual(decide(o,history,"provider",mode,old),
                              dict(command="RECHARGE",arguments=dict(entity_id=POWER)))
             delta=min(4,80-o["budgets"]["energy"])
             o["budgets"]["energy"]+=delta
@@ -283,7 +335,37 @@ class Provider(unittest.TestCase):
             history.append(row(o,"RECHARGE",[("ENTITY_UPDATE",dict(
                 {"from":before},to=before-2,actor_id=OWNER,entity_id=POWER,operation="RECHARGE",
                 field="condition",energy_delta=delta))],entity_id=POWER))
-        self.assertIsNone(decide(o,history,"provider","cooperative",old))
+            if not i and units == 5:
+                price=dict(energy=3,compute=2,storage=1)
+                o["affordances"].append(dict(action="REPAIR",verb="COMMIT",operation="REPAIR",
+                                               target_id=POWER,requires=price,available=True))
+                self.assertIsNone(decide(o,history,"provider",mode,old))
+                o["sequence"]+=1
+                o["location"]["entities"][1]["condition"]=46
+                self.assertEqual(decide(o,history,"provider",mode,old),
+                                 dict(command="COMMIT",arguments=dict(operation="REPAIR",entity_id=POWER)))
+                for edit in (dict(available=False),dict(extent="overhaul"),dict(requires=dict(price,energy=2))):
+                    bad=deepcopy(o)
+                    bad["affordances"][-1].update(edit)
+                    self.assertIsNone(decide(bad,history,"provider",mode,old))
+                self.assertIsNone(decide(dict(o,cycle=48),history,"provider",mode,old))
+                o.update(material_lots=[],sequence=o["sequence"]+2)
+                after=conditions[1]
+                bonus=dict(quality_bonus=5) if after==66 else {}
+                o["location"]["entities"][1]["condition"]=after
+                o["budgets"].update(energy=70,storage=15,compute=58)
+                history.append(row(o,"COMMIT",[
+                    ("BUDGET_CONSUMED",dict(reason="REPAIR",cost_paid=price,player_id=OWNER,acting_for=None,office_id=None)),
+                    ("ENTITY_UPDATE",dict({"from":46},to=after,entity_id=POWER,operation="REPAIR",
+                                          acting_for=None,office_id=None,**bonus,
+                                          field="condition",actor_id=OWNER))],operation="REPAIR",entity_id=POWER))
+                for patch in (dict(to=127-after),dict(quality_bonus=0),dict(actor_id=SCOUT),
+                              dict(entity_id=GEN),dict(acting_for="org.x")):
+                    bad=deepcopy(history)
+                    bad[-1]["result"]["events"][1]["payload"].update(patch)
+                    self.assertIsNone(decide(dict(o,cycle=50),bad,"provider",mode,old))
+        self.assertEqual(o["budgets"]["energy"],78 if units==5 else 80)
+        self.assertIsNone(decide(o,history,"provider",mode,old))
 
     def test_stale_or_foreign_restoration_does_not_authorize_followup(self):
         o, old=provider()

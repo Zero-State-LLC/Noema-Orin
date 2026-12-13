@@ -218,6 +218,17 @@ class Yard(unittest.TestCase):
         self.assertEqual(a["memory"]["service_account"], m["service_account"])
         self.assertEqual(a["memory"]["yard"]["receipts"], j["receipts"])
         self.assertEqual(decide(dict(p, memory=a["memory"])), a)
+        care = deepcopy(p)
+        care["memory"]["service_account"].update(spent=12, received=12)
+        care["memory"]["yard"]["balance"]["energy"] = 78
+        care["observation"]["budgets"]["energy"] = 78
+        done = decide(care)
+        self.assertEqual(done["reason"], "yard_complete")
+        self.assertEqual(decide(dict(care, memory=done["memory"])), done)
+        for amount in (11,13,12.0):
+            bad = deepcopy(care)
+            bad["memory"]["service_account"].update(spent=amount,received=amount)
+            self.assertEqual(decide(bad)["reason"], "invalid_input")
         for patch in (dict(actor="foreign"), dict(world_id="other"), dict(genesis_id="old"),
                       dict(tool="other"), dict(sequence=502), dict(sequence=333), dict(cycle=103),
                       dict(cycle=64), dict(wear=3.0), dict(prior_wear=0), dict(spent=8, received=10),
