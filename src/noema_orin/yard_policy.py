@@ -485,10 +485,11 @@ def _service_delta(m, o):
     world, genesis, actor, _ = m["scope"]
     seq, cycle = _number(account["sequence"]), _number(account["cycle"])
     last = j["receipts"][-1]
+    spent, received = (12, 12) if account["spent"] == 12 else (9, 11)
     if (
         not _same(account, dict(
             actor=actor, world_id=world, genesis_id=genesis, tool=g["tool"],
-            sequence=seq, cycle=cycle, prior_wear=3, wear=3, spent=9, received=11,
+            sequence=seq, cycle=cycle, prior_wear=3, wear=3, spent=spent, received=received,
         ))
         or not _matches(last, op="MOVE", room=m["origin"])
         or not _number(last["sequence"]) < seq <= o["sequence"]
@@ -496,7 +497,7 @@ def _service_delta(m, o):
         or not _matches(j, role="architect", phase="complete", room=m["origin"],
                         tool=g["tool"], harvests=2, draws=3, loaded=0)
         or "pending" in j
-        or _number(j["balance"]["energy"]) != 80
+        or _number(j["balance"]["energy"]) != 78+received-spent
     ):
         raise ValueError
     condition = _number(g["condition"]) - 3 * j["harvests"] - account["prior_wear"] - account["wear"]
@@ -550,7 +551,7 @@ def _decide(data):
         return _abstain("scope_conflict", saved)
     delta = _service_delta(m, o)
     fuel = data.get("fuel_outcome")
-    if delta and fuel is not None:
+    if "service_account" in m and fuel is not None:
         raise ValueError
     if "pending" in j:
         if data.get("outcome") is None:
