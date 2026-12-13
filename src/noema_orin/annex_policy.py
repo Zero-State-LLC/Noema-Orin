@@ -1,0 +1,263 @@
+"""Private project memory for the isolated annex/1 expansion experiment."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+
+from noema_client.actions import validate_proposal
+from noema_client.errors import NoemaError
+from noema_client.observations import to_observation
+from noema_client.policy import ClientPolicy
+from noema_client.types import ActionProposal
+
+from .construction_policy import COST, HARVEST_COST, _abstain, _id, _number, harvest_proposal, observation_key, run_stdio
+
+SURVEY = {"energy": 1, "compute": 1}
+EXTEND = {"energy": 6, "compute": 3, "storage": 5}
+NODE = {"energy": 7, "compute": 3, "storage": 3, "influence": 0}
+ROLES = {"architect": 5, "builder": 1, "operator": 3}
+FINISHED = {"extended", "commissioned", "returned", "rejected"}
+
+
+def _same(a, b):
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def _matches(row, **fields):
+    return all(_same(row.get(k), v) for k, v in fields.items())
+
+
+def _one(rows, **fields):
+    hits = [r for r in rows if _matches(r, **fields)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _builds(obs, op):
+    return [a for a in obs["affordances"] if _matches(a, action="BUILD", verb="BUILD", operation=op)
+            and "acting_for" not in a and "office_id" not in a]
+
+
+def _link(obs, direction):
+    edge = _one(obs["location"]["exits"], direction=direction)
+    if edge and edge.get("two_way") is True and _id(edge["to_room_id"]) != obs["location"]["room_id"]:
+        if direction == "down" or edge.get("to_room_name") == "Workshop Annex":
+            return edge["to_room_id"]
+    return None
+
+
+def _harvest(obs, units, reserve):
+    # A regenerated source can report fractional stock. Only count complete units.
+    entities = []
+    for entity in obs["location"]["entities"]:
+        if entity.get("stock_resource") == "materials" and entity.get("harvestable") is True:
+            amount = entity["stock_amount"]
+            if type(amount) not in (float, int) or not 0 <= amount < 2**53:
+                raise ValueError
+            entity = dict(entity, stock_amount=math.floor(amount))
+        entities.append(entity)
+    return harvest_proposal(dict(obs, location=dict(obs["location"], entities=entities)), units, reserve)
+
+
+def _select(m, obs, room):
+    _, _, actor, role = m["scope"]
+    energy, compute = (_number(obs["budgets"][k]) for k in ("energy", "compute"))
+    phase = m["phase"]
+    if room != (m.get("annex") if phase in ("inside", "return") else m["origin"]) or obs["trades"]:
+        return None
+    if phase in ("inside", "return"):
+        if role != "operator" or m.get("origin_quote") != 4 or _link(obs, "down") != m["origin"]:
+            return None
+        if phase == "inside":
+            workshop = _one(obs["location"]["entities"], entity_type="INFRASTRUCTURE", label="workshop")
+            offer = _one(_builds(obs, "CONSTRUCT"), **{"class": "production_node"})
+            if (workshop and not workshop.get("scar") and offer and energy >= 8 and compute >= 3
+                    and _matches(offer, available=True, requires=NODE)):
+                return ActionProposal(action="CONSTRUCT", arguments={"class": "production_node"}), NODE
+            return None
+        return _move(obs, "down", energy)
+
+    loaded = sum(_number(lot["amount"]) for lot in obs["material_lots"])
+    if loaded != m["loaded"] or loaded > ROLES[role]:
+        return None
+    if role == "architect":
+        if phase == "observe":
+            # Upper bound on one-unit savings, not demand or an earned benefit.
+            potential = {_id(a["class"]) for a in _builds(obs, "CONSTRUCT")
+                         if a.get("class") != "workshop" and _number(a["requires"].get("storage", 0)) > 0}
+            survey = _one(_builds(obs, "SURVEY_SITE"), target_label="Workshop Annex", direction="up")
+            if (len(potential) < EXTEND["storage"] + COST["storage"] or not survey
+                    or not _matches(survey, requires=SURVEY, available=True)
+                    or not _harvest(obs, 5, {"energy": 7, "compute": 4})):
+                return None
+            m["potential_units"] = len(potential)
+            return ActionProposal(action="SURVEY_SITE", target_id=_id(survey["target_id"])), SURVEY
+        offer = _one(_builds(obs, "EXTEND"), target_label="Workshop Annex", direction="up",
+                     target_id=m["site"])
+        if not offer or type(offer["available"]) is not bool or not _same(offer["requires"], EXTEND):
+            return None
+        reserve = EXTEND
+        final = ActionProposal(action="EXTEND", target_id=m["site"])
+    elif role == "builder":
+        offer = _one(_builds(obs, "BUILD_CONTRIBUTE"), target_label="annex gantry", direction="up")
+        if not offer or type(offer["available"]) is not bool or not _same(offer["requires"], COST):
+            return None
+        target = _id(offer["target_id"])
+        entity = _one(obs["location"]["entities"], entity_id=target)
+        if not entity or not _matches(entity, label="annex gantry", entity_type="PROJECT"):
+            return None
+        creators = {src[k] for src in (entity, offer) for k in ("creator_id", "owner_id", "player_id") if k in src}
+        if len(creators) != 1 or actor in creators or not _id(next(iter(creators))).startswith("player."):
+            return None
+        if target != m.setdefault("project", target):
+            return None
+        reserve = COST
+        final = ActionProposal(action="BUILD_CONTRIBUTE", target_id=target)
+    else:
+        origin = _one(_builds(obs, "CONSTRUCT"), **{"class": "production_node"})
+        if not origin or not _same(origin["requires"], dict(NODE, storage=4)):
+            return None
+        m["origin_quote"] = origin["requires"]["storage"]
+        annex = _link(obs, "up")
+        move = _move(obs, "up", energy)
+        if not annex or not move or annex != m.setdefault("annex", annex):
+            return None
+        if loaded == 3:
+            return move if energy >= 10 and compute >= 3 else None
+        reserve = {"energy": 10, "compute": 3}
+
+    if loaded < ROLES[role]:
+        harvest = _harvest(obs, ROLES[role] - loaded, reserve)
+        return (harvest, HARVEST_COST) if harvest else None
+    if offer["available"] is True and energy >= reserve["energy"] and compute >= reserve["compute"]:
+        return final, reserve
+    return None
+
+
+def _move(obs, direction, energy):
+    offer = _one(obs["affordances"], action="MOVE", verb="MOVE", target_id=direction)
+    if offer and offer.get("available") is True and any(
+            _same(offer["requires"], {"energy": n}) and energy >= n for n in (1, 2)):
+        return ActionProposal(action="MOVE", arguments={"direction": direction}), offer["requires"]
+    return None
+
+
+def _advance(m, result, seq):
+    pending = m["pending"]
+    actor = m["scope"][2]
+    if result["request_id"] != pending["id"]:
+        raise ValueError
+    if result["ok"] is False and not result.get("events") and not result.get("settled"):
+        return {"phase": "rejected"}
+    if result["ok"] is not True or result["settled"] is not True or result["provenance"]["player_id"] != actor:
+        raise ValueError
+    after = result["observation"]
+    events = result["events"]
+    indices = [_number(e["sequence"]) for e in events]
+    if (after["player_id"] != actor or not indices or indices != sorted(set(indices))
+            or not m["sequence"] < indices[0] <= indices[-1] <= _number(after["sequence"]) <= seq):
+        raise ValueError
+    cost, args, op = pending["cost"], pending["args"], pending["action"]
+    location = after["location"]["room_id"]
+    for resource in ("energy", "compute", "storage"):
+        diff = _number(cost.get(resource, 0))
+        if resource == "storage":
+            diff = _number(args["amount"]) if op == "HARVEST" else -diff
+        if _number(after["budgets"][resource]) != _number(pending["before"][resource]) - diff:
+            raise ValueError
+    kinds = [e["event_type"] for e in events]
+    payloads = [e["payload"] for e in events]
+
+    def expect(i, **fields):
+        if not _matches(payloads[i], **fields):
+            raise ValueError
+
+    if op == "MOVE" and kinds == ["MOVE"]:
+        direction = args["direction"]
+        dest = m["annex"] if direction == "up" else m["origin"]
+        expect(0, direction=direction, player_id=actor, cost_paid=cost, to=dest, **{"from": pending["room"]})
+        if location != dest or (direction == "up" and _link(after, "down") != m["origin"]):
+            raise ValueError
+        return {"phase": "inside" if direction == "up" else "returned"}
+    if not kinds or kinds[0] != "BUDGET_CONSUMED" or location != pending["room"]:
+        raise ValueError
+    expect(0, player_id=actor, cost_paid=cost, reason=op)
+    if payloads[0].get("acting_for") or payloads[0].get("office_id"):
+        raise ValueError
+    if op == "HARVEST" and kinds[1:] == ["RESOURCE_TRANSFER", "ENTITY_UPDATE"]:
+        expect(1, kind="harvest", resource="materials", from_id=args["entity_id"], to_id=actor, amount=args["amount"])
+        expect(2, entity_id=args["entity_id"], field="stock_amount", operation=op)
+        return {"loaded": m["loaded"] + args["amount"]}
+    if op == "SURVEY_SITE" and kinds[1:] == ["SITE_SURVEYED"]:
+        expect(1, site_id=args["entity_id"], room_id=location, direction="up", actor_id=actor)
+        return {"phase": "surveyed", "site": args["entity_id"]}
+    if op == "EXTEND" and kinds[1:] == ["ENTITY_CREATE"]:
+        expect(1, site_id=m["site"], room_id=location, label="annex gantry", owner_id=actor)
+        return {"phase": "extended", "project": _id(payloads[1]["entity_id"])}
+    if op == "BUILD_CONTRIBUTE" and kinds[1:] == ["ENTITY_UPDATE", "ROOM_COMMISSIONED"]:
+        expect(1, operation=op, entity_id=m["project"], room_id=location, actor_id=actor, completed=True)
+        annex = _id(payloads[2]["room_id"])
+        expect(2, project_id=m["project"], parent_room_id=location, direction="up", actor_id=actor)
+        if payloads[1]["set"]["in_progress"] is False and _link(after, "up") == annex:
+            return {"phase": "commissioned", "annex": annex}
+    if op == "CONSTRUCT" and kinds[1:] == ["ENTITY_CREATE"]:
+        expect(0, **{"class": "production_node"})
+        expect(1, owner_id=actor, room_id=m["annex"], entity_type="INFRASTRUCTURE")
+        if _matches(payloads[1]["properties"], infra_type="production_node", creator_id=actor, in_progress=True):
+            return {"phase": "return", "node": _id(payloads[1]["entity_id"]), "paid": cost}
+    raise ValueError
+
+
+def _decide(data):
+    scope, seq, room = observation_key(data)
+    obs, role = data["observation"], data["role"]
+    if role not in ROLES or obs.get("in_world") is not True:
+        return _abstain("ineligible", data.get("memory"))
+    scope.append(role)
+    m = data.get("memory")
+    if m is None:
+        m = {"scope": scope, "version": 1, "sequence": seq, "origin": room, "phase": "observe", "loaded": 0}
+    if m["scope"] != scope or _number(m["version"]) != 1 or _number(m["sequence"]) > seq:
+        return _abstain("scope_conflict", m)
+    m = dict(m)
+    if "pending" in m:
+        if data.get("outcome") is None:
+            return _abstain("pending", m)
+        m.update(_advance(m, data["outcome"], seq))
+        del m["pending"]
+    elif data.get("outcome") is not None:
+        return _abstain("unmatched_result", m)
+    m["sequence"] = seq
+    if m["phase"] in FINISHED:
+        return _abstain(m["phase"], m)
+    selected = _select(m, obs, room)
+    if not selected:
+        return _abstain("waiting_" + m["phase"], m)
+    proposal, cost = selected
+    op = proposal.action
+    checked = validate_proposal(proposal, to_observation(obs), ClientPolicy(allowed_actions=[op]))
+    args = dict(proposal.arguments or {})
+    if op != "MOVE":
+        args["operation"] = op
+    if proposal.target_id:
+        args["entity_id"] = proposal.target_id
+    expected = {"HARVEST": "COMMIT", "MOVE": "MOVE"}.get(op, "BUILD")
+    if checked.command != expected or not _same(checked.arguments, args):
+        return _abstain("sdk_mismatch", m)
+    wire = {"command": checked.command, "arguments": checked.arguments}
+    key = json.dumps([scope, room, seq, wire], sort_keys=True).encode()
+    rid = "annex." + hashlib.sha256(key).hexdigest()[:32]
+    m["pending"] = {"id": rid, "action": op, "args": args, "room": room, "cost": cost,
+                    "before": {k: _number(obs["budgets"][k]) for k in ("energy", "compute", "storage")}}
+    return {"proposal": wire, "request_id": rid, "memory": m, "reason": op.lower()}
+
+
+def decide(data):
+    try:
+        return _decide(data)
+    except (NoemaError, KeyError, ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+        return _abstain("invalid_input", data.get("memory") if isinstance(data, dict) else None)
+
+
+if __name__ == "__main__":
+    run_stdio(decide)
