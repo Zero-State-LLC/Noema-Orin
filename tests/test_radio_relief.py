@@ -40,6 +40,22 @@ class Relief(unittest.TestCase):
         self.assertEqual(before, (o, m, self.order, self.closing))
         return result
 
+    def test_shortage_is_neither_a_claim_nor_a_repair(self):
+        self.o["messages"] = []
+        cache = self.o["location"]["entities"][0]
+        cache["stock_amount"] = 4.9
+        args = self.o, {}, self.order, self.closing, "trust"
+        self.assertEqual(relief.decide(*args)["command"], "MOVE")
+        result = relief.decide(*args, shared=True)
+        self.assertEqual(result["command"], "WAIT")
+        m = result["memory"]
+        self.assertEqual((m["phase"], m["alerts"], m["claims"], m["repairs"]), ("idle", 1, 0, 0))
+        cache["stock_amount"] = 5
+        self.assertEqual(relief.decide(*args, shared=True)["command"], "MOVE")
+        cache["stock_amount"] = 4
+        self.o["players_here"] = []
+        self.assertEqual(relief.decide(*args, shared=True)["command"], "MOVE")
+
     def test_claim_skips_only_once(self):
         d = self.act(self.o)
         self.assertEqual(d["command"], "WAIT")
