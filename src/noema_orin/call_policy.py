@@ -78,9 +78,16 @@ def _message(m, o, visit=1, *, peer=None):
     target = _id(m["grid"]["generator"])
     suffix = "" if visit == 1 else f" visit {visit}"
     sender, prefix = peer or (GUEST, restart.ASK)
-    if peer and (visit != 1 or m["exchange"]["peer"] != sender
-                 or not _one(o["players_here"], player_id=sender)):
-        return
+    if peer:
+        if not _one(o["players_here"], player_id=sender):
+            return
+        if visit == 1:
+            if m["exchange"]["peer"] != sender:
+                return
+        elif visit == 2 and sender != m["exchange"]["peer"]:
+            suffix = ""
+        else:
+            return
     msg = _one(o["messages"], sender_id=sender, text=prefix+target+suffix)
     if not msg:
         return
