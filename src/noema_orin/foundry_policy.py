@@ -173,7 +173,7 @@ def propose(job, obs):
         return harvest(job, obs, phase)
 
 
-def verify(job, r, actor, seq, cycle):
+def verify(job, r, actor, seq, cycle, *, step=None):
     p = job["pending"]
     if r["request_id"] != p["id"] or r["provenance"]["player_id"] != actor:
         raise ValueError
@@ -322,7 +322,7 @@ def verify(job, r, actor, seq, cycle):
         raise ValueError
     job["receipts"].append(
         {
-            "step": PLAN[job["index"]],
+            "step": PLAN[job["index"]] if step is None else step,
             "sequence": events[-1]["sequence"],
             "cycle": after["cycle"],
         }
