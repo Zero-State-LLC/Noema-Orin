@@ -14,6 +14,7 @@ from noema_client.types import ActionProposal
 from . import steward
 from .keeper import balance, fresh_need, idle_fuel
 from .maintenance_policy import _damaged, _reconcile as _maintenance_receipt
+from . import navigation
 from .construction_policy import COST, HARVEST_COST, _abstain, _id, _number, harvest_proposal, observation_key, run_stdio
 
 SURVEY = {"energy": 1, "compute": 1}
@@ -50,6 +51,12 @@ def _builds(obs, op):
 
 
 def _link(obs, direction):
+    location = obs["location"]
+    if navigation.tagged(location):
+        if direction not in ("up", "down"):
+            return None
+        route = navigation.resolve(location, "workshop" if direction == "up" else "entry", direction=direction)
+        return route.target if route else None
     edge = _one(obs["location"]["exits"], direction=direction)
     if edge and edge.get("two_way") is True and _id(edge["to_room_id"]) != obs["location"]["room_id"]:
         if direction == "down" or edge.get("to_room_name") == "Workshop Annex":
