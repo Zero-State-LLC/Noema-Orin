@@ -160,6 +160,27 @@ def _decide(data):
         return _abstain("scope_conflict", m)
     if m["status"] in ("restored", "improved"):
         previous = m["history"][-1]
+        # A past repair describes condition at that sequence. An unclaimed
+        # notice describes a separate loss of stewardship, even at full health.
+        if "unclaimed_lines" in obs or "service_check" in m:
+            target = previous["target"]
+            entities = obs["location"]["entities"]
+            matches = [e for e in entities if e["entity_id"] == target]
+            notices = obs.get("unclaimed_lines")
+            reason = None
+            if (len(matches) != 1 or matches[0].get("entity_type") != "INFRASTRUCTURE"
+                    or not isinstance(notices, list) or any(type(n) is not str for n in notices)):
+                reason = "ambiguous_service"
+            else:
+                label = matches[0]["label"].replace("-", " ")
+                notice = f"The {label} is unclaimed."
+                if notice in notices:
+                    unique = sum(e["label"].replace("-", " ") == label for e in entities) == 1
+                    reason = "unclaimed" if unique and notices.count(notice) == 1 else "ambiguous_service"
+            if reason:
+                m["service_check"] = dict(target=target, sequence=seq, cycle=_number(obs["cycle"]), reason=reason)
+                return _abstain(reason, m)
+            m.pop("service_check", None)
         # Only actual, newly observed damage can reactivate a completed patrol.
         # After a partial repair severe residual damage may also warrant another pass.
         if (seq > previous["sequence"] and _number(obs["cycle"]) >= previous["cycle"] + 4
