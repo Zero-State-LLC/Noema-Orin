@@ -74,10 +74,14 @@ def _office(m, o):
     return office and office.get("holder_player_id") == OWNER and mutual.coop._member(org, peers, "member")
 
 
-def _message(m, o, visit=1):
+def _message(m, o, visit=1, *, peer=None):
     target = _id(m["grid"]["generator"])
     suffix = "" if visit == 1 else f" visit {visit}"
-    msg = _one(o["messages"], sender_id=GUEST, text=restart.ASK+target+suffix)
+    sender, prefix = peer or (GUEST, restart.ASK)
+    if peer and (visit != 1 or m["exchange"]["peer"] != sender
+                 or not _one(o["players_here"], player_id=sender)):
+        return
+    msg = _one(o["messages"], sender_id=sender, text=prefix+target+suffix)
     if not msg:
         return
     match = re.fullmatch(r"msg\.([1-9][0-9]*)\.[0-9a-f]{8}", _id(msg["message_id"]))
@@ -98,11 +102,11 @@ def _end(m, reason):
     return _abstain("call_"+g["phase"], m)
 
 
-def _plan(m, o, visit=1):
+def _plan(m, o, visit=1, *, peer=None):
     g = m["call"]
     if g["phase"] in ("complete", "deferred"):
         return _abstain("call_"+g["phase"], m)
-    message = _message(m, o, visit)
+    message = _message(m, o, visit, peer=peer)
     if (not _office(m, o) or o["trades"] or not message
             or not _matches(message, message_id=g["message_id"], delivered_cycle=g["delivered"])
             or not _matches(o["equipment"].get("TOOL_SLOT") or {}, item_id=g["tool"],
@@ -137,14 +141,14 @@ def _plan(m, o, visit=1):
     return dict(choice, memory=m, reason=choice["reason"].replace("restart_", "call_"))
 
 
-def _decide(data, floor, watch, *, previous=None, visit=1, credit=0):
+def _decide(data, floor, watch, *, previous=None, visit=1, credit=0, peer=None):
     saved = data.get("memory") or {}
     if "call" not in saved:
         base = continuity.decide(data, floor=floor, watch=watch)
         if base["reason"] != "mutual_supplied" or data["observation"]["player_id"] != OWNER:
             return base
         m, o = base["memory"], data["observation"]
-        msg = _message(m, o)
+        msg = _message(m, o, peer=peer)
         if not msg or not _office(m, o) or o["trades"] or not _same(m["mutual"]["balance"], balance(o)):
             return base
         g = dict(scope=m["scope"], room=m["origin"], side="seller", started=m["cycle"],
@@ -154,13 +158,16 @@ def _decide(data, floor, watch, *, previous=None, visit=1, credit=0):
                  condition=m["yard"]["condition"], harvests=0, spent=0, receipts=[], phase="gathering")
         if not restart._owner(m, g) or g["generator"] != m["restart"]["generator"]:
             return base
+        if peer:
+            g["requester"] = peer[0]
         m["call"] = g
-        return _plan(m, o, visit)
+        return _plan(m, o, visit, peer=peer)
     m, o = deepcopy(saved), data["observation"]
     g = m["call"]
     scope, seq, room = observation_key(data)
     cycle = _number(o["cycle"])
     if (data["role"] != "resident" or scope[2] != OWNER or m["scope"] != scope+["resident"]
+            or g.get("requester") != (peer[0] if peer else None)
             or room != m["origin"] or o["in_world"] is not True or m["version"] != 1
             or not _matches(g, scope=m["scope"], room=room, side="seller", generator=m["grid"]["generator"],
                             sequence=m["sequence"], cycle=m["cycle"], trade_id=m["exchange"]["trade_id"])
@@ -193,7 +200,7 @@ def _decide(data, floor, watch, *, previous=None, visit=1, credit=0):
         raise ValueError
     if fuel is not None and g["phase"] not in ("complete", "deferred"):
         return _end(m, "interrupted")
-    return _plan(m, o, visit)
+    return _plan(m, o, visit, peer=peer)
 
 
 def decide(data, *, floor=False, watch=False):

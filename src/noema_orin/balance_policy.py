@@ -90,13 +90,13 @@ def _settle(data):
     return dict(data, memory=m, outcome=None)
 
 
-def _decide(data, floor, watch):
+def _decide(data, floor, watch, *, peer=None):
     job = (data.get("memory") or {}).get("call", {})
     if job.get("pending", {}).get("op") == "RECHARGE":
         if data.get("outcome") is None:
             return _abstain("pending", data["memory"])
         data = _settle(data)
-    base = renew._decide(data, floor, watch, credits=_credits)
+    base = renew._decide(data, floor, watch, credits=_credits, peer=peer)
     if base["reason"] != "call_complete":
         return base
     m, o = base["memory"], data["observation"]
