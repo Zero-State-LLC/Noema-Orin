@@ -45,7 +45,7 @@ def _proof(m, o):
             and org["created_cycle"] == a["started"] and coop._member(org, peers, role))
 
 
-def _begin(data):
+def _begin(data, floor):
     result = mutual.decide(data)
     if result["reason"] != "mutual_complete":
         return result
@@ -58,15 +58,17 @@ def _begin(data):
         tool=y["tool"], condition=y["condition"], harvests=0, receipts=[], signals=[], burns=[],
         peak=deepcopy(y["peak"]), last_fuel_id=a["last_fuel_id"],
     )
-    return _decide(dict(data, memory=m, outcome=None, fuel_outcome=None))
+    return _decide(dict(data, memory=m, outcome=None, fuel_outcome=None), floor)
 
 
-def _reserve(work, o):
+def _reserve(work, o, floor=False):
     j = work["replenish"]
     energy = j["balance"]["energy"]
-    if energy >= TARGET:
+    # The host chooses the experiment. No observation or packet field sets a threshold.
+    resume, target = (service.DEPARTURE_ENERGY,) * 2 if floor else (RESUME, TARGET)
+    if energy >= target:
         j["refueling"] = False
-    elif energy < RESUME:
+    elif energy < resume:
         j["refueling"] = True
     if (not j.get("refueling") or j["loaded"] or j["balance"]["free"] < 3
             or not j.get("plateau", {}).get("stable")
@@ -85,10 +87,10 @@ def _reserve(work, o):
         # A paid personal pull invalidates the plateau. Require fresh full observations.
         del j["plateau"]
         return service._issue(work, o, *pull[:3], **pull[3], purpose="fuel_top_up",
-                              deficit=TARGET-energy, stock_before=before)
+                              deficit=target-energy, stock_before=before)
 
 
-def _plan(m, o):
+def _plan(m, o, floor):
     j = m["continuity"]
     if j["phase"] == "travel" and j["receipts"][-1].get("purpose") == "fuel_top_up":
         j["phase"] = "burn"
@@ -106,13 +108,13 @@ def _plan(m, o):
     work = dict(m, replenish=j)
     result = service._plan(work, o, handover._stock_signal, limit=TRIPS)
     if result["reason"] == "replenish_watch":
-        result = _reserve(work, o) or result
+        result = _reserve(work, o, floor) or result
     return dict(result, memory=m, reason=result["reason"].replace("replenish_", "continuity_"))
 
 
-def _decide(data):
+def _decide(data, floor):
     if "continuity" not in (data.get("memory") or {}):
-        return _begin(data)
+        return _begin(data, floor)
     m = deepcopy(data["memory"])
     j, o = m["continuity"], data["observation"]
     scope, seq, room = observation_key(data)
@@ -149,12 +151,12 @@ def _decide(data):
             or len(j["burns"]) > 3*(PULLS+TRIPS) or len(j["burns"]) != j.get("fuel_units", 0)
             or 2*len(j["burns"]) != j["fuel_energy"]):
         raise ValueError
-    return _plan(m, o)
+    return _plan(m, o, floor)
 
 
-def decide(data):
+def decide(data, *, floor=False):
     try:
-        return _decide(data)
+        return _decide(data, floor)
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, NoemaError, RecursionError, OverflowError):
         return _abstain("invalid_input", data.get("memory") if isinstance(data, dict) else None)
 
