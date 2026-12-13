@@ -123,7 +123,7 @@ class Visit(unittest.TestCase):
         self._observer_draws("maintained",[48,59,55,53])
         self._observer_draws("maintained",[48,64,60,58])
 
-    def _observer_draws(self,mode,conditions):
+    def _requested_power(self):
         o = frame(47,102,HOME,61)
         history = [move(o,SITE,"south")]
         text = "Can you reopen Civic power for four charges?"
@@ -133,6 +133,35 @@ class Visit(unittest.TestCase):
                              delayed=False, message_id="msg.103.01234567")),
             ("MESSAGE_DELIVERED", dict(message_id="msg.103.01234567", recipient_id=OWNER, delivered_cycle=47))],
             recipient_id=OWNER,text=text))
+        return o, history
+
+    def test_maintained_returns_after_missed_second_draw(self):
+        o, history = self._requested_power()
+        o.update(sequence=110,unclaimed_lines=[])
+        o["budgets"]["energy"]=65
+        o["location"]["entities"][1]["condition"]=46
+        history.append(row(o,"RECHARGE",[("ENTITY_UPDATE",
+            dict({"from":48},to=46,actor_id=SCOUT,entity_id=POWER,operation="RECHARGE",
+                 field="condition",energy_delta=4))],entity_id=POWER))
+        o["affordances"].append(dict(action="RECHARGE",verb="COMMIT",operation="RECHARGE",
+                                      target_id=POWER,available=True))
+        for condition in (46,61,66):  # No repair, or Atlas missed its next draw after repair.
+            with self.subTest(condition=condition):
+                o.update(sequence=115,cycle=50)
+                o["location"]["entities"][1]["condition"]=condition
+                self.assertIsNone(decide(o,history,"observer","maintained",prior()))
+                o.update(sequence=116,cycle=51)
+                self.assertEqual(decide(o,history,"observer","maintained",prior()),
+                                 dict(command="MOVE",arguments=dict(direction="north")))
+                corrupt=deepcopy(history)
+                corrupt[-1]["result"]["events"][0]["payload"]["energy_delta"]=3
+                self.assertIsNone(decide(o,corrupt,"observer","maintained",prior()))
+                blocked=deepcopy(o)
+                blocked["location"]["exits"]=[]
+                self.assertIsNone(decide(blocked,history,"observer","maintained",prior()))
+
+    def _observer_draws(self,mode,conditions):
+        o, history = self._requested_power()
         self.assertIsNone(decide(o,history,"observer",mode,prior()))
         self.assertEqual(decide(dict(o,cycle=48),history,"observer",mode,prior()),
                          dict(command="MOVE",arguments=dict(direction="north")))
