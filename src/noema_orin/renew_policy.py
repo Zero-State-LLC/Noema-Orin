@@ -61,12 +61,12 @@ def _chain(m, *, credits=None):
     return previous
 
 
-def _renew(m, o, previous, *, credit=0):
+def _renew(m, o, previous, *, credit=0, peer=None):
     old = m["call"]
     visit = old["visit"] + 1
     if visit > MAX_VISITS or not _completed(m, old, previous, credit=credit):
         return
-    msg = call._message(m, o, visit)
+    msg = call._message(m, o, visit, peer=peer)
     last = old["recharges"][-1] if credit else old["receipts"][-1]
     if (not msg or int(msg["message_id"].split(".")[1]) <= last["sequence"]
             or msg["delivered_cycle"] <= last["cycle"] or not call._office(m, o)
@@ -80,9 +80,11 @@ def _renew(m, o, previous, *, credit=0):
              trade_id=old["trade_id"], message_id=msg["message_id"], delivered=msg["delivered_cycle"],
              initial=balance(o), balance=balance(o), loaded=0, tool=old["tool"],
              condition=old["condition"], harvests=0, spent=0, receipts=[], phase="gathering", visit=visit)
+    if peer:
+        g["requester"] = peer[0]
     # Do not roll history until a fresh quote yields a personal pull.
     trial = dict(m, call=g, call_history=m["call_history"]+[old])
-    choice = call._plan(trial, o, visit)
+    choice = call._plan(trial, o, visit, peer=peer)
     return choice if choice["reason"] == "call_harvest" else None
 
 
@@ -97,7 +99,7 @@ def _decide(data, floor, watch, *, credits=None, peer=None):
             memory["call"]["visit"] = 1
             memory["call_history"] = []
         return result
-    if peer and (saved["call_history"] or saved["call"]["visit"] != 1):
+    if peer and saved["call"]["visit"] not in (1, 2):
         raise ValueError
     previous = _chain(saved, credits=credits)
     credit = credits(saved["call"]) if credits else 0
