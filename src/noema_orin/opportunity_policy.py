@@ -76,6 +76,12 @@ def _cargo(o, count):
             and type(lot["amount"]) is int)
 
 
+def _condition(o, target):
+    machine = _entity(o, target)
+    _check(machine["entity_type"] == "INFRASTRUCTURE" and machine["label"] == "generator")
+    return _int(machine["condition"], 100)
+
+
 def _paid(m, result, current):
     p = m["pending"]
     actor, target, op = m["actor"], p["target"], p["operation"]
@@ -102,13 +108,24 @@ def _paid(m, result, current):
     _check(_tool(after) == (p["tool"], wear))
     change = payloads[-1]
     if harvest:
+        _check(_int(payloads[0]["set"]["condition"], 100) == wear and _int(payloads[2]["amount"]) == 3)
         _check(payloads[0] == dict(entity_id=p["tool"], set=dict(condition=wear, equipped_slot="TOOL_SLOT"), unset=[])
                and payloads[2] == dict(kind="harvest", from_id=CACHE, to_id=actor, resource="materials",
                                        amount=3, grade="REFINED")
                and change == dict(entity_id=CACHE, field="stock_amount", operation=op, to=p["stock"]-3)
                and change["to"] >= 4 and _entity(after, CACHE)["stock_amount"] == change["to"])
-        return dict(phase="collected", target=target, before=p["before"], tool=p["tool"], wear=wear,
-                    funds=expected, cycle=m["cycle"], sequence=after["sequence"])
+        # A later head can invalidate the repair while leaving a real, paid
+        # harvest in custody. Missing personal evidence cannot establish this.
+        _check(_condition(after, target) == p["before"] and current["cycle"] == m["cycle"]
+               and current["location"]["room_id"] == HOME and _funds(current) == expected
+               and current["budgets"] == after["budgets"] and _cargo(current, 3)
+               and _tool(current) == (p["tool"], wear) and current["equipment"] == after["equipment"]
+               and current["inventory"] == after["inventory"])
+        if _condition(current, target) != p["before"]:
+            _check(current["sequence"] > after["sequence"])
+            return dict(status="interrupted", target=target, before=p["before"],
+                        cycle=m["cycle"], sequence=after["sequence"])
+        return dict(phase="collected", target=target)
     value = _int(change["to"], 100)
     _check(op == "REPAIR" and change["actor_id"] == actor and change["entity_id"] == target
            and change["operation"] == op and change["field"] == "condition"
@@ -145,10 +162,8 @@ def _repair(o, machine, m, collected, unique):
     if not tool:
         return dict(goal, reason="tool")
     if collected:
-        if not (target == collected["target"] and condition == collected["before"]
-                and collected["cycle"] == o["cycle"] and b == collected["funds"]
-                and tool == (collected["tool"], collected["wear"]) and _cargo(o, 3)
-                and quote["available"] is True and b["energy"] >= FLOOR+3 and b["compute"] >= 2):
+        if not (target == collected["target"] and quote["available"] is True
+                and b["energy"] >= FLOOR+3 and b["compute"] >= 2):
             return dict(goal, reason="changed")
         args = dict(operation="REPAIR", entity_id=target)
         stock = None
@@ -217,6 +232,9 @@ def discover(receipt, *, actor, world, memory=None, outcome=None, rejected=None)
         else:
             _check(outcome is None and rejected is None)
         m.update(sequence=seq, cycle=cycle)
+        # Defer through the interruption cycle, including replay after restart.
+        if m.get("last", {}).get("status") == "interrupted" and cycle == m["last"]["cycle"]:
+            return dict(result, status="blocked")
         machines = [e for e in entities if e.get("entity_type") == "INFRASTRUCTURE"]
         unique = sum(e.get("label") == "generator" for e in entities) == 1
         needs = [_repair(o, e, m, collected, unique) for e in machines if _int(e["condition"], 100) <= TRIGGER]
