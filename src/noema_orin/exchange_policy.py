@@ -257,6 +257,8 @@ def _verify(x, r, seq, cycle):
         energy -= 1
         compute -= 1
         x.update(phase="open", trade_id=trade)
+        if "trade_deliveries" in after:
+            x["require_delivery"] = True
     elif p["op"] == "accept":
         if (
             trade != x["trade_id"]
@@ -315,6 +317,25 @@ def _verify(x, r, seq, cycle):
     del x["pending"]
 
 
+def _paid_delivery(x, obs):
+    records = obs.get("trade_deliveries")
+    if type(records) is not list or not 1 <= len(records) <= 8 or not all(type(r) is dict for r in records):
+        return None
+    row = _one(records, trade_id=x["trade_id"])
+    if not row:
+        return None
+    seq, cycle = row.get("sequence"), row.get("cycle")
+    proposal = x["receipts"][0]
+    if (type(seq) is not int or type(cycle) is not int
+            or not proposal["sequence"] + 3 <= seq <= obs["sequence"]
+            or not proposal["cycle"] <= cycle <= obs["cycle"] or cycle >= x["expires"]
+            or not _same(row, dict(trade_id=x["trade_id"], proposer_id=obs["player_id"],
+                                   counterparty_id=x["peer"], offered=ENERGY,
+                                   requested=CARGO, sequence=seq, cycle=cycle))):
+        return None
+    return deepcopy(row)
+
+
 def _continue(m, data, seq, cycle):
     obs, x = data["observation"], m["exchange"]
     if (
@@ -339,17 +360,22 @@ def _continue(m, data, seq, cycle):
         raise ValueError
     now = balance(obs)
     if x["phase"] == "open" and not obs["trades"]:
-        # The proposer never receives the counterparty's receipt. Require
-        # the escrow debit to persist and an exact new lot in free space.
+        # A delivery record complements the physical evidence. Once the
+        # Worker advertised the channel, a missing field cannot downgrade it.
+        required = x.get("require_delivery") or "trade_deliveries" in obs
+        delivery = _paid_delivery(x, obs) if required else None
         expected = dict(x["balance"], free=x["balance"]["free"] - 3, cargo=3)
         if (
-            seq >= x["receipts"][0]["sequence"] + 3
+            (not required or delivery is not None)
+            and seq >= x["receipts"][0]["sequence"] + 3
             and now == expected
             and _lot(obs, 3)
             and cycle <= x["expires"]
             and data.get("fuel_outcome") is None
         ):
             x.update(phase="fuel", balance=now, loaded=3, observed_delivery=seq)
+            if delivery:
+                x["delivery"] = delivery
         else:
             x.update(phase="deferred", stop="unverified_closure")
     # A seller who stood down still owns the paid lot. Reconcile every

@@ -141,13 +141,15 @@ class Exchange(unittest.TestCase):
                 o["trades"] *= 2
             self.assertIsNone(decide(alt)["proposal"], case)
 
-    def _open(self):
+    def _open(self, delivery=False):
         p = market()
         proposal = decide(p)
         p["memory"] = proposal["memory"]
         self.assertEqual(decide(p)["reason"], "pending")
         o = p["observation"]
         o.update(sequence=45, trades=[row()])
+        if delivery:
+            o["trade_deliveries"] = []
         o["affordances"].append(
             dict(action="TRADE_CANCEL", verb="TRADE", available=True, target_id=TRADE)
         )
@@ -195,6 +197,31 @@ class Exchange(unittest.TestCase):
         self.assertEqual(p["memory"]["exchange"]["phase"], "cancelled")
         o["players_here"] = [dict(player_id=PEER)]
         self.assertIsNone(decide(p)["proposal"])
+
+    def test_paid_delivery_record_is_required_once_advertised(self):
+        packet = self._open(True)
+        view = packet["observation"]
+        view.update(sequence=49, trades=[])
+        view["budgets"]["storage"] -= 3
+        view["material_lots"] = [
+            dict(material="SALVAGE_COMPOSITE", origin_room_id=ROOM, grade="REFINED", amount=3)
+        ]
+        proof = dict(trade_id=TRADE, proposer_id=ACTOR, counterparty_id=PEER,
+                     offered={"energy": 1}, requested={"storage": 3}, cycle=6, sequence=48)
+        for records in (None, [], [proof, proof], [dict(proof, cycle=9)], [dict(proof, sequence=47)],
+                        [dict(proof, sequence=50)], [dict(proof, proposer_id=PEER)],
+                        [dict(proof, offered={"energy": True})], [dict(proof, requested={})]):
+            if records is None:
+                view.pop("trade_deliveries")
+            else:
+                view["trade_deliveries"] = records
+            state = decide(packet)["memory"]["exchange"]
+            self.assertEqual(state.get("stop"), "unverified_closure")
+            self.assertNotIn("observed_delivery", state)
+        view["trade_deliveries"] = [proof]
+        state = decide(packet)["memory"]["exchange"]
+        self.assertEqual(state["delivery"], proof)
+        self.assertEqual(state["observed_delivery"], 49)
 
     def test_missing_trade_does_not_prove_delivery(self):
         p = self._open()
