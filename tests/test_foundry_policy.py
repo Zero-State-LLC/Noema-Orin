@@ -1,7 +1,11 @@
 """Only local, paid workshop operations count as successful work."""
 
+import importlib.util
 import unittest
 from copy import deepcopy
+
+if importlib.util.find_spec("noema_client") is None:
+    raise unittest.SkipTest("workshop proposals require the client SDK")
 
 from noema_orin.foundry_policy import decide
 
