@@ -80,16 +80,10 @@ def _issue(m, o, op, args, cost, **extra):
     return dict(proposal=wire, request_id=rid, memory=m, reason="replenish_" + op.lower())
 
 
-def _settle(j, r, seq, cycle):
+def _checked_row(j, r, seq, cycle):
+    """Check personal scope, time, location and exact budget before operation-specific effects."""
     p = j["pending"]
     op, actor = p["op"], j["scope"][2]
-    if r["ok"] is False or op == "HARVEST":
-        grid._verify(j, r, seq, cycle)
-        if r["ok"]:
-            j["phase"] = "travel"
-        elif j["room"] != j["home"]:
-            j["phase"] = "stranded" if op == "MOVE" else "return"
-        return
     after, events = r["observation"], r["events"]
     cost, before = p["cost"], p["before"]
     dest = p.get("dest", j["room"])
@@ -110,7 +104,22 @@ def _settle(j, r, seq, cycle):
         or any(e["payload"].get("acting_for") or e["payload"].get("office_id") for e in events)
     ):
         raise ValueError
-    row = dict(op=op, cycle=after["cycle"], sequence=after["sequence"], cost=cost, room=dest)
+    return dict(op=op, cycle=after["cycle"], sequence=after["sequence"], cost=cost, room=dest)
+
+
+def _settle(j, r, seq, cycle):
+    p = j["pending"]
+    op, actor = p["op"], j["scope"][2]
+    if r["ok"] is False or op == "HARVEST":
+        grid._verify(j, r, seq, cycle)
+        if r["ok"]:
+            j["phase"] = "travel"
+        elif j["room"] != j["home"]:
+            j["phase"] = "stranded" if op == "MOVE" else "return"
+        return
+    row = _checked_row(j, r, seq, cycle)
+    after, events = r["observation"], r["events"]
+    cost, before, dest = row["cost"], p["before"], row["room"]
     if op == "RESTORE":
         debit, update = [e["payload"] for e in events]
         health = min(50, p["condition"])
