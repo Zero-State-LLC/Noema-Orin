@@ -436,7 +436,7 @@ def _plan(m, o):
     return _abstain("restart_wait", m)
 
 
-def _settle(g, r, seq, cycle):
+def _settle(g, r, seq, cycle, *, message_text=None):
     p = g["pending"]
     op = p["op"]
     if op in ("HARVEST", "RECHARGE", "REPAIR") or r["ok"] is False:
@@ -487,7 +487,7 @@ def _settle(g, r, seq, cycle):
             or kinds != ("MESSAGE", "MESSAGE_DELIVERED")
             or not _same(paid, FEE)
             or not _matches(
-                payload, sender_id=actor, recipient_id=g["peer"], text=ASK + g["trade_id"], delayed=False
+                payload, sender_id=actor, recipient_id=g["peer"], text=message_text or ASK + g["trade_id"], delayed=False
             )
             or not _matches(end, message_id=msg, recipient_id=g["peer"], delivered_cycle=after["cycle"])
             or grid._cargo(after)
