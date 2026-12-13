@@ -15,6 +15,7 @@ CACHE = "entity.salvage-cache"
 REPAIR = dict(energy=3, compute=2, storage=1)
 HARVEST = dict(energy=1, compute=1)
 FLOOR = 20
+MIN_GENERATION = 25
 TRIGGER = 55
 
 
@@ -49,7 +50,7 @@ def _quote(o, op, entity, price):
     a = rows[0]
     if (a.get("action") == op and a.get("verb") == "COMMIT" and a.get("target_label") == entity["label"]
             and not {"acting_for", "office_id", "extent", "item_id", "overhaul"}.intersection(a)
-            and _cost(a.get("requires"), price)):
+            and (("requires" not in a) if price is None else _cost(a.get("requires"), price))):
         return a
     return None
 
@@ -121,12 +122,19 @@ def _repair(o, machine, m, collected, unique):
     condition = _int(machine["condition"], 100)
     target = _id(machine["entity_id"])
     room = o["location"]["room_id"]
-    goal = dict(goal="restore_service" if condition < 50 else "prevent_outage", target=target, room=room,
+    generator = machine.get("label") == "generator"
+    threshold = MIN_GENERATION if generator else 50
+    goal = dict(goal="restore_service" if condition < threshold else "prevent_outage", target=target, room=room,
                 reason="unverified_duty", rank=200-condition, cost=dict(REPAIR), proposal=None)
-    if (machine.get("label") != "generator" or room != HOME or not unique
-            or o["unclaimed_lines"] != ["The generator is unclaimed."] or machine.get("repairable") is not True
-            or any(machine.get(k) for k in ("scar", "in_progress")) or o["trades"] != []):
+    if (not generator or room != HOME or not unique or condition < MIN_GENERATION
+            or o["unclaimed_lines"] != [] or machine.get("repairable") is not True
+            or any(machine.get(k) for k in ("scar", "in_progress", "unclaimed")) or o["trades"] != []):
         return goal
+    # REPAIR alone can be quoted for a lapsed generator. Require positive
+    # evidence of live personal service before both collection and repair.
+    power = _quote(o, "RECHARGE", machine, None)
+    if not power or power["available"] is not True:
+        return dict(goal, reason="service_unconfirmed")
     if m.get("refused") == [target, condition]:
         return dict(goal, reason="previous_refusal")
     quote = _quote(o, "REPAIR", machine, REPAIR)
