@@ -40,10 +40,14 @@ def _history(m):
 
 
 def _burden(m, o, recovered):
+    return _same(m["replenish"]["balance"], balance(o)) and _paid_recoveries(m, o, recovered)
+
+
+def _paid_recoveries(m, o, recovered):
     j = m["replenish"]
     rows = j["receipts"]
     signals = j["signals"]
-    if (not _matches(j, scope=m["scope"], phase="complete", node=m["active"]["node"], balance=balance(o),
+    if (not _matches(j, scope=m["scope"], phase="complete", node=m["active"]["node"],
                      loaded=0, harvests=3, fuel_units=3, fuel_energy=6)
             or len(signals) != 3 or not 12 <= len(rows) <= 18
             or not 12 <= j["balance"]["energy"] < 45
