@@ -11,6 +11,7 @@ from noema_client.policy import ClientPolicy
 from noema_client.types import ActionProposal
 
 from .annex_policy import _matches, _one, _same, _whole_stock
+from . import navigation
 from .construction_policy import _abstain, _id, _number, observation_key, run_stdio
 from .keeper import balance, idle_fuel
 
@@ -45,6 +46,12 @@ ROUTES = {
     "deliver": "origin",
     "workshop": "annex",
     "return_equipped": "origin",
+}
+KINDS: dict[str, navigation.Kind] = {
+    "junction": "transit",
+    "mine": "foundry",
+    "annex": "workshop",
+    "origin": "entry",
 }
 NAMES = {
     "junction": "Transit Ring",
@@ -81,7 +88,7 @@ def recipe(obs):
         return a
 
 
-def route(job, obs, key):
+def _legacy_route(job, obs, key):
     edges = obs["location"]["exits"]
     dest = job.get(key)
     edge = _one(
@@ -98,6 +105,27 @@ def route(job, obs, key):
         or direction not in {"up", "down", "north", "south", "east", "west"}
     ):
         return
+    return navigation.Exit(direction, target)
+
+
+def route(job, obs, key):
+    location = obs["location"]
+    if navigation.tagged(location):
+        if key not in KINDS or (key in job or key in ("origin", "annex")) and not job.get(key):
+            return
+        expected = None
+        if key == "annex":
+            expected = "up"
+        elif key == "origin" and location["room_id"] == job.get("annex"):
+            expected = "down"
+        edge = navigation.resolve(location, KINDS[key], direction=expected, destination=job.get(key))
+        if not edge or edge.direction not in {"up", "down", "north", "south", "east", "west"}:
+            return
+    else:
+        edge = _legacy_route(job, obs, key)
+        if not edge:
+            return
+    direction, target = edge
     a = _one(obs["affordances"], action="MOVE", verb="MOVE", target_id=direction)
     if (
         a
