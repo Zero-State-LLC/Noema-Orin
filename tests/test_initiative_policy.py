@@ -169,24 +169,66 @@ class InitiativeTests(unittest.TestCase):
         memory = json.loads(json.dumps(old["memory"])) if old else None
         return self.choose(dict(data, memory=memory))
 
-    def test_relay_uses_two_elapsed_cycles_and_one_alternate_only(self):
-        for actor in ("player.C", "player.D", "player.E"):
-            p = resident(actor, people=tuple("player."+a for a in "ABCDE"), project=True)
+    def test_each_visible_candidate_has_one_distinct_window_before_final_reserve(self):
+        people = tuple("player."+a for a in "ABCDE")
+        for rank, actor in enumerate(people[1:]):
+            p = resident(actor, people=people, project=True)
             result = None
-            for seq, cycle in enumerate((7, 7, 8, 8), 3):
-                result = self._observe(p, cycle, seq, result)
-                self.assertIsNone(result["proposal"])
-            result = self._observe(p, 9, 7, result)
-            if actor == "player.C":
-                self.assertEqual(result["proposal"]["arguments"]["amount"], 1)
-                self.assertEqual(result["memory"]["relay"]["first_seen"], 7)
-                self.assertEqual(result["memory"]["history"][-1]["evidence"]["selected"], actor)
-                self.assertEqual(self._observe(p, 10, 8, result)["reason"], "pending")
-            else:
-                for cycle in range(10, 18):
-                    result = self._observe(p, cycle, cycle, result)
+            for offset in range(2*rank+1):
+                for tick in range(2):
+                    result = self._observe(p, 7+offset, 3+2*offset+tick, result)
+                    expected = people[1+offset//2]
+                    self.assertEqual(result["memory"]["evidence"]["selected"], expected)
+                    if offset == 2*rank:
+                        self.assertEqual(result["proposal"]["arguments"]["amount"], 1)
+                        self.assertEqual(result["memory"]["relay"]["first_seen"], 7)
+                        self.assertEqual(result["memory"]["history"][-1]["evidence"]["selected"], actor)
+                        self.assertEqual(self._observe(p, 8+offset, 30, result)["reason"], "pending")
+                        break
                     self.assertIsNone(result["proposal"])
-                    self.assertEqual(result["memory"]["evidence"]["selected"], "player.C")
+
+    def test_third_candidate_restarts_after_gap_or_change_outside_first_pair(self):
+        for case in ("roster", "gap", "target"):
+            p = resident("player.D", people=tuple("player."+a for a in "ABCDE"), project=True)
+            result = None
+            for cycle in range(3):
+                result = self._observe(p,cycle,cycle+2,result)
+            if case == "roster":
+                p["observation"]["players_here"][0]["player_id"] = "player.F"
+            if case == "target":
+                p["observation"]["location"]["entities"][-1]["condition"] = 72
+            start = 4 if case == "gap" else 3
+            for cycle in range(start,start+4):
+                result = self._observe(p,cycle,cycle+2,result)
+                self.assertIsNone(result["proposal"])
+                self.assertEqual(result["memory"]["relay"]["first_seen"],start)
+
+    def test_late_reserve_cannot_race_a_later_candidate(self):
+        p = resident("player.C", people=tuple("player."+a for a in "ABCD"), project=True)
+        result = self._observe(p,0,3)
+        for cycle in range(2,12):
+            # Reordering the same people must not restart the clock.
+            p["observation"]["players_here"].reverse()
+            result = self._observe(p,cycle,cycle+3,result)
+            self.assertIsNone(result["proposal"])
+            relay = result["memory"]["relay"]
+            self.assertEqual((relay["earliest"],relay["first_seen"]),(0,2))
+            self.assertEqual(len(relay["roster"]),64)
+            if cycle >= 6:
+                self.assertEqual(result["memory"]["evidence"]["selected"],"player.D")
+
+    def test_legacy_pair_cannot_authorize_unobserved_successors(self):
+        p = resident("player.D", people=tuple("player."+a for a in "ABCD"), project=True)
+        result = self._observe(p,0,3)
+        for cycle in range(1,4):
+            result = self._observe(p,cycle,cycle+3,result)
+        relay = result["memory"]["relay"]
+        del relay["earliest"], relay["roster"]
+        for cycle in range(4,8):
+            result = self._observe(p,cycle,cycle+3,result)
+            self.assertIsNone(result["proposal"])
+            self.assertEqual(result["memory"]["relay"]["first_seen"],4)
+        self.assertEqual(self._observe(p,8,11,result)["reason"],"harvest")
 
     def test_relay_restarts_only_on_consistent_consecutive_observations(self):
         for case in ("condition", "project", "owner", "rank", "offer", "away", "gap", "ambiguous", "completed"):
