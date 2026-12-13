@@ -191,7 +191,7 @@ class Yard(unittest.TestCase):
         )
         return p
 
-    def test_closed_yard_reconciles_one_host_bound_civic_account(self):
+    def _service_packet(self):
         p = self._charge()
         m, o = p["memory"], p["observation"]
         j = m["yard"]
@@ -211,6 +211,49 @@ class Yard(unittest.TestCase):
             actor=actor, world_id=world, genesis_id=genesis, tool=j["tool"],
             sequence=500, cycle=101, prior_wear=3, wear=3, spent=9, received=11,
         )
+        return p
+
+    def test_interrupted_service_retains_only_paid_draws(self):
+        for received in (4, 8):
+            with self.subTest(received=received):
+                p = self._service_packet()
+                m, o = p["memory"], p["observation"]
+                account = m["service_account"]
+                account.update(status="interrupted", spent=12, received=received)
+                for item in (m, m["yard"]):
+                    item.update(sequence=account["sequence"], cycle=account["cycle"])
+                m["yard"]["balance"]["energy"] = o["budgets"]["energy"] = 78 - 12 + received
+                saved = deepcopy(p)
+                result = decide(p)
+                self.assertEqual(result["reason"], "yard_complete")
+                self.assertIsNone(result["proposal"])
+                self.assertEqual(saved, p)
+                self.assertEqual(result["memory"]["service_account"], account)
+                self.assertEqual(result["memory"]["yard"]["receipts"], m["yard"]["receipts"])
+                self.assertEqual(decide(dict(p, memory=result["memory"])), result)
+                for patch in (dict(status="complete"), dict(status=None), dict(sequence=501), dict(cycle=102),
+                              dict(actor="other"), dict(tool="other"), dict(world_id="other"),
+                              dict(genesis_id="other"), dict(prior_wear=0), dict(wear=0), dict(extra=True),
+                              dict(received=float(received)), dict(received=12-received), dict(spent=12.0)):
+                    q = deepcopy(p)
+                    q["memory"]["service_account"].update(patch)
+                    self.assertEqual(decide(q)["reason"], "invalid_input", patch)
+                for spent, gain in ((9,11), (12,12), (9,4), (12,0), (12,7), (12,11)):
+                    q = deepcopy(p)
+                    q["memory"]["service_account"].update(spent=spent,received=gain)
+                    q["memory"]["yard"]["balance"]["energy"] = q["observation"]["budgets"]["energy"] = 78-spent+gain
+                    self.assertEqual(decide(q)["reason"], "invalid_input", (spent, gain))
+                q = deepcopy(p)
+                del q["memory"]["service_account"]["status"]
+                self.assertEqual(decide(q)["reason"], "invalid_input")
+                q = deepcopy(p)
+                q["observation"]["budgets"]["energy"] += 4
+                self.assertEqual(decide(q)["reason"], "invalid_input")
+
+    def test_closed_yard_reconciles_one_host_bound_civic_account(self):
+        p = self._service_packet()
+        m = p["memory"]
+        j = m["yard"]
         saved = deepcopy(p)
         a = decide(p)
         self.assertEqual(a["reason"], "yard_complete")

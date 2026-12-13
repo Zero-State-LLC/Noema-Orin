@@ -485,11 +485,20 @@ def _service_delta(m, o):
     world, genesis, actor, _ = m["scope"]
     seq, cycle = _number(account["sequence"]), _number(account["cycle"])
     last = j["receipts"][-1]
-    spent, received = (12, 12) if account["spent"] == 12 else (9, 11)
+    spent, received = _number(account["spent"]), _number(account["received"])
+    status = {}
+    if "status" in account:
+        # The host verifies the provider receipt and Scout's paid return.
+        # The Yard cursor may advance beyond that receipt, never precede it.
+        if (spent, received) not in ((12, 4), (12, 8)) or seq > j["sequence"] or cycle > j["cycle"]:
+            raise ValueError
+        status["status"] = "interrupted"
+    elif (spent, received) not in ((9, 11), (12, 12)):
+        raise ValueError
     if (
         not _same(account, dict(
             actor=actor, world_id=world, genesis_id=genesis, tool=g["tool"],
-            sequence=seq, cycle=cycle, prior_wear=3, wear=3, spent=spent, received=received,
+            sequence=seq, cycle=cycle, prior_wear=3, wear=3, spent=spent, received=received, **status,
         ))
         or not _matches(last, op="MOVE", room=m["origin"])
         or not _number(last["sequence"]) < seq <= o["sequence"]
