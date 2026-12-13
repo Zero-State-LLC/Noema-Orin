@@ -346,9 +346,10 @@ def _observer(o, history, peer, start, age, mode):
     _check(_machine(v)[0] == target)
     draws = history[2:]
     gain = 0
-    if mode == "maintained" and draws:
-        # Only this actor's local second quote or subsequent paid draw history
-        # can establish the condition offset. Never infer it from a message.
+    # A second draw needs evidence of the repair at its due cycle. If that
+    # cycle passed without a draw, let _power verify the first receipt and
+    # route home even if Atlas never repaired or never drew again.
+    if mode == "maintained" and draws and (len(draws) > 1 or age == 3):
         seen = condition if len(draws)==1 else _num(draws[1]["result"]["events"][0]["payload"]["from"])
         gain = seen - 44
         _check(gain in (15,20))
