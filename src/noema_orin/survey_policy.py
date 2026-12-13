@@ -63,9 +63,9 @@ def _observe(j, o):
         j["sites"].pop(room, None)
 
 
-def _plan(m, o):
+def _plan(m, o, guide=None):
     j = m["survey"]
-    result = paths._continue(dict(m, paths=j), o, observe=_observe)
+    result = paths._continue(dict(m, paths=j), o, observe=_observe, guide=guide)
     for room, site in j["sites"].items():
         cost, route = paths._route(j, j["home"], room, paid=True)
         site.update(outbound_cost=cost, outbound=route)
@@ -85,7 +85,7 @@ def _trigger(j):
     return len(rows)
 
 
-def _watch(base, o):
+def _watch(base, o, guide=None):
     m = base["memory"]
     g = m["grid"]
     if not _qualified(m):
@@ -113,7 +113,7 @@ def _watch(base, o):
     if _trigger(j) == 3:
         j.update(phase="exploring", goal="survey_power", initial=g["balance"], balance=g["balance"],
                  moves=0, spent=0, receipts=[], rooms={}, sites={}, ambiguities=[])
-        return _plan(m, o)
+        return _plan(m, o, guide)
     return base
 
 
@@ -145,7 +145,7 @@ def _history(m, j):
             raise ValueError
 
 
-def _resume(data):
+def _resume(data, guide=None):
     m = deepcopy(data["memory"])
     j, o = m["survey"], data["observation"]
     scope, seq, room = observation_key(data)
@@ -169,17 +169,17 @@ def _resume(data):
     m.update(sequence=seq, cycle=cycle)
     if j["phase"] not in ("exploring", "returning"):
         return _abstain("survey_"+j["phase"], m)
-    return _plan(m, o)
+    return _plan(m, o, guide)
 
 
-def decide(data, *, floor=False, watch=False):
+def decide(data, *, floor=False, watch=False, guide=None):
     try:
         j = (data.get("memory") or {}).get("survey")
         if j and j["phase"] != "watch":
-            return _resume(data)
+            return _resume(data, guide)
         base = peer.decide(data, floor=floor, watch=watch)
         if base["reason"] == "grid_complete":
-            return _watch(base, data["observation"])
+            return _watch(base, data["observation"], guide)
         return base
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, NoemaError, RecursionError, OverflowError):
         return _abstain("invalid_input", data.get("memory") if isinstance(data, dict) else None)
