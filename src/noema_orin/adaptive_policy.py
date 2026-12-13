@@ -259,7 +259,7 @@ def decide(data, *, floor=False, watch=False, static=False):
         if "adaptive" in (data.get("memory") or {}):
             return _resume(data, static)
         base = reserve.decide(data, floor=floor, watch=watch)
-        if base["reason"] == "reserve_care_complete":
+        if base["reason"] == "reserve_care_complete" and base["memory"]["reserve_care"].get("mode") != reserve.MISSED:
             return _begin(base, data["observation"], static)
         return base
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, NoemaError, RecursionError, OverflowError):
