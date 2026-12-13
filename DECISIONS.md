@@ -1601,3 +1601,16 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **What this changes for the bundle.** Row `336-substitute-admission` was to close on flag 1's live signals. Flag 1 can show that the signals read and where they sit, but not that the gate works. So the row now closes on flag 2's receipt: how many reflections admission held, and which signal held them.
 - **New commands, read-only.** `python3 -m noema_orin.admission_signals sample` records the signals once a second, with and without the units, and `summary` reduces the file to level shares, reasons and the longest stretch that was not GREEN. A 10 s trial on the Orin used 1.5% of one core, start-up included, and 15 MB.
 - **Not live yet.** It must be deployed before flag 2, in a gap between windows, by the ordinary procedure in FACTS.md.
+
+## D-170: Flag 1's 24 h window: no rollback rule fired, and the scheduler stays on (2026-12-13)
+
+- **The verdict.** Flag 1 stays on (D-140). Evidence: [V1-FLAG-1-2026-12-13.md](docs/evidence/V1-FLAG-1-2026-12-13.md).
+- **The closing reading was late:** +37.5 h (2026-12-13T18:15Z), not +24 h. Nothing else changed on the units in between.
+- **What it rests on (`TELEMETRY`).**
+  - Over the last 24 h, `turn` finished 239 calls and missed 0. `survival` finished 162 and missed 8 (0.049), all m01's, under that class's default 2 s deadline.
+  - Jain's index is 0.9996 over 5 members, under light load.
+  - Every unit is active with `NRestarts` 0. No Traceback has a scheduler frame, and no reading found a call running.
+- **The drops.** There were 39 keepalive drops (1011). 19 match a Wi-Fi event and 20 do not, and their cause is not known. They are not from the flag's code path, so the stop rule does not apply. The soak logged 46 in 24 h with the flag off.
+- **The T-6 replay has no result.** It took 9.5 GB of RAM and swap on the residents' board, and the reading task stopped it after 11.7 minutes. No unit restarted or missed a deadline. The replay must not run on the Orin again until its loader stops holding the whole fleet's logs in memory.
+- **The bundle.** `scheduler-fairness` is `OBSERVED`. `stall-measures` stays `PENDING` until the T-9 window, and `336-substitute-admission` until flag 2.
+- **Next, in V1-FLAG-WINDOWS.md's order.** The T-9 window ([T9-BAKEOFF-WINDOW.md](docs/handoff/T9-BAKEOFF-WINDOW.md)), which an attended session starts. Then #337's native run, then flag 2, with D-169 deployed before it.
