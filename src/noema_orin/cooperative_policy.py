@@ -54,9 +54,9 @@ def _issue(m, obs, op, args, **fields):
     return {"proposal": wire, "request_id": rid, "memory": m, "reason": op.lower()}
 
 
-def _organization(obs, m):
-    org = _one(obs["organizations"], name=NAME)
-    if not org or not _matches(org, status="ACTIVE", charter=CHARTER):
+def _organization(obs, m, *, name=NAME, charter=CHARTER):
+    org = _one(obs["organizations"], name=name)
+    if not org or not _matches(org, status="ACTIVE", charter=charter):
         return None
     oid = _id(org["org_id"])
     if oid != m.get("org", oid) or not oid.startswith("org."):
@@ -172,7 +172,7 @@ def _require(condition):
         raise ValueError
 
 
-def _settle(m, result, seq, peers):
+def _settle(m, result, seq, peers, *, name=NAME, charter=CHARTER, amount=1):
     p = m["pending"]
     op, args, actor = p["action"], p["args"], m["scope"][2]
     _require(result["request_id"] == p["id"])
@@ -199,11 +199,11 @@ def _settle(m, result, seq, peers):
         return {"phase": {"founder": "invited", "steward": "accepted", "receiver": "requested"}[m["scope"][-1]]}
     _require(kinds[0] == "BUDGET_CONSUMED" and len(kinds) >= 2)
     _require(_matches(payload[0], player_id=actor, cost_paid=p["cost"], reason=op))
-    org = _organization(after, m)
+    org = _organization(after, m, name=name, charter=charter)
     _require(org)
     oid, steward, event = org["org_id"], peers["steward"], payload[1]
     if op == "ORG_CREATE":
-        _require(kinds[1:] == [op] and _matches(event, org_id=oid, name=NAME, charter=CHARTER, creator_id=actor))
+        _require(kinds[1:] == [op] and _matches(event, org_id=oid, name=name, charter=charter, creator_id=actor))
         _require(_matches(org, creator_id=actor, my_role="founder") and
                  org["members"] == event["members"] == [dict(agent_id=actor, role="founder")])
         return dict(phase="created", org=oid)
@@ -226,14 +226,14 @@ def _settle(m, result, seq, peers):
         return dict(phase="assigned")
     vault = _number(org["treasury"]["storage"])
     if op == "HARVEST":
-        _require(kinds[1:] == ["RESOURCE_TRANSFER", "ENTITY_UPDATE"] and vault == 1)
-        _require(_matches(event, kind="harvest", from_id=args["entity_id"], to_id=oid, resource="storage", amount=1))
+        _require(kinds[1:] == ["RESOURCE_TRANSFER", "ENTITY_UPDATE"] and vault == amount)
+        _require(_matches(event, kind="harvest", from_id=args["entity_id"], to_id=oid, resource="storage", amount=amount))
         _require(_matches(payload[2], entity_id=args["entity_id"], field="stock_amount", operation=op))
         return dict(phase="stocked")
     if op == "SUPPLY":
         _require(kinds[1:] == ["RESOURCE_TRANSFER"] and vault == 0)
         _require(_matches(event, transfer_id="supply." + p["id"], from_id=oid,
-                          to_id=peers["receiver"], resource="storage", amount=1))
+                          to_id=peers["receiver"], resource="storage", amount=amount))
         return dict(phase="supplied", transfer=event["transfer_id"])
     raise ValueError
 
