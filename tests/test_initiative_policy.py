@@ -163,3 +163,96 @@ class InitiativeTests(unittest.TestCase):
                 obs["location"]["entities"].append(dict(
                     entity_id="project.unfinished", label="annex gantry", entity_type="PROJECT"))
             self.assertIsNone(self.choose(data)["proposal"], case)
+
+    def _observe(self, data, cycle, seq, old=None):
+        data["observation"].update(cycle=cycle, sequence=seq)
+        memory = json.loads(json.dumps(old["memory"])) if old else None
+        return self.choose(dict(data, memory=memory))
+
+    def test_relay_uses_two_elapsed_cycles_and_one_alternate_only(self):
+        for actor in ("player.C", "player.D", "player.E"):
+            p = resident(actor, people=tuple("player."+a for a in "ABCDE"), project=True)
+            result = None
+            for seq, cycle in enumerate((7, 7, 8, 8), 3):
+                result = self._observe(p, cycle, seq, result)
+                self.assertIsNone(result["proposal"])
+            result = self._observe(p, 9, 7, result)
+            if actor == "player.C":
+                self.assertEqual(result["proposal"]["arguments"]["amount"], 1)
+                self.assertEqual(result["memory"]["relay"]["first_seen"], 7)
+                self.assertEqual(result["memory"]["history"][-1]["evidence"]["selected"], actor)
+                self.assertEqual(self._observe(p, 10, 8, result)["reason"], "pending")
+            else:
+                for cycle in range(10, 18):
+                    result = self._observe(p, cycle, cycle, result)
+                    self.assertIsNone(result["proposal"])
+                    self.assertEqual(result["memory"]["evidence"]["selected"], "player.C")
+
+    def test_relay_restarts_only_on_consistent_consecutive_observations(self):
+        for case in ("condition", "project", "owner", "rank", "offer", "away", "gap", "ambiguous", "completed"):
+            p = resident("player.C", project=True)
+            first = self._observe(p, 0, 3)
+            middle = deepcopy(p)
+            obs = middle["observation"]
+            project = obs["location"]["entities"][-1]
+            offer = obs["affordances"][-1]
+            if case == "condition":
+                project["condition"] = 80
+            elif case == "project":
+                project["entity_id"] = offer["target_id"] = "project.new"
+            elif case == "owner":
+                offer["player_id"] = "player.Z"
+            elif case == "rank":
+                obs["players_here"][1]["player_id"] = "player.A1"
+            elif case == "offer":
+                obs["affordances"].pop()
+            elif case == "away":
+                obs["location"]["room_id"] = "room.other"
+            elif case == "ambiguous":
+                obs["location"]["entities"].append(dict(project, entity_id="project.second"))
+            elif case == "completed":
+                project["in_progress"] = False
+            second = first if case == "gap" else self._observe(middle, 1, 4, first)
+            self.assertIsNone(second["proposal"], case)
+            result = self._observe(p, 2, 5, second)
+            self.assertIsNone(result["proposal"], case)
+            self.assertEqual(result["memory"]["relay"]["first_seen"], 2, case)
+
+    def test_relay_rechecks_before_contribution_and_late_primary_stands_down(self):
+        for actor in ("player.B", "player.C"):
+            p = resident(actor, project=True)
+            gather = self._observe(p, 0, 3)
+            if actor == "player.C":
+                gather = self._observe(p, 1, 4, gather)
+                gather = self._observe(p, 2, 5, gather)
+            self.assertEqual(gather["reason"], "harvest")
+            obs = p["observation"]
+            obs.update(sequence=8, cycle=2, material_lots=[dict(amount=1)], budgets=dict(energy=78, compute=63, storage=15))
+            obs["affordances"][-1].update(available=True, reason=None)
+            obs["location"]["entities"][0]["stock_amount"] -= 1
+            result = receipt(gather, deepcopy(obs), [
+                ("BUDGET_CONSUMED", dict(player_id=actor, cost_paid=dict(energy=2, compute=1), reason="HARVEST")),
+                ("RESOURCE_TRANSFER", dict(kind="harvest", resource="materials", from_id="entity.cache",
+                                           to_id=actor, amount=1)),
+                ("ENTITY_UPDATE", dict(entity_id="entity.cache", operation="HARVEST", field="stock_amount"))])
+            reply = self.choose(dict(p, memory=gather["memory"], outcome=result))
+            if actor == "player.B":
+                self.assertIsNone(reply["proposal"])
+                self.assertEqual(reply["memory"]["active"]["loaded"], 1)
+                self.assertIsNone(self._observe(p, 3, 9, reply)["proposal"])
+                # A legacy harvest has no observations establishing a timeout.
+                legacy = deepcopy(gather["memory"])
+                legacy.pop("relay")
+                legacy["evidence"].pop("condition")
+                for condition in (None, 90):
+                    if condition is not None:
+                        obs["location"]["entities"][-1]["condition"] = condition
+                    migrated = self.choose(dict(p, memory=legacy, outcome=result))
+                    self.assertEqual(migrated["reason"], "build_contribute")
+                    self.assertEqual(migrated["memory"]["evidence"]["condition"], condition)
+            else:
+                self.assertEqual(reply["reason"], "build_contribute")
+                obs["location"]["entities"][-1]["condition"] = 70
+                held = self.choose(dict(p, memory=gather["memory"], outcome=result))
+                self.assertIsNone(held["proposal"])
+                self.assertEqual(held["memory"]["active"]["loaded"], 1)
