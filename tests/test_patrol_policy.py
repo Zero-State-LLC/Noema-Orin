@@ -130,3 +130,13 @@ class PatrolTest(unittest.TestCase):
         self.assertIsNone(self.decide(dict(data, genesis_id="genesis.2"))["proposal"])
         data["memory"]["skill"]["version"] = "other"
         self.assertIsNone(self.decide(data)["proposal"])
+
+    def test_incomplete_saved_evidence_cannot_dispatch(self):
+        data = trial()
+        notice = data.pop("notice")
+        memory = self.decide(data)["memory"]
+        del data["training"]
+        for key in ("evidence", "cost", "scope", "sequence"):
+            saved = copy.deepcopy(memory)
+            del saved["skill"][key]
+            self.assertIsNone(self.decide(dict(data, memory=saved, notice=notice))["proposal"])
