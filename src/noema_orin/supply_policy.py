@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from copy import deepcopy
 
 from noema_client.actions import validate_proposal
 from noema_client.errors import NoemaError
@@ -93,11 +94,13 @@ def _advance(m, result, seq):
         expect(1, operation="BUILD_CONTRIBUTE", actor_id=actor, entity_id=args["entity_id"],
                room_id=m["site"], completed=True)
         if payloads[1]["set"]["in_progress"] is False:
-            return {"phase": "sell", "generator": args["entity_id"]}
+            return {"phase": "sell", "generator": args["entity_id"],
+                    "loaded": _number(m["loaded"] - COST["storage"])}
     if step == "sell" and types == ["TRADE_PROPOSED"]:
         expect(0, proposer_id=actor, counterparty_id=partner, offered=CARGO, requested=PRICE,
                cost_paid=PRICE, acting_for=None, office_id=None)
-        return {"phase": "offered", "trade_id": _id(payloads[0]["trade_id"])}
+        return {"phase": "offered", "trade_id": _id(payloads[0]["trade_id"]),
+                "offered_sequence": indexes[0], "offered_cycle": _number(args["expires_cycle"] - 3)}
     if step == "buy" and types == ["TRADE_ACCEPTED", "RESOURCE_TRANSFER", "RESOURCE_TRANSFER"]:
         trade = args["trade_id"]
         expect(0, trade_id=trade, accepted_by=actor, acting_for=None)
@@ -171,6 +174,32 @@ def _select(m, obs, room):
     return None
 
 
+def _delivery(m, obs):
+    # A disappeared offer may be expired or rejected. Only a settled transfer
+    # from the private Worker projection can close the courier's commitment.
+    rows = obs.get("trade_deliveries")
+    if (type(rows) is not list or not 1 <= len(rows) <= 8 or type(obs.get("trades")) is not list
+            or not {"offered_sequence", "offered_cycle"} <= m.keys()):
+        return
+    trade = _id(m["trade_id"])
+    if any(t["trade_id"] == trade for t in obs["trades"]):
+        return
+    row = _one(rows, trade_id=trade)
+    if not row:
+        return
+    _, _, actor, partner, _ = m["scope"]
+    seq, cycle = row.get("sequence"), row.get("cycle")
+    if (type(seq) is not int or type(cycle) is not int
+            or not _number(m["offered_sequence"]) < seq <= m["sequence"]
+            or not _number(m["offered_cycle"]) <= cycle <= _number(obs["cycle"])
+            or not _same(row, dict(trade_id=trade, proposer_id=actor, counterparty_id=partner,
+                                   offered=CARGO, requested=PRICE, sequence=seq, cycle=cycle))):
+        return
+    loaded = sum(_number(lot["amount"]) for lot in obs["material_lots"])
+    if loaded <= _number(m["loaded"]) - CARGO["storage"]:
+        m.update(phase="delivered", delivery=deepcopy(row), loaded=loaded)
+
+
 def _decide(data):
     obs = data["observation"]
     scope, seq, room = observation_key(data)
@@ -193,11 +222,25 @@ def _decide(data):
         if data.get("outcome") is None:
             return _abstain("pending", m)
         m.update(_advance(m, data["outcome"], seq))
+        # Bound the engineer's cargo to the personal post-payment snapshot.
+        # The current observation may be from a later work slot.
+        step = m["pending"]["step"]
+        if (role == "engineer" and "trade_deliveries" in obs and m["phase"] != "rejected"
+                and step in ("build", "buy", "convert")):
+            receipt = data["outcome"]["observation"]
+            loaded = sum(_number(lot["amount"]) for lot in receipt["material_lots"])
+            if (receipt["player_id"] != scope[2] or
+                    _number(receipt["sequence"]) != data["outcome"]["events"][-1]["sequence"]
+                    or loaded != (CARGO["storage"] if step == "buy" else 0)):
+                raise ValueError
+            m["loaded"] = loaded
         m.pop("pending")
     elif data.get("outcome") is not None:
         return _abstain("unmatched_result", m)
     m["sequence"] = seq
-    if m["phase"] in ("offered", "powered", "rejected"):
+    if m["phase"] == "offered" and role == "courier":
+        _delivery(m, obs)
+    if m["phase"] in ("offered", "delivered", "powered", "rejected"):
         return _abstain(m["phase"], m)
     choice = _select(m, obs, room)
     if not choice:
@@ -208,6 +251,8 @@ def _decide(data):
     digest = json.dumps([scope, seq, room, wire], sort_keys=True).encode()
     request_id = "supply." + hashlib.sha256(digest).hexdigest()[:32]
     m["pending"] = {"id": request_id, "step": step, "args": command.arguments}
+    if step == "sell":
+        m["loaded"] = sum(_number(lot["amount"]) for lot in obs["material_lots"])
     if step == "convert":
         unit = _one(obs["location"]["entities"], entity_id=m["generator"])
         m["pending"].update(energy=obs["budgets"]["energy"], storage=obs["budgets"]["storage"],
