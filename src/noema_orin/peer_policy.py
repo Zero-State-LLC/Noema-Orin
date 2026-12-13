@@ -69,17 +69,23 @@ def _eligible(g, cycle, condition):
 
 def _history(m, g):
     j = m["continuity"]
-    rows = g["receipts"]
     if (not _ready(m) or not 25 <= _number(g["initial_condition"]) <= 100
             or not _matches(g, scope=m["scope"], room=m["origin"], origin=m["origin"],
                                      generator=m["restart"]["generator"], trade_id=m["exchange"]["trade_id"],
                                      side="buyer", peer=STEWARD, started=j["cycle"], initial=j["balance"],
-                                     cycle=m["cycle"], sequence=m["sequence"], loaded=0, spent=0)
-            or _number(g["draws"]) != max(0, len(rows)-1) or len(rows) > 1+owner.MAX_DRAWS
+                                     cycle=m["cycle"], sequence=m["sequence"], loaded=0, spent=0)):
+        raise ValueError
+    _journal(g, j["sequence"])
+
+
+def _journal(g, previous_sequence, *, prefix=ASK):
+    """Verify the paid personal request and draw history independently of its motivation."""
+    rows = g["receipts"]
+    if (_number(g["draws"]) != max(0, len(rows)-1) or len(rows) > 1+owner.MAX_DRAWS
             or _number(g["gained"]) != owner.GRANT*g["draws"]
             or not _same(g["balance"], dict(g["initial"], energy=g["initial"]["energy"]+g["gained"]))):
         raise ValueError
-    prev, first = j["sequence"], g["started"]
+    prev, first = previous_sequence, g["started"]
     ids = set()
     for i, r in enumerate(rows):
         rid = _id(r["request_id"])
@@ -88,7 +94,7 @@ def _history(m, g):
                 or not first <= _number(r["cycle"]) <= min(g["cycle"], g["started"]+WINDOW)):
             raise ValueError
         if i == 0:
-            if (not _matches(r, op="MESSAGE", recipient_id=STEWARD, text=ASK+g["generator"],
+            if (not _matches(r, op="MESSAGE", recipient_id=STEWARD, text=prefix+g["generator"],
                              cost=restart.FEE, message_id=g["message_id"], cycle=g["started"],
                              condition=g["initial_condition"])
                     or not re.fullmatch(rf'msg\.{r["sequence"]-1}\.[0-9a-f]{{8}}', _id(g["message_id"]))):
@@ -106,10 +112,10 @@ def _history(m, g):
         raise ValueError
 
 
-def _settle(g, result, seq, cycle):
+def _settle(g, result, seq, cycle, *, prefix=ASK):
     p = g["pending"]
     asking = g["phase"] == "requesting"
-    text = ASK+g["generator"]
+    text = prefix+g["generator"]
     args = dict(recipient_id=STEWARD, text=text) if asking else dict(entity_id=g["generator"])
     op = "MESSAGE" if asking else "RECHARGE"
     if (not _matches(p, op=op, cost=restart.FEE if asking else {}, args=args, cycle=g["cycle"],
