@@ -11,6 +11,7 @@ from noema_client.observations import to_observation
 from noema_client.policy import ClientPolicy
 from noema_client.types import ActionProposal
 
+from . import steward
 from .keeper import balance, fresh_need, idle_fuel
 from .maintenance_policy import _damaged, _reconcile as _maintenance_receipt
 from .construction_policy import COST, HARVEST_COST, _abstain, _id, _number, harvest_proposal, observation_key, run_stdio
@@ -18,8 +19,9 @@ from .construction_policy import COST, HARVEST_COST, _abstain, _id, _number, har
 SURVEY = {"energy": 1, "compute": 1}
 EXTEND = {"energy": 6, "compute": 3, "storage": 5}
 NODE = {"energy": 7, "compute": 3, "storage": 3, "influence": 0}
-ROLES = {"architect": 5, "builder": 1, "operator": 3, "mechanic": 3, "caretaker": 3, "keeper": 3}
-RECLAIMERS = ("caretaker", "keeper")
+ROLES = {"architect": 5, "builder": 1, "operator": 3, "mechanic": 3, "caretaker": 3, "keeper": 3, "steward": 3}
+KEEPERS = ("keeper", "steward")
+RECLAIMERS = ("caretaker", *KEEPERS)
 MAINTAINERS = ("mechanic", *RECLAIMERS)
 SERVICE_THRESHOLD = 75
 # Reserve two worst-case moves, one harvest and two repairs (4 + 2 + 6).
@@ -146,7 +148,7 @@ def _demand(m, obs, room, energy, compute, loaded):
 
 def _recall(m, obs, entity, energy, compute, loaded):
     offer = _one(_builds(obs, "RESTORE"), target_id=m["node"])
-    keeper = m["scope"][-1] == "keeper"
+    keeper = m["scope"][-1] in KEEPERS
     if (not offer or not _quote(offer["requires"]) or (not keeper and m.get("restores"))
             or entity.get("entity_type") != "INFRASTRUCTURE" or entity.get("scar")
             or _number(entity["condition"]) > 100):
@@ -179,7 +181,7 @@ def _service(m, obs, room, energy, compute):
     loaded = sum(_number(lot["amount"]) for lot in obs["material_lots"])
     if obs["trades"] or loaded != m["loaded"]:
         return None
-    keeper = m["scope"][-1] == "keeper"
+    keeper = m["scope"][-1] in KEEPERS
     if keeper and m["phase"] in ("refuel", "demand"):
         return _keeper_parent(m, obs, room, energy, compute, loaded)
     caretaker = m["scope"][-1] in RECLAIMERS
@@ -215,13 +217,18 @@ def _service(m, obs, room, energy, compute):
     # above contingency for descent and a paid fuel harvest.
     stabilizing = (keeper and m.get("restores") and _number(entity["condition"]) < 60
                    and energy >= 6 and compute >= 3)
-    if keeper and not stabilizing and not loaded and m["balance"]["energy"] <= KEEPER_LOW:
+    departure = KEEPER_LOW
+    if m["scope"][-1] == "steward":
+        damage = next((item for item in _damaged(obs) if item[1] == node), None)
+        departure = steward.threshold(m, damage, _move(obs, "down", energy), NODE, stabilizing)
+    if keeper and not stabilizing and not loaded and m["balance"]["energy"] <= departure:
         down = _move(obs, "down", energy)
         if down and energy >= down[1]["energy"] + HARVEST_COST["energy"]:
             m["charging"] = True
             return down
         return None
-    damage = next((item for item in _damaged(obs) if item[1] == node), None)
+    if m["scope"][-1] != "steward":
+        damage = next((item for item in _damaged(obs) if item[1] == node), None)
     if not damage:
         return None
     condition, _, cost, available = damage
@@ -247,8 +254,8 @@ def _select(m, obs, room):
     phase = m["phase"]
     service = (role in MAINTAINERS and phase in ("monitoring", "resupply")
                or role in RECLAIMERS and phase in ("demand", "restoring")
-               or role == "keeper" and phase == "refuel")
-    if role == "keeper" or (role == "caretaker" and service):
+               or role in KEEPERS and phase == "refuel")
+    if role in KEEPERS or (role == "caretaker" and service):
         if energy <= CARETAKER_RESERVE:
             return None
         energy -= CARETAKER_RESERVE
@@ -381,10 +388,10 @@ def _advance(m, result, seq):
         if m["scope"][-1] in MAINTAINERS and "node" in m:
             if direction == "down" and _link(after, "up") != m["annex"]:
                 raise ValueError
-            if m["scope"][-1] == "keeper" and m.get("charging"):
+            if m["scope"][-1] in KEEPERS and m.get("charging"):
                 return {"phase": "refuel", "inspection_armed": False}
             if m["scope"][-1] in RECLAIMERS and m.get("restore_quote") and (
-                    m["scope"][-1] == "keeper" or not m.get("restores")):
+                    m["scope"][-1] in KEEPERS or not m.get("restores")):
                 return {"phase": "restoring" if direction == "up" else "demand"}
             return {"phase": "monitoring" if direction == "up" else "resupply"}
         return {"phase": "inside" if direction == "up" else "returned"}
@@ -404,7 +411,7 @@ def _advance(m, result, seq):
         condition = min(50, _number(pending["condition"]))
         node = _one(after["location"]["entities"], entity_id=m["node"])
         if (location != m["annex"] or not node or after["material_lots"]
-                or (not fresh_need(m) if m["scope"][-1] == "keeper" else m.get("restores"))
+                or (not fresh_need(m) if m["scope"][-1] in KEEPERS else m.get("restores"))
                 or args["entity_id"] != m["node"] or not _same(cost, m["restore_quote"])
                 or not _matches(node, entity_type="INFRASTRUCTURE", condition=condition)
                 or not _matches(payloads[1]["set"], unclaimed=False, condition=condition, last_steward_cycle=cycle)
@@ -412,7 +419,7 @@ def _advance(m, result, seq):
             raise ValueError
         record = dict(cycle=cycle, sequence=indices[-1], condition=condition, paid=cost)
         update = dict(phase="monitoring", loaded=0, restores=m.get("restores", 0)+1, restoration=record)
-        if m["scope"][-1] == "keeper":
+        if m["scope"][-1] in KEEPERS:
             update.update(restore_quote=None, restorations=[*m.get("restorations", []),
                           dict(record, abandonment=m["abandonment"], shortage=m["shortage"])][-8:])
         return update
@@ -460,7 +467,7 @@ def _decide(data):
         if data.get("outcome", None) and data["outcome"].get("ok") is True:
             if not previous <= _number(data["outcome"]["observation"]["cycle"]) <= cycle:
                 return _abstain("invalid_receipt", m)
-    if data.get("fuel_outcome") is not None and (role != "keeper" or "pending" in m or data.get("outcome")):
+    if data.get("fuel_outcome") is not None and (role not in KEEPERS or "pending" in m or data.get("outcome")):
         return _abstain("invalid_receipt", m)
     if "pending" in m:
         if data.get("outcome") is None:
@@ -469,13 +476,15 @@ def _decide(data):
         del m["pending"]
     elif data.get("outcome") is not None:
         return _abstain("unmatched_result", m)
-    elif role == "keeper" and not idle_fuel(m, obs, data.get("fuel_outcome")):
+    elif role in KEEPERS and not idle_fuel(m, obs, data.get("fuel_outcome")):
         return _abstain("invalid_receipt", m)
-    if role == "keeper":
+    if role in KEEPERS:
         m["balance"] = balance(obs)
     m["sequence"] = seq
     if role in MAINTAINERS:
         m["cycle"] = cycle
+    if role == "steward" and "node" in m:
+        steward.observe(m, data, KEEPER_LOW)
     if m["phase"] in FINISHED:
         return _abstain(m["phase"], m)
     selected = _select(m, obs, room)
