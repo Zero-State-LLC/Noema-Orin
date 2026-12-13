@@ -15,6 +15,7 @@ PLANS = {
 }
 BLOCKED = {"invalid_input", "scope_conflict", "invalid_receipt", "unmatched_result", "pending", "sdk_mismatch"}
 HISTORY = 16
+RELAY_DELAY = 2
 
 
 def _members(obs):
@@ -37,6 +38,7 @@ def _remember(m, status, sequence, **details):
 
 
 def _workshop(m, obs):
+    m.pop("relay", None)
     link = annex._link(obs, "up")
     if (not link or obs["location"]["room_id"] != m["origin"] or link != m.get("annex", link)):
         _phase(m, "observing")
@@ -48,8 +50,34 @@ def _workshop(m, obs):
     return _abstain("workshop_ready", m)
 
 
-def _opportunity(m, obs, people):
+def _elect(m, obs, people, target, previous):
+    candidates = [p for p in people if p != target["owner"]]
+    winner = candidates[0]
+    if len(candidates) >= 2:
+        primary, backup = candidates[:2]
+        cycle = m["cycle"]
+        pair = dict(target=target, primary=primary, backup=backup)
+        first = cycle
+        if previous is not None and annex._matches(previous, **pair):
+            start, last = _number(previous["first_seen"]), _number(previous["last_seen"])
+            if not start <= last <= cycle:
+                raise ValueError
+            # The reserve needs consecutive observations. A delayed primary
+            # yields conservatively even if its own receipt skipped a cycle.
+            if cycle <= last + 1 or obs["player_id"] == primary:
+                first = start
+        m["relay"] = dict(pair, first_seen=first, last_seen=cycle)
+        if cycle - first >= RELAY_DELAY:
+            winner = backup
+    return dict(sequence=m["sequence"], present=len(people), selected=winner, **target)
+
+
+def _opportunity(m, obs, people, *, builder_only=False):
     actor = obs["player_id"]
+    previous = m.pop("relay", None)
+    if (obs["location"]["room_id"] != m["origin"]
+            or any(edge["direction"] == "up" for edge in obs["location"]["exits"])):
+        return None
     entities = obs["location"]["entities"]
     if len({_id(e["entity_id"]) for e in entities}) != len(entities):
         return None
@@ -57,11 +85,17 @@ def _opportunity(m, obs, people):
     projects = [e for e in entities if annex._matches(e, entity_type="PROJECT", label="annex gantry")]
     target = _visible(obs)
     if target and len(projects) == 1 and not offers:
-        winner = min(p for p in people if p != target["owner"])
-        m["evidence"] = dict(sequence=m["sequence"], present=len(people), project=target["project"],
-                             owner=target["owner"], selected=winner)
-        if actor == winner:
-            return "builder"
+        evidence = _elect(m, obs, people, target, previous)
+        if builder_only:
+            # Legacy v1 selections recorded only owner and project. Bind the
+            # first observed condition without inventing past observations.
+            prior = dict(m["evidence"])
+            prior.setdefault("condition", target["condition"])
+            if not annex._matches(prior, **target):
+                return None
+        m["evidence"] = evidence
+        return "builder" if actor == evidence["selected"] else None
+    if builder_only:
         return None
     if projects or len(offers) != 1:
         return None
@@ -143,6 +177,7 @@ def _decide(data):
             return _workshop(m, obs)
     if role == "builder":
         if active["phase"] == "commissioned":
+            m.pop("relay", None)
             destination = active["annex"]
             _remember(m, "commissioned", data["outcome"]["events"][-1]["sequence"],
                       project=active["project"], annex=destination)
@@ -155,13 +190,11 @@ def _decide(data):
             if decision["reason"] in BLOCKED:
                 return _abstain(decision["reason"], old)
             m["active"] = decision["memory"]
-        elif decision["proposal"]:
-            # Recheck after the harvest receipt. Never dispatch a second
-            # contribution if a lower-ranked candidate is present again.
-            target = _visible(obs)
-            if (not target or target["owner"] != m["evidence"]["owner"]
-                    or target["project"] != m["evidence"]["project"]
-                    or min(p for p in people if p != target["owner"]) != obs["player_id"]):
+        elif current is not None:
+            # The harvest receipt proves cargo only. Keep it even when this
+            # actor is no longer eligible to spend it on the original gantry.
+            eligible = _opportunity(m, obs, people, builder_only=True)
+            if decision["proposal"] and not eligible:
                 del active["pending"]
                 return _abstain("waiting_project", m)
     return dict(decision, memory=m)

@@ -42,10 +42,35 @@ request. Access observation and paid commissioning are separate events.
 Explicit refusal ends this attempt. Missing or inconsistent receipts block
 dispatch. Do not clear scoped memory to bypass an unresolved result.
 
+### Backup selection for a stalled gantry
+
+With two or more eligible non-owners the controller records one optional
+`relay` observation in version 1 memory. It binds the first two ranked IDs
+to the same visible project ID, owner and disclosed condition at the
+original site, with `first_seen` and `last_seen` world cycles. Older version 1
+selections bind their first freshly observed condition on a matching project
+and owner. No earlier elapsed cycles are credited to a backup.
+
+The second resident becomes eligible after seeing that unchanged opportunity
+in cycles N, N+1 and N+2. Repeated polls in one cycle cannot advance the
+deadline. Missing an intermediate cycle, leaving the site, losing a valid
+offer, seeing a different candidate pair, or a changed gantry resets the
+backup's observation period. A departure still immediately promotes the
+first currently visible non-owner. With unchanged ranks, no third candidate
+ages into the job. The normal SDK, resources and receipt checks still apply.
+
+After a paid harvest, the primary yields at the same two-cycle deadline
+even if its own receipt was delayed across the intermediate cycle. Current
+rank and original project evidence are checked again before contribution.
+Any unused paid lot remains with its holder. No reimbursement or disposal
+is proposed. Only the actual commissioning receipt opens the steward goal.
+
 Local ranking is deterministic when observers see the same residents.
-It provides no distributed lock or fairness guarantee. A present but
-incapable first candidate can delay work. Divergent observations can
-lead to competing proposals. The Worker remains responsible for authority,
+It provides no distributed lock or fairness guarantee. The timeout indicates no observed
+project transition. It cannot diagnose a failure or see another actor's
+pending request. If both candidates stall, the project can remain open.
+Different first observations or changing membership can lead to overlapping
+harvests or competing proposals. The Worker remains responsible for authority,
 exclusive project transitions and durable settlement.
 
 From the isolated Orin checkout run
