@@ -26,7 +26,8 @@ def frame():
                location=dict(room_id=ROOM, entities=[machine, cache]),
                messages=[], trades=[], material_lots=[], budgets=dict(energy=76, compute=64, storage=15),
                inventory=[dict(gear, equipped_slot="TOOL_SLOT")], equipment={"TOOL_SLOT": gear},
-               affordances=[repair, harvest], unclaimed_lines=["The generator is unclaimed."])
+               affordances=[repair, harvest, offer("RECHARGE", MACHINE, "generator", kind="primary")],
+               unclaimed_lines=[])
     return dict(ok=True, request_id="obs.1", settled=False, events=[],
                 provenance=dict(player_id=ACTOR), observation=obs)
 
@@ -84,7 +85,7 @@ class TestDiscovery(unittest.TestCase):
             lambda o: o["affordances"][0].update(reason="reserved"),
             lambda o: o["affordances"][1]["requires"].update(energy=True),
             lambda o: o["affordances"].append(o["affordances"][0]),
-            lambda o: o["unclaimed_lines"].clear(),
+            lambda o: o["unclaimed_lines"].append("The generator is unclaimed."),
         ):
             r = frame()
             change(r["observation"])
@@ -166,7 +167,7 @@ class TestDiscovery(unittest.TestCase):
         receipt["observation"]["location"]["entities"][0]["condition"] = 49
         resumed = choose(receipt, memory=held["memory"])
         self.assertEqual(resumed["status"], "ready")
-        self.assertEqual(resumed["opportunities"][0]["goal"], "restore_service")
+        self.assertEqual(resumed["opportunities"][0]["goal"], "prevent_outage")
 
     def test_rank_feasible_before_unverified_then_worst_condition(self):
         receipt = frame()
@@ -180,3 +181,28 @@ class TestDiscovery(unittest.TestCase):
             entities.reverse()
         entities.append(dict(entities[-1], entity_id="entity.duplicate", label="generator"))
         self.assertIsNone(choose(receipt)["proposal"])
+
+    def test_only_a_live_local_generator_is_preventive_work(self):
+        for condition, status in [(24, "blocked"), (25, "ready"), (55, "ready"), (56, "idle")]:
+            r = frame()
+            r["observation"]["location"]["entities"][0]["condition"] = condition
+            self.assertEqual(choose(r)["status"], status)
+        for change in (
+            lambda o: o["affordances"].pop(),
+            lambda o: o["affordances"][-1].update(available=False),
+            lambda o: o["affordances"][-1].update(available=1),
+            lambda o: o["affordances"][-1].update(item_id="cell.x"),
+            lambda o: o["affordances"][-1].update(office_id="office.x"),
+            lambda o: o["affordances"][-1].update(target_id="entity.generator.other"),
+            lambda o: o["affordances"][-1].update(requires={"energy": 1}),
+            lambda o: o["affordances"].append(o["affordances"][-1]),
+            lambda o: o["location"]["entities"][0].update(unclaimed=True),
+            lambda o: o["unclaimed_lines"].append("The generator is unclaimed."),
+        ):
+            initial = frame()
+            memory = choose(initial)["memory"]
+            paid, after = collect(initial)
+            change(initial["observation"])
+            change(after["observation"])
+            self.assertEqual(choose(initial)["status"], "blocked")
+            self.assertEqual(choose(after, memory=memory, outcome=paid)["status"], "blocked")
