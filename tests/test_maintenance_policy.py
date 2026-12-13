@@ -63,6 +63,29 @@ class MaintenanceTests(unittest.TestCase):
                         dict(outcome, events=outcome["events"][1:]), dict(outcome, provenance={"player_id": "other"})):
             self.assertEqual(self.decide(dict(resumed, outcome=invalid))["memory"], first["memory"])
 
+    def test_local_outage_supersedes_old_success_until_checked_again(self):
+        data = packet(90)
+        view = data["observation"]
+        view.update(sequence=48, cycle=12, unclaimed_lines=["The generator is unclaimed."])
+        data["memory"] = dict(scope=["test.hub", "genesis.1", "player.C"], version=1,
+                              sequence=23, origin="room.archive", location="room.archive",
+                              target="entity.gen", site="room.archive", status="restored",
+                              history=[dict(target="entity.gen", sequence=23, cycle=2, after=100)])
+        blocked = self.decide(data)
+        self.assertEqual(blocked["reason"], "unclaimed")
+        self.assertIsNone(blocked["proposal"])
+        self.assertEqual(blocked["memory"]["history"], data["memory"]["history"])
+        self.assertEqual(blocked["memory"]["service_check"]["sequence"], 48)
+        data["memory"] = blocked["memory"]
+        view.update(sequence=49)
+        view["location"]["entities"].append(dict(view["location"]["entities"][0], entity_id="entity.twin"))
+        self.assertEqual(self.decide(data)["reason"], "ambiguous_service")
+        view["location"]["entities"].pop()
+        view.update(sequence=50, unclaimed_lines=[])
+        checked = self.decide(data)
+        self.assertNotIn("service_check", checked["memory"])
+        self.assertEqual(checked["proposal"]["arguments"]["operation"], "REPAIR")
+
     def test_harvest_only_whole_units_after_regeneration(self):
         data = packet(42, False)
         obs = data["observation"]
