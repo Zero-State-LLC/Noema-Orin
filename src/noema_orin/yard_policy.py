@@ -477,9 +477,45 @@ def _history(j, m):
     return True
 
 
+def _service_delta(m, o):
+    """Reconcile the host's single paid Civic handover without rewriting Yard history."""
+    if "service_account" not in m:
+        return 0
+    account, j, g = m["service_account"], m["yard"], m["restart"]
+    world, genesis, actor, _ = m["scope"]
+    seq, cycle = _number(account["sequence"]), _number(account["cycle"])
+    last = j["receipts"][-1]
+    if (
+        not _same(account, dict(
+            actor=actor, world_id=world, genesis_id=genesis, tool=g["tool"],
+            sequence=seq, cycle=cycle, prior_wear=3, wear=3, spent=9, received=11,
+        ))
+        or not _matches(last, op="MOVE", room=m["origin"])
+        or not _number(last["sequence"]) < seq <= o["sequence"]
+        or not _number(last["cycle"]) < cycle <= o["cycle"]
+        or not _matches(j, role="architect", phase="complete", room=m["origin"],
+                        tool=g["tool"], harvests=2, draws=3, loaded=0)
+        or "pending" in j
+        or _number(j["balance"]["energy"]) != 80
+    ):
+        raise ValueError
+    condition = _number(g["condition"]) - 3 * j["harvests"] - account["prior_wear"] - account["wear"]
+    tool = dict(item_id=g["tool"], archetype_id=foundry.RECIPE, condition=condition)
+    item, = o["inventory"]
+    if (
+        not 0 < _number(j["condition"]) == condition
+        or not _matches(o["equipment"]["TOOL_SLOT"], **tool)
+        or not _matches(item, equipped_slot="TOOL_SLOT", **tool)
+    ):
+        raise ValueError
+    return account["received"] - account["spent"]
+
+
 def _decide(data):
     saved = data.get("memory") or {}
     if "yard" not in saved:
+        if "service_account" in saved:
+            raise ValueError
         return _begin(data)
     scope, seq, room = observation_key(data)
     o = data["observation"]
@@ -512,7 +548,10 @@ def _decide(data):
         or _number(j["harvests"]) > 2
     ):
         return _abstain("scope_conflict", saved)
+    delta = _service_delta(m, o)
     fuel = data.get("fuel_outcome")
+    if delta and fuel is not None:
+        raise ValueError
     if "pending" in j:
         if data.get("outcome") is None:
             return _abstain("pending", saved)
@@ -543,7 +582,7 @@ def _decide(data):
         )
     j.update(sequence=seq, cycle=cycle, balance=balance(o), loaded=grid._cargo(o))
     m.update(sequence=seq, cycle=cycle)
-    if j["initial"]["energy"] - j["spent"] + j["fuel_energy"] + j["gained"] != j["balance"]["energy"]:
+    if j["initial"]["energy"] - j["spent"] + j["fuel_energy"] + j["gained"] + delta != j["balance"]["energy"]:
         raise ValueError
     return _plan(m, o)
 

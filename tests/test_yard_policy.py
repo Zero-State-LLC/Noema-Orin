@@ -191,6 +191,60 @@ class Yard(unittest.TestCase):
         )
         return p
 
+    def test_closed_yard_reconciles_one_host_bound_civic_account(self):
+        p = self._charge()
+        m, o = p["memory"], p["observation"]
+        j = m["yard"]
+        o.update(sequence=501, cycle=102, location=dict(room_id=ROOM))
+        o["budgets"]["energy"] = 80
+        gear = o["equipment"]["TOOL_SLOT"]
+        gear["condition"] -= 12  # two yard pulls, one return pull, one Civic pull
+        o["inventory"] = [dict(gear, equipped_slot="TOOL_SLOT")]
+        j.update(phase="complete", room=ROOM, condition=gear["condition"], draws=3,
+                 spent=13, gained=11, balance=balance(o))
+        j["receipts"].extend([
+            dict(op="RECHARGE", sequence=331, cycle=63, gained=3),
+            dict(op="MOVE", sequence=333, cycle=64, room=ROOM),
+        ])
+        world, genesis, actor, _ = m["scope"]
+        m["service_account"] = dict(
+            actor=actor, world_id=world, genesis_id=genesis, tool=j["tool"],
+            sequence=500, cycle=101, prior_wear=3, wear=3, spent=9, received=11,
+        )
+        saved = deepcopy(p)
+        a = decide(p)
+        self.assertEqual(a["reason"], "yard_complete")
+        self.assertEqual(p, saved)
+        self.assertEqual(a["memory"]["service_account"], m["service_account"])
+        self.assertEqual(a["memory"]["yard"]["receipts"], j["receipts"])
+        self.assertEqual(decide(dict(p, memory=a["memory"])), a)
+        for patch in (dict(actor="foreign"), dict(world_id="other"), dict(genesis_id="old"),
+                      dict(tool="other"), dict(sequence=502), dict(sequence=333), dict(cycle=103),
+                      dict(cycle=64), dict(wear=3.0), dict(prior_wear=0), dict(spent=8, received=10),
+                      dict(received=12), dict(extra=True)):
+            q = deepcopy(p)
+            q["memory"]["service_account"].update(patch)
+            self.assertEqual(decide(q)["reason"], "invalid_input", patch)
+        for case in ("missing", "gear", "inventory", "wear", "energy", "double", "open"):
+            q = deepcopy(p)
+            k = q["memory"]["yard"]
+            if case == "missing":
+                q["memory"].pop("service_account")
+            elif case == "gear":
+                q["observation"]["equipment"]["TOOL_SLOT"]["condition"] += 1
+            elif case == "inventory":
+                q["observation"]["inventory"][0]["item_id"] = "foreign"
+            elif case == "wear":
+                k["condition"] += 3
+            elif case == "energy":
+                q["observation"]["budgets"]["energy"] -= 1
+            elif case == "double":
+                k["gained"] += 11
+                k["spent"] += 9
+            else:
+                k["phase"] = "charging"
+            self.assertEqual(decide(q)["reason"], "invalid_input", case)
+
     def test_return_price_requires_exact_capped_third_draw(self):
         p = self._charge()
         early = deepcopy(p)
