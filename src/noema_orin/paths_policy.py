@@ -24,7 +24,7 @@ def _personal(a):
     return a and a.get("available") is True and "acting_for" not in a and "office_id" not in a
 
 
-def _observe(j, o):
+def _observe_links(j, o):
     room = j["room"]
     links = {}
     edges = o["location"]["exits"]
@@ -49,6 +49,11 @@ def _observe(j, o):
         ):
             links[target] = dict(direction=d, energy=cost["energy"])
     j["rooms"][room] = dict(sequence=o["sequence"], exits=links)
+
+
+def _observe(j, o):
+    _observe_links(j, o)
+    room = j["room"]
     if room == j["home"]:
         return
     sources = {}
@@ -169,12 +174,12 @@ def _begin(data):
     return _continue(m, data["observation"])
 
 
-def _continue(m, o):
+def _continue(m, o, *, observe=_observe):
     j = m["paths"]
     room = j["room"]
     if balance(o) != j["balance"] or j["balance"]["cargo"]:
         raise ValueError
-    _observe(j, o)
+    observe(j, o)
     links = j["rooms"][room]["exits"]
     for source, destination in j.get("blocked", []):
         if source == room:
