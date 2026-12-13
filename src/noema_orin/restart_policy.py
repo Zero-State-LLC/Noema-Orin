@@ -66,7 +66,7 @@ def _owner(m, g):
     )
 
 
-def _begin(data):
+def _begin(data, flags):
     base = provision_policy.decide(data)
     if base["reason"] not in ("exchange_sold", "provision_complete"):
         return base
@@ -127,6 +127,8 @@ def _begin(data):
         g.update(phase="gathering", message_id=_id(msg["message_id"]), delivered=msg["delivered_cycle"])
         if not _owner(m, g):
             return base
+    if flags:
+        g["flags"] = flags
     m["restart"] = g
     return _plan(m, o)
 
@@ -142,7 +144,13 @@ def _issue(m, o, op, args, cost, **extra):
         to_observation(o),
         ClientPolicy(allowed_actions=[op]),
     )
-    cmd = {"MESSAGE": "MESSAGE", "HARVEST": "COMMIT", "RESTORE": "BUILD", "RECHARGE": "RECHARGE"}[op]
+    cmd = {
+        "MESSAGE": "MESSAGE",
+        "HARVEST": "COMMIT",
+        "RESTORE": "BUILD",
+        "REPAIR": "COMMIT",
+        "RECHARGE": "RECHARGE",
+    }[op]
     wire = dict(command=cmd, arguments=args if cmd == op else dict(args, operation=op))
     if validated.command != cmd or not _same(validated.arguments, wire["arguments"]):
         raise ValueError
@@ -203,14 +211,25 @@ def _gather(m, o, machine):
     return _issue(m, o, op, args, price, **extra)
 
 
+def _limits(g):
+    if g["side"] == "buyer" and g.get("flags", {}).get("extend_draws"):
+        return 6, 18
+    return 4, 12
+
+
+def _preventive(g):
+    return g["side"] == "seller" and g.get("flags", {}).get("preventive_repair", False)
+
+
 def _authorized(g, m):
     # Authority comes from the personal history and current offer. A request
     # only suggests work. A paid delivery or restore must precede any draw.
     rows = g["receipts"]
     if (
-        len(rows) > 12
-        or _number(g["draws"]) > 4
-        or _number(g["harvests"]) > 2
+        len(rows) > (14 if _preventive(g) else 12)
+        or _number(g["draws"]) > _limits(g)[0]
+        or _number(g["harvests"]) > (3 if _preventive(g) else 2)
+        or sum(r["op"] == "REPAIR" for r in rows) > int(_preventive(g))
         or sum(r["op"] == "HARVEST" for r in rows) != g["harvests"]
         or sum(r["op"] == "RECHARGE" for r in rows) != g["draws"]
         or sum(r["op"] == "WAIT_FUEL" for r in rows) != g["fuel_units"]
@@ -245,9 +264,112 @@ def _authorized(g, m):
     if g["phase"] == "gathering":
         return not g["draws"] and not any(r["op"] == "RESTORE" for r in rows)
     return g["phase"] == "deferred" or (
-        g["phase"] in {"charging", "complete"}
+        (
+            g["phase"] in {"charging", "complete"}
+            or _preventive(g)
+            and g["phase"] in {"monitoring", "repairing", "refueling"}
+        )
         and _one(rows, op="RESTORE", generator=g["generator"], cost=grid.PRICE, cycle=g["online"])
     )
+
+
+def _maintain(m, o, machine):
+    """Infer aggregate external usage without claiming who drew the power."""
+    g = m["restart"]
+    if g["phase"] == "refueling":
+        if not _one(g["receipts"], op="REPAIR", generator=g["generator"], cost=grid.REPAIR):
+            raise ValueError
+        if not g["loaded"]:
+            if g["balance"]["energy"] < grid.RESERVE:
+                return _stop(m, "reserve_shortfall")
+            g.update(phase="complete")
+            return _abstain("restart_complete", m)
+        if g["cycle"] - g["online"] >= 16:
+            return _stop(m, "fuel_timeout")
+        return _abstain("restart_wait", m)
+    if (
+        g["cycle"] - g["online"] >= 12
+        or not isinstance(o["unclaimed_lines"], list)
+        or NOTICE in o["unclaimed_lines"]
+    ):
+        return _stop(m, "service_ended")
+    target = g["generator"]
+    restored = _one(g["receipts"], op="RESTORE", generator=target, cost=grid.PRICE, cycle=g["online"])
+    draws = [r for r in g["receipts"] if _matches(r, op="RECHARGE", generator=target, gained=4)]
+    if (
+        not restored
+        or g["draws"] != 2
+        or len(draws) != 2
+        or not _number(restored["sequence"])
+        < _number(draws[0]["sequence"])
+        < _number(draws[1]["sequence"])
+        <= g["sequence"]
+        or any(r["op"] == "REPAIR" for r in g["receipts"])
+        or not machine["condition"]
+        <= _number(draws[1]["condition"])
+        <= _number(draws[0]["condition"]) - 2
+        or _number(draws[0]["condition"]) > _number(restored["condition"]) - 2
+    ):
+        return _stop(m, "usage_unverified")
+    condition = machine["condition"]
+    external = _number(restored["condition"]) - 2 * len(draws) - condition
+    if condition > 38 or external < 8:
+        if g["phase"] == "repairing":
+            return _stop(m, "need_changed")
+        g.update(phase="monitoring")
+        return _abstain("restart_wait", m)
+    offer = _one(
+        o["affordances"],
+        action="REPAIR",
+        verb="COMMIT",
+        operation="REPAIR",
+        target_id=target,
+        target_label="generator",
+    )
+    if (
+        machine.get("repairable") is not True
+        or not _personal(offer)
+        or not _same(offer["requires"], grid.REPAIR)
+    ):
+        return _stop(m, "no_repair_terms")
+    if g["phase"] == "repairing":
+        if (
+            g["harvests"] != 3
+            or g["loaded"] != 3
+            or offer["available"] is not True
+            or not _matches(g["receipts"][-1], op="HARVEST", received=3)
+            or not _number(g["usage"]["sequence"])
+            < _number(g["receipts"][-1]["sequence"])
+            <= g["sequence"]
+            or not condition <= g["usage"]["condition"] <= 38
+        ):
+            return _stop(m, "repair_changed")
+        return _issue(m, o, "REPAIR", dict(entity_id=target), grid.REPAIR, condition=condition)
+    if (
+        g["harvests"] != 2
+        or g["loaded"]
+        or g["condition"] <= 3
+        or g["balance"]["free"] < 3
+        or _number(o["budgets"]["compute"]) < 3
+        or g["balance"]["energy"] < grid.RESERVE
+        or not _matches(offer, available=False, reason="You do not have materials in hold.")
+    ):
+        return _stop(m, "repair_capacity")
+    harvest = foundry.harvest(g, o, "apply")
+    if not harvest:
+        return _stop(m, "no_repair_material")
+    g.update(
+        phase="repairing",
+        usage=dict(
+            sequence=g["sequence"],
+            cycle=g["cycle"],
+            condition=condition,
+            own_draws=len(draws),
+            external_wear=external,
+        ),
+    )
+    op, args, cost, extra = harvest
+    return _issue(m, o, op, args, cost, **extra)
 
 
 def _plan(m, o):
@@ -274,6 +396,12 @@ def _plan(m, o):
         return _issue(m, o, "MESSAGE", dict(recipient_id=g["peer"], text=ASK + g["trade_id"]), FEE)
     if g["phase"] == "gathering":
         return _gather(m, o, machine)
+    if _preventive(g) and (
+        g["phase"] in {"monitoring", "repairing", "refueling"}
+        or g["balance"]["energy"] >= grid.RESERVE
+        and not g["loaded"]
+    ):
+        return _maintain(m, o, machine)
     if g["balance"]["energy"] >= grid.RESERVE:
         g.update(phase="complete")
         return _abstain("restart_complete", m)
@@ -291,7 +419,8 @@ def _plan(m, o):
         ):
             return _abstain("restart_wait", m)
         g.update(phase="charging", online=g["cycle"])
-    if g["draws"] >= 4 or g["cycle"] - g["online"] >= 12 or NOTICE in o["unclaimed_lines"]:
+    draws, window = _limits(g)
+    if g["draws"] >= draws or g["cycle"] - g["online"] >= window or NOTICE in o["unclaimed_lines"]:
         return _stop(m, "service_ended")
     if not g["loaded"]:
         offer = grid._select(g, o, grid.Limits())
@@ -306,8 +435,19 @@ def _plan(m, o):
 def _settle(g, r, seq, cycle):
     p = g["pending"]
     op = p["op"]
-    if op in ("HARVEST", "RECHARGE") or r["ok"] is False:
+    if op in ("HARVEST", "RECHARGE", "REPAIR") or r["ok"] is False:
+        if op == "REPAIR" and (
+            not _preventive(g)
+            or g["phase"] != "repairing"
+            or not _same(p["cost"], grid.REPAIR)
+            or p["args"]["entity_id"] != g["generator"]
+            or g["loaded"] != 3
+            or g["harvests"] != 3
+        ):
+            raise ValueError
         grid._verify(g, r, seq, cycle)
+        if op == "REPAIR" and r["ok"] is True:
+            g.update(phase="refueling")
         return
     actor = g["scope"][2]
     after = r["observation"]
@@ -377,10 +517,10 @@ def _settle(g, r, seq, cycle):
     del g["pending"]
 
 
-def _decide(data):
+def _decide(data, flags):
     saved = data.get("memory") or {}
     if "restart" not in saved:
-        return _begin(data)
+        return _begin(data, flags)
     scope, seq, room = observation_key(data)
     m = deepcopy(saved)
     o, g = data["observation"], m["restart"]
@@ -400,6 +540,7 @@ def _decide(data):
         or not _matches(
             x, scope=g["scope"], room=room, peer=g["peer"], trade_id=g["trade_id"], side=g["side"]
         )
+        or not _same(g.get("flags", {}), flags)
         or not _authorized(g, m)
     ):
         return _abstain("scope_conflict", saved)
@@ -446,9 +587,16 @@ def _decide(data):
     return _plan(m, o)
 
 
-def decide(data):
+def decide(data, *, extend_draws=False, preventive_repair=False):
     try:
-        return _decide(data)
+        if type(extend_draws) is not bool or type(preventive_repair) is not bool:
+            raise ValueError
+        flags = (
+            dict(extend_draws=extend_draws, preventive_repair=preventive_repair)
+            if extend_draws or preventive_repair
+            else {}
+        )
+        return _decide(data, flags)
     except (
         KeyError,
         ValueError,
