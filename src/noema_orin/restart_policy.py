@@ -133,6 +133,11 @@ def _begin(data, flags):
     return _plan(m, o)
 
 
+def _request_id(g, wire):
+    key = json.dumps([g["scope"], g["trade_id"], g["sequence"], wire], sort_keys=True).encode()
+    return "restart." + hashlib.sha256(key).hexdigest()[:32]
+
+
 def _issue(m, o, op, args, cost, **extra):
     g = m["restart"]
     before = {k: _number(o["budgets"][k]) for k in ("energy", "compute", "storage")}
@@ -154,8 +159,7 @@ def _issue(m, o, op, args, cost, **extra):
     wire = dict(command=cmd, arguments=args if cmd == op else dict(args, operation=op))
     if validated.command != cmd or not _same(validated.arguments, wire["arguments"]):
         raise ValueError
-    key = json.dumps([g["scope"], g["trade_id"], g["sequence"], wire], sort_keys=True).encode()
-    rid = "restart." + hashlib.sha256(key).hexdigest()[:32]
+    rid = _request_id(g, wire)
     g["pending"] = dict(
         id=rid,
         op=op,
