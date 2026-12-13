@@ -8,15 +8,15 @@ if importlib.util.find_spec("noema_client") is None:
     raise unittest.SkipTest("requires SDK")
 
 if __package__:
-    from .test_peer_policy import delivered, draw, tick, QUOTE, policy as peer, FOUNDER
+    from .test_peer_policy import delivered, steward, draw, tick, QUOTE, policy as peer, FOUNDER
     from .test_continuity_policy import ready
     from .test_care_policy import settle as receipt, PRICE
 else:
-    from test_peer_policy import delivered, draw, tick, QUOTE, policy as peer, FOUNDER
+    from test_peer_policy import delivered, steward, draw, tick, QUOTE, policy as peer, FOUNDER
     from test_continuity_policy import ready
     from test_care_policy import settle as receipt, PRICE
 
-from noema_orin import reserve_care_policy as policy, cue_policy
+from noema_orin import reserve_care_policy as policy, cue_policy, adaptive_policy
 
 CACHE = "entity.salvage-cache"
 
@@ -26,7 +26,7 @@ def settle(p, action, *fields):
     p["outcome"]["provenance"]["player_id"] = FOUNDER
 
 
-def resident(extra_shortfall=0):
+def resident(extra_shortfall=0, missed=False):
     p = delivered()
     # A shorter prior refuelling history leaves this founder at 31 before the four personal draws.
     m, o = p["memory"], p["observation"]
@@ -37,16 +37,17 @@ def resident(extra_shortfall=0):
         del j["receipts"][-extra_shortfall:], j["burns"][-3*extra_shortfall:]
         j.update(harvests=18-extra_shortfall, condition=37+3*extra_shortfall, spent=99-extra_shortfall,
                  fuel_units=42-3*extra_shortfall, fuel_energy=84-6*extra_shortfall)
-    energy = 31-5*extra_shortfall
+    energy = 30 if missed else 31-5*extra_shortfall
     for b in (j["balance"], m["peer"]["initial"], m["peer"]["balance"]):
         b["energy"] = energy
     m["peer"]["pending"]["before"]["energy"] = energy
     for obs in (o, p["outcome"]["observation"]):
         obs["budgets"]["energy"] = energy
         obs["equipment"]["TOOL_SLOT"]["condition"] = j["condition"]
-    o.update(unclaimed_lines=[], affordances=[QUOTE])
-    o["location"]["entities"][0]["condition"] = 79
-    for _ in range(4):
+    if not missed:
+        o.update(unclaimed_lines=[], affordances=[QUOTE])
+        o["location"]["entities"][0]["condition"] = 79
+    for _ in range(0 if missed else 4):
         p = draw(p, peer.decide(p))
         p = tick(dict(p, memory=peer.decide(p)["memory"], outcome=None), 3)
     o = p["observation"]
@@ -129,6 +130,101 @@ def burn(p):
     settle(p, dict(memory=p["memory"], request_id=f'wait.{o["cycle"]}'), ("WAIT", dict(player_id=FOUNDER, cycles=1)),
            ("BUDGET_CONSUMED", dict(player_id=FOUNDER, reason="WAIT_FUEL", cost_paid=dict(storage=1), energy_gained=2)))
     p["fuel_outcome"] = p.pop("outcome")
+
+
+class MissedService(unittest.TestCase):
+    def expired(self):
+        p = resident(missed=True)
+        self.assertEqual(step(p)["reason"], "peer_waiting")
+        self.assertEqual(step(p, 15)["reason"], "peer_waiting")
+        self.assertEqual(step(p, 1)["reason"], "reserve_care_watch")
+        return p
+
+    def test_owner_waits_without_harvesting_and_respects_original_deadline(self):
+        for delay in (2, 4):
+            p = steward()
+            o = p["observation"]
+            offers = o["affordances"]
+            o["affordances"] = [a for a in offers if a.get("operation") != "RESTORE"]
+            for i in range(delay):
+                a = step(p, int(i > 0))
+                self.assertEqual(a["reason"], "call_wait")
+                self.assertEqual(a["memory"]["call"]["loaded"], 0)
+            o["affordances"] = offers
+            a = step(p, 1)
+            if delay == 2:
+                self.assertEqual(a["proposal"]["arguments"]["operation"], "HARVEST")
+            else:
+                self.assertEqual(a["memory"]["call"]["stop"], "terms_changed")
+                self.assertIsNone(step(p, 1)["proposal"])
+
+    def test_rejects_stale_handoff_and_partial_recharge(self):
+        p = resident(missed=True)
+        step(p)
+        self.assertEqual(step(p, 17)["reason"], "peer_deferred")
+        self.assertNotIn("reserve_care", p["memory"])
+        p = resident(missed=True)
+        o = p["observation"]
+        o.update(unclaimed_lines=[], affordances=[QUOTE])
+        o["location"]["entities"][0]["condition"] = 79
+        p = draw(p, step(p))
+        step(p)
+        p["observation"]["unclaimed_lines"] = ["The generator is unclaimed."]
+        p["observation"]["affordances"] = ready()["observation"]["affordances"]
+        self.assertEqual(step(p, 16)["reason"], "peer_deferred")
+        self.assertNotIn("reserve_care", p["memory"])
+
+    def test_rejects_replayed_fuel_and_missing_stock_evidence(self):
+        p = self.expired()
+        self.assertIsNone(step(p)["proposal"])
+        p["observation"]["location"]["entities"][1]["stock_amount"] = 29
+        self.assertIsNone(step(p, 1)["proposal"])
+        p = self.expired()
+        load(p, step(p, 1))
+        step(p)
+        burn(p)
+        replay = deepcopy(p["fuel_outcome"])
+        step(p)
+        p["fuel_outcome"] = replay
+        self.assertEqual(step(p)["reason"], "invalid_input")
+        self.assertEqual(p["memory"]["reserve_care"]["fuel_units"], 1)
+
+    def test_missed_call_recovers_without_requesting_more_service(self):
+        p = self.expired()
+        prior = deepcopy(p["memory"]["peer"])
+        for _ in range(2):
+            a = step(p, 1)
+            load(p, a)
+            self.assertEqual(step(p)["reason"], "reserve_care_burn")
+            for _ in range(3):
+                burn(p)
+                self.assertIsNone(step(p)["proposal"])
+        j = p["memory"]["reserve_care"]
+        self.assertEqual((j["mode"], j["phase"], j["harvests"], j["balance"]["energy"]),
+                         ("missed_service", "complete", 2, 40))
+        self.assertEqual((len(j["burns"]), j["loaded"], j["spent"]), (6, 0, 2))
+        self.assertEqual(p["memory"]["peer"], prior)
+        self.assertNotIn("adaptive", adaptive_policy.decide(p)["memory"])
+        self.assertIsNone(step(p, 1)["proposal"])
+
+    def test_recovery_stops_for_changed_outage_invalid_history_or_timeout(self):
+        for case in ("history", "released", "represented", "deadline", "refused"):
+            p = self.expired()
+            if case == "history":
+                p["memory"]["peer"]["stop"] = "refused"
+            elif case == "released":
+                p["observation"]["unclaimed_lines"] = []
+            elif case == "represented":
+                for a in p["observation"]["affordances"]:
+                    a["acting_for"] = "org.other"
+            elif case == "refused":
+                a = step(p, 1)
+                p["outcome"] = dict(ok=False, settled=False, events=[], request_id=a["request_id"],
+                                    provenance=dict(player_id=FOUNDER))
+            a = step(p, 32 if case == "deadline" else 1)
+            self.assertIsNone(a["proposal"], case)
+            if case in ("deadline", "refused", "released"):
+                self.assertEqual(a["memory"]["reserve_care"]["phase"], "deferred", case)
 
 
 class Reserve(unittest.TestCase):

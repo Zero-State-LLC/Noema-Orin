@@ -10,6 +10,8 @@ from .construction_policy import _abstain, _id, _number, observation_key, run_st
 from .keeper import balance
 
 LIMIT = 5
+MISSED = "missed_service"
+MISSED_LIMIT, MISSED_TARGET, MISSED_WINDOW = 2, 40, 32
 FLOOR = 20
 MIN_CACHE, MIN_SOURCE = 30, 6
 PRICE = dict(energy=1, compute=1)
@@ -18,6 +20,14 @@ PRICE = dict(energy=1, compute=1)
 def _outage(o, generator):
     machine = peer.restart._generator(o)
     return machine and machine["entity_id"] == generator and peer.restart._abandoned(o)
+
+
+def _missed(g):
+    return (_matches(g, phase="deferred", stop="expired", draws=0, gained=0)
+            and len(g["receipts"]) == 1 and "pending" not in g
+            and g["cycle"] == g["started"] + peer.WINDOW + 1
+            and g["sequence"] > g["receipts"][0]["sequence"]
+            and g["balance"]["energy"] == 30)
 
 
 def _begin(base, o):
@@ -34,6 +44,8 @@ def _begin(base, o):
         loaded=0, spent=0, harvests=0, fuel_units=0, fuel_energy=0, last_fuel_id=old["last_fuel_id"],
         receipts=[], burns=[], signals=[],
     )
+    if _missed(g):
+        m["reserve_care"]["mode"] = MISSED
     return _continue(dict(memory=m, observation=o, role="resident", world_id=m["scope"][0], genesis_id=m["scope"][1]))
 
 
@@ -41,8 +53,15 @@ def _history(m, j):
     g, old = m["peer"], m["continuity"]
     # Peer evidence stays frozen at handoff while the top-level observation cursor advances.
     peer._history(dict(m, cycle=g["cycle"], sequence=g["sequence"]), g)
+    if "mode" in j:
+        if (j["mode"] != MISSED or not _missed(g) or "care" in j or j["room"] != m["origin"]
+                or j["harvests"] > MISSED_LIMIT or j["balance"]["energy"] > MISSED_TARGET
+                or j["phase"] == "complete" and (j["balance"]["energy"] != MISSED_TARGET or j["loaded"])
+                or any(r["cycle"] >= j["started"] + MISSED_WINDOW for r in j["receipts"])):
+            raise ValueError
+    elif g["phase"] != "complete" or g["draws"] != peer.owner.MAX_DRAWS:
+        raise ValueError
     if (any("pending" in m[k] for k in ("continuity", "peer", "mutual", "replenish"))
-            or g["phase"] != "complete" or g["draws"] != peer.owner.MAX_DRAWS
             or not _matches(j, scope=m["scope"], home=m["origin"], annex=m["annex"], node=old["node"], tool=old["tool"],
                             initial=g["balance"]["energy"], generator=g["generator"], started=g["cycle"],
                             start_sequence=g["sequence"], cycle=m["cycle"], sequence=m["sequence"], signals=[])
@@ -81,6 +100,10 @@ def _history(m, j):
 
 def _settle(m, j, data, seq, room, cycle):
     p = j.get("pending", {})
+    if j.get("mode") == MISSED and p:
+        if (p.get("purpose") != "fuel_top_up" or j["harvests"] >= MISSED_LIMIT
+                or j["cycle"] >= j["started"] + MISSED_WINDOW or j["balance"]["energy"] > MISSED_TARGET-5):
+            raise ValueError
     data, _ = care._reconcile(j, data, seq, cycle)
     pull = p.get("purpose") == "fuel_top_up"
     if p and not pull and p.get("purpose") != care.PURPOSE:
@@ -114,17 +137,25 @@ def _settle(m, j, data, seq, room, cycle):
     _history(m, j)
     if j["phase"] == "burn":
         if j["loaded"]:
+            if j.get("mode") == MISSED:
+                return _abstain("reserve_care_burn", m)
             fresh = pull and j["receipts"][-1]["cycle"] == cycle
             return care._plan(m, j, data["observation"], paid_pull=fresh) or _abstain("reserve_care_burn", m)
         j["phase"] = "watch"
 
 
 def _plan(m, j, o):
+    missed = j.get("mode") == MISSED
     energy = j["balance"]["energy"]
     if j["phase"] == "watch":
         if j["room"] != j["home"] or j["loaded"]:
             raise ValueError
-        if energy >= continuity.TARGET:
+        if missed and energy == MISSED_TARGET:
+            j["phase"] = "complete"
+        elif missed and (j["harvests"] >= MISSED_LIMIT or energy > MISSED_TARGET-5
+                         or j["cycle"] >= j["started"] + MISSED_WINDOW):
+            j.update(phase="deferred", stop="reserve_limit")
+        elif energy >= continuity.TARGET:
             j["phase"] = "complete"
         elif j["harvests"] >= LIMIT or energy < FLOOR or j["condition"] <= 3:
             j.update(phase="deferred", stop="reserve_limit")
@@ -140,7 +171,7 @@ def _plan(m, j, o):
             and j.get("plateau", {}).get("stable") and _number(o["budgets"]["compute"]) >= 1):
         quote = _one(o["affordances"], action="HARVEST", verb="COMMIT", operation="HARVEST", target_id=service.CACHE)
         if (peer.restart._personal(quote) and _matches(quote, available=True, requires=PRICE)
-                and ("care" in j or j["condition"]-3 > care.WEAR or
+                and (missed or "care" in j or j["condition"]-3 > care.WEAR or
                      (_number(o["budgets"]["compute"]) >= 2 and service._route(j, o, "up", j["annex"])))):
             action = continuity._reserve(dict(replenish=j), o)
             if action:
@@ -168,7 +199,9 @@ def decide(data, *, floor=False, watch=False):
         if "reserve_care" in (data.get("memory") or {}):
             return _continue(data)
         base = cue.decide(data, floor=floor, watch=watch)
-        if base["reason"] == "peer_complete" and data["observation"]["player_id"] == peer.FOUNDER:
+        if (data["observation"]["player_id"] == peer.FOUNDER
+                and (base["reason"] == "peer_complete"
+                     or base["reason"] == "peer_deferred" and _missed(base["memory"]["peer"]))):
             return _begin(base, data["observation"])
         return base
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, NoemaError, RecursionError, OverflowError):
