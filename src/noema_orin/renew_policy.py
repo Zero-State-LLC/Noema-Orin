@@ -86,21 +86,23 @@ def _renew(m, o, previous, *, credit=0):
     return choice if choice["reason"] == "call_harvest" else None
 
 
-def _decide(data, floor, watch, *, credits=None):
+def _decide(data, floor, watch, *, credits=None, peer=None):
     saved = data.get("memory") or {}
     if "call" not in saved:
         if "call_history" in saved:
             raise ValueError
-        result = call.decide(data, floor=floor, watch=watch)
+        result = call._decide(data, floor, watch, peer=peer)
         memory = result.get("memory") or {}
         if "call" in memory:
             memory["call"]["visit"] = 1
             memory["call_history"] = []
         return result
+    if peer and (saved["call_history"] or saved["call"]["visit"] != 1):
+        raise ValueError
     previous = _chain(saved, credits=credits)
     credit = credits(saved["call"]) if credits else 0
-    result = call._decide(data, floor, watch, previous=previous, visit=saved["call"]["visit"], credit=credit)
-    if result["reason"] != "call_complete" or saved["call"]["phase"] != "complete":
+    result = call._decide(data, floor, watch, previous=previous, visit=saved["call"]["visit"], credit=credit, peer=peer)
+    if peer or result["reason"] != "call_complete" or saved["call"]["phase"] != "complete":
         return result
     return _renew(result["memory"], data["observation"], previous, credit=credit) or result
 
