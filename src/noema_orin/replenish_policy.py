@@ -158,19 +158,19 @@ def _fixed_signal(j, stock, source):
                   and 22 <= stock < 23 and not j["loaded"])
 
 
-def _plan(m, o, stock_signal=None):
+def _plan(m, o, stock_signal=None, *, limit=LIMIT):
     j = m["replenish"]
     phase = j["phase"]
     if phase in ("complete", "deferred", "stranded"):
         return _abstain("replenish_" + phase, m)
-    if phase == "watch" and len(j["signals"]) >= LIMIT:
+    if phase == "watch" and len(j["signals"]) >= limit:
         return _abstain("replenish_complete", m)
     if phase in ("watch", "recover"):
         stock, source = _stock(o, CACHE), _stock(o, SOURCE)
         full, signal = (stock_signal or _fixed_signal)(j, stock, source)
         if phase == "recover" and full:
             j["signals"][-1]["recovered"] = j["cycle"]
-            j["phase"] = "complete" if len(j["signals"]) >= LIMIT else "watch"
+            j["phase"] = "complete" if len(j["signals"]) >= limit else "watch"
         if phase != "watch" or not signal:
             return _abstain("replenish_" + j["phase"], m)
         pull = foundry.harvest(j, o, "apply")
@@ -220,6 +220,12 @@ def _decide(data, *, observer=False, stock_signal=None):
             or seq < _number(j["sequence"]) or cycle < _number(j["cycle"])
             or len(j["signals"]) > LIMIT or len(j["receipts"]) > 6*LIMIT):
         return _abstain("scope_conflict", data["memory"])
+    held = _reconcile_turn(m, j, data, seq, room, cycle)
+    return held or _plan(m, o, stock_signal)
+
+
+def _reconcile_turn(m, j, data, seq, room, cycle):
+    o = data["observation"]
     fuel = data.get("fuel_outcome")
     if "pending" in j:
         if data.get("outcome") is None:
@@ -238,7 +244,6 @@ def _decide(data, *, observer=False, stock_signal=None):
         raise ValueError
     j.update(sequence=seq, cycle=cycle, balance=balance(o))
     m.update(sequence=seq, cycle=cycle)
-    return _plan(m, o, stock_signal)
 
 
 def decide(data):
