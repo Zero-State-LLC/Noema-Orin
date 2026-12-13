@@ -21,6 +21,7 @@ SOURCE = "entity.production-node-ewm"
 RESTORE = dict(energy=7, compute=3, storage=2, influence=0)
 REPAIR = dict(energy=3, compute=2)
 LIMIT = 3
+DEPARTURE_ENERGY = 30
 
 
 def _start(data, stock_signal=None):
@@ -174,7 +175,7 @@ def _plan(m, o, stock_signal=None, *, limit=LIMIT):
         if phase != "watch" or not signal:
             return _abstain("replenish_" + j["phase"], m)
         pull = foundry.harvest(j, o, "apply")
-        if (j["balance"]["energy"] < 30 or j["balance"]["free"] < 3 or j["condition"] <= 3
+        if (j["balance"]["energy"] < DEPARTURE_ENERGY or j["balance"]["free"] < 3 or j["condition"] <= 3
                 or _number(o["budgets"]["compute"]) < 8 or not pull or pull[1]["entity_id"] != SOURCE
                 or not _route(j, o, "up", j["annex"])):
             return _abstain("replenish_withheld", m)

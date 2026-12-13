@@ -51,6 +51,36 @@ def tick(p):
 
 
 class Continuity(unittest.TestCase):
+    def test_reserve_mode_is_host_controlled(self):
+        for floor in (True, False):
+            p = ready()
+            p["floor"] = not floor
+            for _ in range(2):
+                result = policy.decide(p, floor=floor)
+                p["memory"] = result["memory"]
+                p["observation"]["cycle"] += 1
+                p["observation"]["sequence"] += 1
+            self.assertEqual(result["proposal"] is None, floor)
+
+    def test_only_below_departure_requirement(self):
+        p = ready()
+        for _ in range(2):
+            p["memory"] = policy.decide(p, floor=True)["memory"]
+            p["observation"]["cycle"] += 1
+            p["observation"]["sequence"] += 1
+        for delta in (-1, 0, 1):
+            m, o = deepcopy(p["memory"]), deepcopy(p["observation"])
+            j = m["continuity"]
+            j["refueling"] = True
+            j["balance"]["energy"] = o["budgets"]["energy"] = policy.service.DEPARTURE_ENERGY + delta
+            result = policy._reserve(dict(m, replenish=j), o, floor=True)
+            if delta < 0:
+                self.assertEqual(result["proposal"]["arguments"]["entity_id"], policy.service.CACHE)
+                self.assertEqual(j["pending"]["deficit"], 1)
+            else:
+                self.assertIsNone(result)
+                self.assertFalse(j["refueling"])
+
     def test_no_duplicate_or_racing_and_no_lost_history(self):
         p = ready()
         before = deepcopy(p["memory"])
