@@ -141,7 +141,7 @@ def _plan(m, o, floor, watch):
     return dict(result, memory=m, reason=result["reason"].replace("replenish_", "continuity_"))
 
 
-def _decide(data, floor, watch):
+def _decide(data, floor, watch, *, care=None):
     if "continuity" not in (data.get("memory") or {}):
         return _begin(data, floor, watch)
     m = deepcopy(data["memory"])
@@ -156,9 +156,12 @@ def _decide(data, floor, watch):
             or not m["mutual"]["sequence"] <= _number(j["sequence"]) <= seq
             or not m["mutual"]["cycle"] <= _number(j["cycle"]) <= cycle
             or (j["sequence"] == seq and j["cycle"] != cycle)
-            or len(j["signals"]) > TRIPS or len(j["receipts"]) > 6*TRIPS+PULLS):
+            or len(j["signals"]) > TRIPS or len(j["receipts"]) > 6*TRIPS+PULLS+(3 if care else 0)):
         return _abstain("scope_conflict", data["memory"])
     pending = j.get("pending", {})
+    restored = 0
+    if care:
+        data, restored = care(j, data, seq, cycle)
     held = service._reconcile_turn(m, j, data, seq, room, cycle)
     if held:
         return held
@@ -174,7 +177,7 @@ def _decide(data, floor, watch):
     if fuel:
         j["burns"].append(dict(sequence=fuel["events"][-1]["sequence"], cycle=fuel["observation"]["cycle"],
                                gained=2, purpose="reserve" if j["phase"] == "burn" else "surplus"))
-    if (j["condition"] != m["replenish"]["condition"] - 3*j["harvests"]
+    if (j["condition"] != m["replenish"]["condition"] - 3*j["harvests"] + restored
             or j["harvests"] != sum(r["op"] == "HARVEST" for r in j["receipts"])
             or j["spent"] != sum(_number(r["cost"]["energy"]) for r in j["receipts"])
             or len(j["burns"]) > 3*(PULLS+TRIPS) or len(j["burns"]) != j.get("fuel_units", 0)
