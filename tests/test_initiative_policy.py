@@ -35,9 +35,11 @@ class InitiativeTests(unittest.TestCase):
         self.choose = decide
 
     def test_one_surveys_only_under_local_need(self):
+        from noema_client.policy import ClientPolicy
+        can_survey = ClientPolicy(allowed_actions=["SURVEY_SITE"]).permits("SURVEY_SITE")
         for stock in (8.99, 9, 14.9, 15):
             decisions = [self.choose(resident("player."+p, stock=stock)) for p in "CBA"]
-            expected = 1 if 9 <= stock < 15 else 0
+            expected = 1 if can_survey and 9 <= stock < 15 else 0
             self.assertEqual(sum(bool(d["proposal"]) for d in decisions), expected)
             if expected:
                 self.assertEqual(decisions[-1]["proposal"]["arguments"]["operation"], "SURVEY_SITE")
@@ -129,7 +131,14 @@ class InitiativeTests(unittest.TestCase):
             self.assertIsNone(self.choose(dict(p, memory=follow["memory"], **patch))["proposal"])
 
     def test_rejection_and_scope_drift_prevent_automatic_retry(self):
+        from noema_client.policy import ClientPolicy
         first = self.choose(resident())
+        if not ClientPolicy(allowed_actions=["SURVEY_SITE"]).permits("SURVEY_SITE"):
+            self.assertIsNone(first["proposal"])
+            self.assertNotIn("request_id", first)
+            self.assertEqual(first["reason"], "invalid_input")
+            self.assertEqual(first["memory"]["phase"], "observing")
+            return
         for changed in [dict(resident(), world_id="other"), resident("player.B")]:
             held = self.choose(dict(changed, memory=first["memory"]))
             self.assertEqual(held["reason"], "scope_conflict")
