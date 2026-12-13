@@ -18,7 +18,7 @@ PULL = dict(energy=1, compute=1)
 COSTS = [PULL, PULL, restart.grid.PRICE, restart.grid.REPAIR, restart.grid.REPAIR]
 
 
-def _history(m, g, previous=None):
+def _history(m, g, previous=None, *, credit=0):
     """The local checkpoint must describe a paid prefix of this one job."""
     rows = g["receipts"]
     count = len(rows)
@@ -29,7 +29,7 @@ def _history(m, g, previous=None):
             or _number(g["condition"]) != tool_condition - 3*g["harvests"]
             or _number(g["spent"]) != sum(cost["energy"] for cost in COSTS[:count])
             or _number(g["loaded"]) + _number(g.get("fuel_units", 0)) != (0, 3, 6, 2, 1, 0)[count]
-            or _number(g["balance"]["energy"]) != g["initial"]["energy"] - g["spent"] + g.get("fuel_energy", 0)
+            or _number(g["balance"]["energy"]) != g["initial"]["energy"] - g["spent"] + g.get("fuel_energy", 0) + credit
             or g["balance"]["cargo"] != g["loaded"]
             or g["balance"]["free"] + g["loaded"] != g["initial"]["free"]):
         return False
@@ -137,7 +137,7 @@ def _plan(m, o, visit=1):
     return dict(choice, memory=m, reason=choice["reason"].replace("restart_", "call_"))
 
 
-def _decide(data, floor, watch, *, previous=None, visit=1):
+def _decide(data, floor, watch, *, previous=None, visit=1, credit=0):
     saved = data.get("memory") or {}
     if "call" not in saved:
         base = continuity.decide(data, floor=floor, watch=watch)
@@ -164,7 +164,7 @@ def _decide(data, floor, watch, *, previous=None, visit=1):
             or room != m["origin"] or o["in_world"] is not True or m["version"] != 1
             or not _matches(g, scope=m["scope"], room=room, side="seller", generator=m["grid"]["generator"],
                             sequence=m["sequence"], cycle=m["cycle"], trade_id=m["exchange"]["trade_id"])
-            or not restart._owner(m, g) or not _history(m, g, previous) or seq < g["sequence"] or cycle < g["cycle"]
+            or not restart._owner(m, g) or not _history(m, g, previous, credit=credit) or seq < g["sequence"] or cycle < g["cycle"]
             or seq == g["sequence"] and cycle != g["cycle"]):
         return _abstain("scope_conflict", saved)
     fuel = data.get("fuel_outcome")
@@ -189,7 +189,7 @@ def _decide(data, floor, watch, *, previous=None, visit=1):
         return _end(m, "balance_changed")
     g.update(sequence=seq, cycle=cycle, balance=balance(o))
     m.update(sequence=seq, cycle=cycle)
-    if not _history(m, g, previous):
+    if not _history(m, g, previous, credit=credit):
         raise ValueError
     if fuel is not None and g["phase"] not in ("complete", "deferred"):
         return _end(m, "interrupted")

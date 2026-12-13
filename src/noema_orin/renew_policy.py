@@ -12,12 +12,12 @@ from .keeper import balance
 MAX_VISITS = 3
 
 
-def _completed(m, job, previous):
+def _completed(m, job, previous, *, credit=0):
     """Require the entire prior paid sequence, including two personal repairs."""
     return ("pending" not in job and _matches(
         job, phase="complete", scope=m["scope"], room=m["origin"], generator=m["grid"]["generator"],
         side="seller", trade_id=m["exchange"]["trade_id"], loaded=0)
-        and call.restart._owner(m, job) and call._history(m, job, previous)
+        and call.restart._owner(m, job) and call._history(m, job, previous, credit=credit)
         and len(job["receipts"]) == len(call.OPS)
         and not job.get("fuel_units") and not job.get("fuel_energy")
         and job["receipts"][-1]["condition"] >= 25)
@@ -41,7 +41,7 @@ def _chronology(job, after):
     return all(25 <= _number(row["before"]) < _number(row["condition"]) <= 100 for row in rows[3:])
 
 
-def _chain(m):
+def _chain(m, *, credits=None):
     archive = m["call_history"]
     if type(archive) is not list or len(archive) >= MAX_VISITS:
         raise ValueError
@@ -50,22 +50,24 @@ def _chain(m):
         if _number(job["visit"]) != visit:
             raise ValueError
         after = (previous or m["mutual"])["receipts"][-1]
+        if previous and credits and previous.get("recharges"):
+            after = previous["recharges"][-1]
         if not _chronology(job, after) or (previous and job["delivered"] <= after["cycle"]):
             raise ValueError
         if visit <= len(archive):
-            if not _completed(m, job, previous):
+            if not _completed(m, job, previous, credit=credits(job) if credits else 0):
                 raise ValueError
             previous = job
     return previous
 
 
-def _renew(m, o, previous):
+def _renew(m, o, previous, *, credit=0):
     old = m["call"]
     visit = old["visit"] + 1
-    if visit > MAX_VISITS or not _completed(m, old, previous):
+    if visit > MAX_VISITS or not _completed(m, old, previous, credit=credit):
         return
     msg = call._message(m, o, visit)
-    last = old["receipts"][-1]
+    last = old["recharges"][-1] if credit else old["receipts"][-1]
     if (not msg or int(msg["message_id"].split(".")[1]) <= last["sequence"]
             or msg["delivered_cycle"] <= last["cycle"] or not call._office(m, o)
             or not call.restart._abandoned(o) or o["trades"]
@@ -84,7 +86,7 @@ def _renew(m, o, previous):
     return choice if choice["reason"] == "call_harvest" else None
 
 
-def _decide(data, floor, watch):
+def _decide(data, floor, watch, *, credits=None):
     saved = data.get("memory") or {}
     if "call" not in saved:
         if "call_history" in saved:
@@ -95,11 +97,12 @@ def _decide(data, floor, watch):
             memory["call"]["visit"] = 1
             memory["call_history"] = []
         return result
-    previous = _chain(saved)
-    result = call._decide(data, floor, watch, previous=previous, visit=saved["call"]["visit"])
+    previous = _chain(saved, credits=credits)
+    credit = credits(saved["call"]) if credits else 0
+    result = call._decide(data, floor, watch, previous=previous, visit=saved["call"]["visit"], credit=credit)
     if result["reason"] != "call_complete" or saved["call"]["phase"] != "complete":
         return result
-    return _renew(result["memory"], data["observation"], previous) or result
+    return _renew(result["memory"], data["observation"], previous, credit=credit) or result
 
 
 def decide(data, *, floor=False, watch=False):
