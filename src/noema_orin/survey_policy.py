@@ -72,12 +72,19 @@ def _plan(m, o, guide=None):
     return dict(result, memory=m, reason=result["reason"].replace("paths_", "survey_"))
 
 
+def _repaired(first, site):
+    return (site["unclaimed"] is False and _number(site["condition"]) >= 25
+            and site["condition"] > _number(first["condition"]))
+
+
 def _trigger(j):
     rows = j["trigger"]
     if not 1 <= len(rows) <= 3:
         raise ValueError
     for i, row in enumerate(rows):
-        if (not _matches(row, generator=j["generator"], usable=i == 1, unclaimed=i != 1)
+        repair = row.get("observed_repair") is True
+        if (repair and (i != 1 or not _repaired(rows[0], row))
+                or not _matches(row, generator=j["generator"], usable=i == 1 and not repair, unclaimed=i != 1)
                 or _number(row["condition"]) > 100
                 or (i and (rows[i-1]["cycle"] >= _number(row["cycle"])
                            or rows[i-1]["sequence"] >= _number(row["sequence"])))):
@@ -106,7 +113,13 @@ def _watch(base, o, guide=None):
                            room=m["origin"], generator=g["generator"], trigger=[site])
         return base
     count = _trigger(j)
-    if (count == 1 and not site["usable"] or count == 2 and not restart._abandoned(o)
+    if count == 1 and not site["usable"]:
+        # Reserved service can withhold personal draws even after a visible repair.
+        if (o["unclaimed_lines"] != [] or not _repaired(j["trigger"][0], site)
+                or any(a.get("action") == "RECHARGE" for a in o["affordances"])):
+            return base
+        site["observed_repair"] = True
+    if (count == 2 and not restart._abandoned(o)
             or site["cycle"] <= j["trigger"][-1]["cycle"] or site["sequence"] <= j["trigger"][-1]["sequence"]):
         return base
     j["trigger"].append(site)
