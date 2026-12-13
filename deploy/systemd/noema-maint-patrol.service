@@ -16,7 +16,7 @@ EnvironmentFile=-%h/.config/noema-orin/memory-sync.env
 EnvironmentFile=-%h/.config/noema-orin/maint-overrides.env
 ExecStart=%h/noema-players/.venv/bin/python -m noema_orin.players --member maint --session-seconds 1800 --cooldown 30
 Restart=on-failure
-RestartPreventExitStatus=3
+RestartPreventExitStatus=3 5
 RestartSec=60
 
 [Install]
