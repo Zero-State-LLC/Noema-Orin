@@ -5,8 +5,9 @@ import unittest
 
 
 def packet(cycle=7, sequence=20, *, owner="player.origin", target="project.gantry", cargo=False):
-    return {"role": "relief", "world_id": "test.frontier", "genesis_id": "genesis.1", "observation": {
+    return {"role": "relief", "partner_id": "player.assigned", "world_id": "test.frontier", "genesis_id": "genesis.1", "observation": {
         "player_id": "player.reserve", "sequence": sequence, "cycle": cycle, "in_world": True,
+        "players_here": [{"player_id": owner}],
         "location": {"room_id": "room.hub", "exits": [], "entities": [
             {"entity_id": "entity.ore", "stock_resource": "materials", "stock_amount": 1.2, "harvestable": True},
             {"entity_id": target, "entity_type": "PROJECT", "label": "annex gantry"}]},
@@ -83,7 +84,9 @@ class ReliefTests(unittest.TestCase):
             ("RESOURCE_TRANSFER", {"kind": "harvest", "resource": "materials", "from_id": "entity.ore",
                                    "to_id": actor, "amount": 1}),
             ("ENTITY_UPDATE", {"entity_id": "entity.ore", "field": "stock_amount", "operation": "HARVEST"})])
-        for data in [complete(packet(9, 28, cargo=True)), packet(9, 28, owner="player.other", cargo=True)]:
+        returned = packet(9, 28, cargo=True)
+        returned["observation"]["players_here"].append({"player_id": returned["partner_id"]})
+        for data in [returned, complete(packet(9, 28, cargo=True)), packet(9, 28, owner="player.other", cargo=True)]:
             stale = self.choose(dict(data, memory=gather["memory"], outcome=result))
             self.assertIsNone(stale["proposal"])
             self.assertEqual(stale["memory"]["phase"], "stood_down")
@@ -122,3 +125,35 @@ class ReliefTests(unittest.TestCase):
         rejected = self.choose(dict(packet(9, 25), memory=gather["memory"], outcome=rejection))
         self.assertEqual(rejected["memory"]["phase"], "rejected")
         self.assertIsNone(self.choose(dict(packet(18, 33), memory=rejected["memory"]))["proposal"])
+
+    def test_delayed_builder_keeps_priority_and_departure_starts_new_window(self):
+        memory = self.history
+        for cycle in (8, 9, 11):
+            data = packet(cycle, cycle + 20)
+            data["observation"]["players_here"].append({"player_id": data["partner_id"], "handle": "changed"})
+            result = self.choose(dict(data, memory=memory))
+            self.assertIsNone(result["proposal"])
+            memory = result["memory"]
+            self.assertNotIn("first_seen", memory)
+        absent = self.choose(dict(packet(12, 32), memory=memory))
+        self.assertIsNone(absent["proposal"])
+        self.assertEqual(absent["memory"]["first_seen"], 12)
+        self.assertIsNone(self.choose(dict(packet(13, 33), memory=absent["memory"]))["proposal"])
+        self.assertEqual(self.choose(dict(packet(14, 34), memory=absent["memory"]))["reason"], "harvest")
+
+    def test_unknown_presence_resets_window_and_changed_assignment_cannot_reuse_history(self):
+        other = {"player_id": "player.other"}
+        for players in [None, False, {}, "player.assigned", [None], [{}], [other, other],
+                        [{"player_id": "other"}], [{"player_id": "player.reserve"}]]:
+            data = packet(9, 23)
+            if players is None:
+                del data["observation"]["players_here"]
+            else:
+                data["observation"]["players_here"] = players
+            held = self.choose(dict(data, memory=self.history))
+            self.assertIsNone(held["proposal"])
+            self.assertNotIn("first_seen", held["memory"])
+        for assignment in [None, "other", "player.", "player.reserve", "player.unrelated"]:
+            held = self.choose(dict(packet(9, 23), partner_id=assignment, memory=self.history))
+            self.assertIsNone(held["proposal"])
+            self.assertEqual(held["memory"], self.history)
