@@ -23,12 +23,16 @@ REPAIR = dict(energy=3, compute=2)
 LIMIT = 3
 
 
-def _start(data):
+def _start(data, stock_signal=None):
     prior = yard.decide(data)
     if prior["reason"] != "yard_complete" or prior["memory"]["yard"]["role"] != "builder":
         return prior
-    m = deepcopy(prior["memory"])
-    y, active = m["yard"], m["active"]
+    return _start_watch(data, prior["memory"], stock_signal=stock_signal)
+
+
+def _start_watch(data, saved, *, observer=False, stock_signal=None):
+    m = deepcopy(saved)
+    y, active = m["handover" if observer else "yard"], m["active"]
     if not _matches(active, scope=m["scope"][:3] + ["steward"], origin=m["origin"], annex=m["annex"]):
         return _abstain("replenish_unassigned", m)
     m["replenish"] = dict(
@@ -37,7 +41,7 @@ def _start(data):
         initial=y["balance"]["energy"], balance=y["balance"], loaded=0, spent=0, fuel_energy=0,
         tool=y["tool"], condition=y["condition"], harvests=0, receipts=[], signals=[],
     )
-    return _decide(dict(data, memory=m, outcome=None, fuel_outcome=None))
+    return _decide(dict(data, memory=m, outcome=None, fuel_outcome=None), observer=observer, stock_signal=stock_signal)
 
 
 def _stock(o, target):
@@ -144,7 +148,17 @@ def _route(j, o, direction, dest):
         return a["requires"]
 
 
-def _plan(m, o):
+def _fixed_signal(j, stock, source):
+    previous = j.pop("full", None)
+    full = stock == 26 and source == 9 and not j["loaded"]
+    if full:
+        j["full"] = dict(cycle=j["cycle"], sequence=j["sequence"])
+    return full, (previous and previous["cycle"]+1 == j["cycle"]
+                  and previous["sequence"] < j["sequence"] and source == 9 and stock is not None
+                  and 22 <= stock < 23 and not j["loaded"])
+
+
+def _plan(m, o, stock_signal=None):
     j = m["replenish"]
     phase = j["phase"]
     if phase in ("complete", "deferred", "stranded"):
@@ -153,16 +167,11 @@ def _plan(m, o):
         return _abstain("replenish_complete", m)
     if phase in ("watch", "recover"):
         stock, source = _stock(o, CACHE), _stock(o, SOURCE)
-        # A single adjacent observation pair. Disarm on every ambiguous reading.
-        previous = j.pop("full", None)
-        if stock == 26 and source == 9 and not j["loaded"]:
-            j["full"] = dict(cycle=j["cycle"], sequence=j["sequence"])
-            if phase == "recover":
-                j["signals"][-1]["recovered"] = j["cycle"]
-                j["phase"] = "complete" if len(j["signals"]) >= LIMIT else "watch"
-        if (not previous or phase != "watch" or previous["cycle"]+1 != j["cycle"]
-                or previous["sequence"] >= j["sequence"] or source != 9 or stock is None
-                or not 22 <= stock < 23 or j["loaded"]):
+        full, signal = (stock_signal or _fixed_signal)(j, stock, source)
+        if phase == "recover" and full:
+            j["signals"][-1]["recovered"] = j["cycle"]
+            j["phase"] = "complete" if len(j["signals"]) >= LIMIT else "watch"
+        if phase != "watch" or not signal:
             return _abstain("replenish_" + j["phase"], m)
         pull = foundry.harvest(j, o, "apply")
         if (j["balance"]["energy"] < 30 or j["balance"]["free"] < 3 or j["condition"] <= 3
@@ -195,16 +204,17 @@ def _plan(m, o):
     return _issue(m, o, "MOVE", dict(direction="down"), down, dest=j["home"])
 
 
-def _decide(data):
+def _decide(data, *, observer=False, stock_signal=None):
     if "replenish" not in (data.get("memory") or {}):
-        return _start(data)
+        return _start(data, stock_signal)
     m = deepcopy(data["memory"])
-    j, y, o = m["replenish"], m["yard"], data["observation"]
+    j, y, o = m["replenish"], m["handover" if observer else "yard"], data["observation"]
+    required = dict(phase="observed") if observer else dict(phase="complete", role="builder")
     scope, seq, room = observation_key(data)
     cycle = _number(o["cycle"])
     if (data["role"] != "resident" or o["in_world"] is not True or o["trades"]
             or m["scope"] != scope + ["resident"] or j["scope"] != m["scope"]
-            or not _matches(y, scope=j["scope"], phase="complete", role="builder", project=yard.PROJECT)
+            or not _matches(y, scope=j["scope"], project=yard.PROJECT, **required)
             or not _matches(j, home=m["origin"], annex=m["annex"], node=m["active"]["node"],
                             sequence=m["sequence"], cycle=m["cycle"], tool=y["tool"])
             or seq < _number(j["sequence"]) or cycle < _number(j["cycle"])
@@ -228,7 +238,7 @@ def _decide(data):
         raise ValueError
     j.update(sequence=seq, cycle=cycle, balance=balance(o))
     m.update(sequence=seq, cycle=cycle)
-    return _plan(m, o)
+    return _plan(m, o, stock_signal)
 
 
 def decide(data):
