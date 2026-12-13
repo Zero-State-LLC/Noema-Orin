@@ -1,6 +1,9 @@
 """Elect one locally observed annex project without assigning jobs in the host."""
 from __future__ import annotations
 
+import hashlib
+import json
+
 from . import annex_policy as annex
 from .construction_policy import _abstain, _id, _number, observation_key, run_stdio
 from .relief_policy import _player_id, _visible
@@ -56,19 +59,25 @@ def _elect(m, obs, people, target, previous):
     if len(candidates) >= 2:
         primary, backup = candidates[:2]
         cycle = m["cycle"]
-        pair = dict(target=target, primary=primary, backup=backup)
-        first = cycle
-        if previous is not None and annex._matches(previous, **pair):
+        # Bind the entire sorted local roster without retaining a growing list
+        # of bystanders. Legacy pair-only evidence cannot attest later ranks.
+        roster = hashlib.sha256(json.dumps(people, separators=(",", ":")).encode()).hexdigest()
+        group = dict(target=target, primary=primary, backup=backup, roster=roster)
+        first = earliest = cycle
+        if previous is not None and annex._matches(previous, **group):
             start, last = _number(previous["first_seen"]), _number(previous["last_seen"])
-            if not start <= last <= cycle:
+            earliest = _number(previous.get("earliest", start))
+            if not earliest <= start <= last <= cycle:
                 raise ValueError
-            # The reserve needs consecutive observations. A delayed primary
-            # yields conservatively even if its own receipt skipped a cycle.
-            if cycle <= last + 1 or obs["player_id"] == primary:
+            if cycle <= last + 1:
                 first = start
-        m["relay"] = dict(pair, first_seen=first, last_seen=cycle)
-        if cycle - first >= RELAY_DELAY:
-            winner = backup
+        m["relay"] = dict(group, earliest=earliest, first_seen=first, last_seen=cycle)
+        # Repeated observations in one cycle cannot exhaust a window. A gap
+        # resets continuous evidence, but cannot re-entitle an earlier worker
+        # while a continuously observing peer may be taking over.
+        rank = min((cycle-first)//RELAY_DELAY, len(candidates)-1)
+        possible = min((cycle-earliest)//RELAY_DELAY, len(candidates)-1)
+        winner = candidates[rank] if rank == possible else None
     return dict(sequence=m["sequence"], present=len(people), selected=winner, **target)
 
 
