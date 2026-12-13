@@ -43,7 +43,7 @@ def _action(m, phase, command="WAIT", **arguments):
     return dict(memory=dict(m, phase=phase), command=command, arguments=arguments)
 
 
-def _decide(o, memory):
+def _decide(o, memory, shared):
     _check(type(memory) is dict and o["in_world"] is True)
     if memory.get("phase") in ("deferred", "complete"):
         return _action(memory, memory["phase"])
@@ -102,8 +102,12 @@ def _decide(o, memory):
         cache = _one(loc["entities"], entity_id=CACHE)
         stock = cache["stock_amount"]
         _check(cache["entity_type"] == "NODE" and cache["stock_resource"] == "materials"
-               and cache["harvestable"] is True and type(stock) in (int, float)
-               and math.isfinite(stock) and stock >= 4+remaining)
+               and type(stock) in (int, float) and math.isfinite(stock) and stock >= 0)
+        if shared and repairs >= 4 and stock < 4+remaining:
+            # Keep the outstanding repair. Retry only on fresh evidence and
+            # never take the four units reserved for other local work.
+            return _action(m, "gather")
+        _check(cache["harvestable"] is True and stock >= 4+remaining)
         _quote(o, "HARVEST", CACHE, dict(energy=2, compute=1))
         _check(energy >= FLOOR+5+3*remaining and compute >= 2+2*remaining)
         return _action(m, "carry", "COMMIT", operation="HARVEST", entity_id=CACHE, amount=remaining)
@@ -146,9 +150,9 @@ def _decide(o, memory):
     return _action(m, "gather", "MOVE", direction=direction)
 
 
-def decide(observation, memory):
+def decide(observation, memory, *, shared=False):
     """Return one proposal. Malformed or unsafe evidence ends this assignment."""
     try:
-        return _decide(observation, memory)
+        return _decide(observation, memory, shared is True)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError):
         return _action(memory if type(memory) is dict else {}, "deferred")
