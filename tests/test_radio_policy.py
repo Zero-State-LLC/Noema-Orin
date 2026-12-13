@@ -54,6 +54,30 @@ class Radio(unittest.TestCase):
         self.step(observation(13, 45, age=1), "MOVE")
         self.assertEqual(self.step(observation(14, age=1), "COMMIT")["amount"], 1)
 
+    def test_competing_harvest_keeps_empty_task_until_resupply(self):
+        self.step(observation(3), "MOVE")
+        self.step(observation(4, 0), "MOVE")
+        self.step(observation(5), "COMMIT")
+        self.step(observation(6, cargo=4), "MOVE")
+        for i in range(4):
+            self.step(observation(7+i, i*15, 4-i), "COMMIT")
+        self.step(observation(11, 60), "MESSAGE")
+        self.step(observation(12, 45, age=1), "MOVE")
+        for i, amount in enumerate([0, 1.0248, 4.999]):
+            o = observation(13+i, age=1+i)
+            o["location"]["entities"][0]["stock_amount"] = amount
+            self.assertEqual(radio.decide(o, self.memory)["memory"]["phase"], "deferred")
+            step = radio.decide(o, self.memory, shared=True)
+            self.assertEqual(step["command"], "WAIT")
+            self.memory = step["memory"]
+            self.assertEqual((self.memory["phase"], self.memory["remaining"]), ("gather", 1))
+            self.assertEqual(radio.decide(o, self.memory, shared=True)["memory"]["phase"], "deferred")
+        o = observation(16, age=4)
+        o["location"]["entities"][0]["stock_amount"] = 5
+        self.assertEqual(radio.decide(o, self.memory, shared=True)["arguments"]["amount"], 1)
+        o["affordances"][1]["available"] = False
+        self.assertEqual(radio.decide(o, self.memory, shared=True)["memory"]["phase"], "deferred")
+
     def test_bad_order_and_route(self):
         for case in ("text", "actor", "absent", "duplicate", "stale", "route", "quote", "energy"):
             o = observation(3)
