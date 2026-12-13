@@ -93,3 +93,19 @@ class Teaching(unittest.TestCase):
             p = ready()
             p["observation"]["location"]["exits"][1]["to_room_name"] = label
             self.assertEqual(step(p, cue)["proposal"]["arguments"], {"direction":expected})
+
+    def test_destination_type_outweighs_misleading_display_name(self):
+        p = ready()
+        left, right = p["observation"]["location"]["exits"]
+        left.update(destination_kind="workshop", to_room_name="Solar Yard")
+        right.update(destination_kind="solar_yard", to_room_name="Transit Ring")
+        a = step(p, cue)
+        self.assertEqual(a["proposal"]["arguments"], {"direction":"west"})
+        self.assertEqual(a["memory"]["survey"]["hint"]["source"], "topology")
+
+    def test_mixed_kinds_cannot_fall_back_to_display_hint(self):
+        p = ready()
+        left, right = p["observation"]["location"]["exits"]
+        left.update(destination_kind="workshop")
+        right.update(to_room_name="Solar Yard")
+        self.assertNotIn("hint", step(p, cue)["memory"]["survey"])
