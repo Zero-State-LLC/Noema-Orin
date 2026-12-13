@@ -12,6 +12,7 @@ from noema_client.types import ActionProposal
 
 from . import foundry_policy as foundry, grid_policy as grid, restart_policy as restart
 from .annex_policy import SURVEY, EXTEND, _one, _same, _matches, _whole_stock
+from . import navigation
 from .construction_policy import COST, _abstain, _id, _number, observation_key, run_stdio
 from .keeper import balance, idle_fuel
 
@@ -191,6 +192,12 @@ def _issue(m, o, op, args, cost, **extra):
 
 
 def _link(o, direction, dest):
+    location = o["location"]
+    if navigation.tagged(location):
+        if direction not in ("south", "north") or not dest:
+            return False
+        kind = "solar_yard" if direction == "south" else "entry"
+        return navigation.resolve(location, kind, direction=direction, destination=dest) is not None
     edges = o["location"]["exits"]
     e = _one(edges, direction=direction)
     return (
