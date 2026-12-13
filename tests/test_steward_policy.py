@@ -26,7 +26,7 @@ class StewardTests(unittest.TestCase):
         from noema_orin.annex_policy import decide
         self.choose = decide
 
-    def train(self):
+    def train(self, delivery_delay=0):
         p = steward("refuel", energy=60)
         p["memory"].update(charging=True)
         req = self.choose(p)
@@ -51,6 +51,9 @@ class StewardTests(unittest.TestCase):
                 dict(event_type="WAIT", sequence=53+n, payload=dict(player_id=ACTOR, cycles=1)),
                 dict(event_type="BUDGET_CONSUMED", sequence=54+n, payload=dict(
                     player_id=ACTOR, cost_paid=dict(storage=1), reason="WAIT_FUEL", energy_gained=2))])
+            if n == 5:
+                obs["cycle"] += delivery_delay
+                obs["sequence"] += delivery_delay
             before = deepcopy(result["memory"])
             forged = deepcopy(wait)
             forged["events"][-1]["payload"]["energy_gained"] = 4
@@ -130,3 +133,25 @@ class StewardTests(unittest.TestCase):
         p = self.demonstrated()
         p["observation"]["budgets"]["energy"] = 12
         self.assertIsNone(self.choose(p)["proposal"])
+
+    def test_delayed_delivery_cannot_extend_fuel_evidence_beyond_24_cycles(self):
+        packet = self.demonstrated()
+        for delay in (0, 1, 2):
+            packet["memory"]["proficiency"] = self.train(delivery_delay=delay)
+            self.assertEqual(packet["memory"]["proficiency"]["fuel"]["cycle"], 25)
+            packet["observation"]["cycle"] = 49
+            at_boundary = self.choose(packet)
+            self.assertEqual(at_boundary["reason"], "repair")
+            packet["observation"]["cycle"] = 50
+            expired = self.choose(packet)
+            self.assertEqual(expired["reason"], "move")
+            self.assertEqual(expired["memory"]["proficiency"]["reason"], "invalid_refill")
+
+    def test_prior_reconciliation_clock_cache_requires_new_evidence(self):
+        packet = self.demonstrated()
+        packet["memory"]["proficiency"]["version"] = 1
+        choice = self.choose(packet)
+        self.assertEqual(choice["reason"], "move")
+        self.assertEqual(choice["memory"]["proficiency"]["version"], 2)
+        self.assertNotIn("fuel", choice["memory"]["proficiency"])
+        self.assertEqual(choice["memory"]["history"], packet["memory"]["history"])
