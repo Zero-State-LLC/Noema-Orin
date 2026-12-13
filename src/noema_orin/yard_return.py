@@ -4,7 +4,6 @@ import re
 
 from .radio_policy import CACHE, HOME, SITE, _check, _number, _one, _quote
 
-SCOUT, ATLAS = "player.Scout", "player.Atlas"
 YARD, GEN = HOME+".yard", "infra.entry.yard.generator"
 REQUEST = "Can you restore Solar Yard for four charges?"
 REPLY = "Solar Yard restored. Four charges available."
@@ -18,8 +17,6 @@ def _do(command, **arguments):
 
 SOUTH = _do("MOVE", direction="south")
 NORTH = _do("MOVE", direction="north")
-ASK = _do("MESSAGE", recipient_id=ATLAS, text=REQUEST)
-TELL = _do("MESSAGE", recipient_id=SCOUT, text=REPLY)
 GET = _do("COMMIT", operation="HARVEST", entity_id=CACHE, amount=2)
 RESTORE = _do("BUILD", operation="RESTORE", entity_id=GEN)
 CHARGE = _do("RECHARGE", entity_id=GEN)
@@ -53,8 +50,40 @@ def _generator(o):
     return _number(g["condition"], 100)
 
 
-def _history(o, rows, scout):
-    plan = [SOUTH, ASK, SOUTH] if scout else [GET, SOUTH, RESTORE, TELL]
+def _peer(o, target):
+    _check(target != o["player_id"] and re.fullmatch(r"player\.[\w.:-]{1,120}",target,re.ASCII))
+    _one(o["players_here"],player_id=target)
+    return target
+
+
+def _contact(o):
+    # A general ability to message a neighbor does not identify a steward.
+    try:
+        _check(o["location"]["room_id"] == HOME)
+        offer = _one(o["affordances"],action="MESSAGE",subject_id=GEN)
+        peer = _peer(o,offer["target_id"])
+        _quote(o,"MESSAGE",peer,dict(compute=1))
+        return peer
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def _requester(o):
+    _check(o["location"]["room_id"] == HOME)
+    request = _one(o["messages"],text=REQUEST,delivered_cycle=o["cycle"])
+    peer = _peer(o,request["sender_id"])
+    _check(_message(o,peer,REQUEST,0) == o["cycle"])
+    return peer
+
+
+def _letter(peer, text):
+    _check(peer is not None)
+    return _do("MESSAGE",recipient_id=peer,text=text)
+
+
+def _history(o, rows, scout, peer):
+    plan = [SOUTH, _letter(peer,REQUEST) if peer else None, SOUTH] if scout else [
+        GET, SOUTH, RESTORE, _letter(peer,REPLY)]
     _check(type(rows) is list and len(rows) <= len(plan)+4+1)
     previous, cycle, draws = 0, 0, 0
     views = []
@@ -80,7 +109,7 @@ def _history(o, rows, scout):
             _check(e["operation"] == "RECHARGE" and e["entity_id"] == GEN and e["actor_id"] == actor
                    and e["from"]-2 == e["to"] == _generator(v) and 1 <= _number(e["energy_delta"]) <= 4)
             draws += 1
-        if cmd in (ASK,TELL):
+        if cmd["command"] == "MESSAGE":
             sent = _one(events,event_type="MESSAGE")["payload"]
             delivered = _one(events,event_type="MESSAGE_DELIVERED")["payload"]
             _check(sent["sender_id"] == actor and sent["recipient_id"] == delivered["recipient_id"] ==
@@ -105,14 +134,19 @@ def _history(o, rows, scout):
     return views, draws
 
 
-def _decide(o, history):
+def _decide(o, history, role):
     actor = o["player_id"]
-    _check(actor in (SCOUT,ATLAS) and o["in_world"] is True and o["trades"] == [])
-    scout = actor == SCOUT
+    _check(role in ("observer","provider") and o["in_world"] is True and o["trades"] == []
+           and re.fullmatch(r"player\.[\w.:-]{1,120}",actor,re.ASCII))
+    scout = role == "observer"
     c, seq = _number(o["cycle"]), _number(o["sequence"])
     energy,compute = _number(o["budgets"]["energy"],80),_number(o["budgets"]["compute"],64)
     room = o["location"]["room_id"]
-    views, draws = _history(o,history,scout)
+    # Once either participant travels, the offer and co-presence can disappear.
+    # Anchor the conversation to the first paid Civic observation, never a roster.
+    initial = history[0]["result"]["observation"] if history else o
+    peer = _contact(initial) if scout else _requester(initial)
+    views, draws = _history(o,history,scout,peer)
     n = len(views)
     loaded = not scout and n in (1,2)
     lots = [dict(material="SALVAGE_COMPOSITE",grade="REFINED",amount=4,origin_room_id=HOME)] if loaded else []
@@ -126,22 +160,20 @@ def _decide(o, history):
             _check(room == HOME)
             return _route(o,SITE,True)
         if n == 1:
-            _check(room == HOME and energy >= 23 and compute >= 1 and c == views[0]["cycle"])
-            _one(o["players_here"],player_id=ATLAS)
-            _quote(o,"MESSAGE",ATLAS,dict(compute=1))
+            _check(room == HOME and c == views[0]["cycle"])
+            if energy < 23 or compute < 1 or not peer or _contact(o) != peer:
+                return _route(o,SITE,True)
             _check(o["unclaimed_lines"] == UNCLAIMED)
             _route(o,YARD)
-            return ASK
+            return _letter(peer,REQUEST)
         if n == 2:
             _check(room == HOME)
-            reply = _message(o,ATLAS,REPLY,views[1]["sequence"])
+            reply = _message(o,peer,REPLY,views[1]["sequence"])
             if reply == c and c <= views[1]["cycle"]+2:
                 return _route(o,YARD)
             return _route(o,SITE,True) if c >= views[1]["cycle"]+2 else None
     elif n == 0:
-        _check(room == HOME and energy >= 33 and compute >= 5 and o["unclaimed_lines"] == UNCLAIMED
-               and _message(o,SCOUT,REQUEST,0) == c)
-        _one(o["players_here"],player_id=SCOUT)
+        _check(room == HOME and energy >= 33 and compute >= 5 and o["unclaimed_lines"] == UNCLAIMED)
         tool = o["equipment"]["TOOL_SLOT"]
         item = _one(o["inventory"], item_id=tool["item_id"])
         _check(item["equipped_slot"] == "TOOL_SLOT" and item["archetype_id"] == tool["archetype_id"] == "plasma_cutter"
@@ -167,7 +199,7 @@ def _decide(o, history):
     start = views[2]["cycle"]
     if not scout and n == 3:
         _check(c == start and compute >= 1 and not o["unclaimed_lines"] and _generator(o) == 50)
-        return TELL
+        return _letter(peer,REPLY)
     if draws == 4 or c >= start+10:
         return _route(o,HOME,True,cost=1 if scout else 2)
     if c != start+draws*3:
@@ -179,10 +211,10 @@ def _decide(o, history):
     return CHARGE
 
 
-def decide(o, history):
+def decide(o, history, role):
     """Use personal receipts only. Absence of a proposal leaves normal WAIT scheduling intact."""
     try:
-        d = _decide(o,history)
+        d = _decide(o,history,role)
         return dict(command=d["command"],arguments=d["arguments"].copy()) if d else None
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError):
         return None
