@@ -206,3 +206,59 @@ class TestDiscovery(unittest.TestCase):
             change(after["observation"])
             self.assertEqual(choose(initial)["status"], "blocked")
             self.assertEqual(choose(after, memory=memory, outcome=paid)["status"], "blocked")
+
+    def test_changed_machine_after_paid_collection_is_an_interruption(self):
+        initial = frame()
+        pending = choose(initial)["memory"]
+        for condition in (49, 76):
+            paid, current = collect(initial)
+            o = current["observation"]
+            o["sequence"] = 116
+            o["location"]["entities"][0]["condition"] = condition
+            attempt = choose(current, memory=pending, outcome=paid)
+            self.assertEqual(attempt["status"], "blocked")
+            self.assertIsNone(attempt["proposal"])
+            memory = attempt["memory"]
+            self.assertNotIn("pending", memory)
+            self.assertEqual(memory["last"], dict(status="interrupted", target=MACHINE, sequence=114,
+                                                  cycle=85, before=51))
+            self.assertEqual(memory["sequence"], 116)
+            self.assertEqual(choose(current, memory=memory), attempt)
+            self.assertEqual(choose(current, memory=memory, outcome=paid)["status"], "invalid")
+            self.assertEqual(choose(initial, memory=memory)["status"], "invalid")
+            self.assertEqual(choose(current, memory=pending, outcome=paid), attempt)
+
+    def test_interruption_requires_a_later_view_and_unchanged_personal_evidence(self):
+        initial = frame()
+        pending = choose(initial)["memory"]
+        for change in (
+            lambda r, o: r.update(settled=False),
+            lambda r, o: r["observation"]["location"]["entities"][0].update(condition=60),
+            lambda r, o: r["events"][2]["payload"].update(amount=3.0),
+            lambda r, o: r["events"][0]["payload"]["set"].update(condition=88.0),
+            lambda r, o: o.update(cycle=86),
+            lambda r, o: o.update(sequence=114),
+            lambda r, o: o.update(player_id="player.B"),
+            lambda r, o: o["location"].update(room_id="room.elsewhere"),
+            lambda r, o: o["location"]["entities"].pop(0),
+            lambda r, o: o["location"]["entities"][0].update(label="substation"),
+            lambda r, o: o["location"]["entities"][0].update(condition=True),
+            lambda r, o: o.pop("material_lots"),
+            lambda r, o: o["material_lots"][0].update(amount=2),
+            lambda r, o: o["material_lots"][0].update(grade="SOUND"),
+            lambda r, o: o["material_lots"][0].update(origin_room_id="room.abroad"),
+            lambda r, o: o["inventory"].clear(),
+            lambda r, o: o["equipment"]["TOOL_SLOT"].update(condition=87),
+            lambda r, o: o["budgets"].update(energy=74),
+            lambda r, o: o["budgets"].update(compute=64),
+            lambda r, o: o["budgets"].update(storage=13),
+        ):
+            paid, current = collect(initial)
+            o = current["observation"]
+            o.update(sequence=116)
+            o["location"]["entities"][0]["condition"] = 68
+            change(paid, o)
+            result = choose(current, memory=pending, outcome=paid)
+            self.assertEqual(result["status"], "invalid")
+            self.assertIsNone(result["proposal"])
+            self.assertEqual(result["memory"], pending)
