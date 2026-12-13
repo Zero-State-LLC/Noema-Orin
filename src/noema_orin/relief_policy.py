@@ -1,8 +1,25 @@
-"""Reserve an annex builder until two world cycles pass without observed progress."""
+"""Resume an unfinished annex after two cycles of observed local builder absence."""
 from __future__ import annotations
 
 from . import annex_policy as annex
 from .construction_policy import COST, _abstain, _id, _number, observation_key, run_stdio
+
+
+def _player_id(value):
+    if not _id(value).startswith("player.") or value == "player.":
+        raise ValueError
+    return value
+
+
+def _locally_absent(obs, partner):
+    rows = obs.get("players_here")
+    if not isinstance(rows, list):
+        return False
+    try:
+        present = {_player_id(row["player_id"]) for row in rows}
+    except (KeyError, TypeError, ValueError):
+        return False
+    return len(present) == len(rows) and obs["player_id"] not in present and partner not in present
 
 
 def _visible(obs):
@@ -26,7 +43,7 @@ def _visible(obs):
 def _respond(m, data):
     # Reuse the builder's private recipe, SDK checks and budget reservations.
     # Scope, request namespace and receipt ownership remain with this reserve actor.
-    recipe = dict(m, scope=m["scope"][:3] + ["builder"], phase="observe")
+    recipe = dict(m, version=1, scope=m["scope"][:3] + ["builder"], phase="observe")
     choice = annex.decide(dict(data, role="builder", memory=recipe, outcome=None))
     if choice["proposal"] is None:
         return _abstain(choice["reason"], m)
@@ -44,11 +61,14 @@ def _decide(data):
     if data["role"] != "relief" or obs.get("in_world") is not True:
         return _abstain("ineligible", data.get("memory"))
     cycle = _number(obs["cycle"])
-    scope.append("relief")
-    fresh = {"scope": scope, "version": 1, "sequence": seq, "cycle": cycle,
+    partner = _player_id(data["partner_id"])
+    if partner == scope[2]:
+        raise ValueError
+    scope.extend([partner, "relief"])
+    fresh = {"scope": scope, "version": 2, "sequence": seq, "cycle": cycle,
              "origin": room, "phase": "watching", "loaded": 0}
     m = dict(fresh if data.get("memory") is None else data["memory"])
-    if (m["scope"] != scope or _number(m["version"]) != 1 or _number(m["sequence"]) > seq
+    if (m["scope"] != scope or _number(m["version"]) != 2 or _number(m["sequence"]) > seq
             or _number(m["cycle"]) > cycle or (m["sequence"] == seq and m["cycle"] != cycle)):
         return _abstain("scope_conflict", m)
     if "pending" in m:
@@ -67,7 +87,7 @@ def _decide(data):
         raise ValueError
     if room != m["origin"] or any(edge["direction"] == "up" for edge in obs["location"]["exits"]):
         return _abstain("stood_down", dict(m, phase="stood_down"))
-    target = _visible(obs)
+    target = _visible(obs) if _locally_absent(obs, partner) else None
     if not target or not annex._matches(m, **target):
         if m["phase"] == "responding":
             return _abstain("stood_down", dict(m, phase="stood_down"))
