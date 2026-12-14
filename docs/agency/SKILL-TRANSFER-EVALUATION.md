@@ -1,8 +1,8 @@
 # Skill-transfer evaluation protocol
 
-**Protocol ID:** `orin-skill-transfer-eval/1.0`  
-**Status:** Proposed evaluation design; not a runtime contract, implementation, or result.  
-**Baseline:** Noema-Orin `main` at `c8e66070d279b8312450bc0a7699542cfef633c5` (2026-12-14 verification).  
+**Protocol ID:** `orin-skill-transfer-eval/1.0`
+**Status:** Proposed evaluation design; not a runtime contract, implementation, or result.
+**Baseline:** Noema-Orin `main` at `c8e66070d279b8312450bc0a7699542cfef633c5` (2026-12-14 verification).
 **Scope:** One Controller-local task family: repairing observed infrastructure after a successful training episode, with target, route, and supply location held out at evaluation.
 
 This protocol addresses a gap in current evaluation coverage. [The fixture evaluator](EVALUATION.md) exercises real Controller modules with synthetic observations and result envelopes. [Goal replay](../../src/noema_orin/goal_replay.py) scores held-out GoalProposal validity. Neither, by itself, demonstrates that a resident acquired a procedure from successful experience, retained it through restart, and transferred it to a different target and route. The audited main source tree has no dedicated skill-acquisition module or skill-transfer evaluator.
@@ -123,7 +123,7 @@ The public aggregate report contains only the pinned versions, arm/stratum denom
 
 ## Reproducible harness task
 
-**Task ID:** `orin-skill-transfer-harness/1` (proposed; not yet an issue or accepted implementation ticket).  
+**Task ID:** `orin-skill-transfer-harness/1` (proposed; not yet an issue or accepted implementation ticket).
 **Blocked by:** an independently reviewed Controller-local procedural-memory/skill contract and an isolated candidate implementation that can produce a procedure from verified experience. No world protocol change is required; no persistent runtime schema should be guessed for this harness.
 
 **Deliverable:** an offline harness and tests that exercise the candidate Controller against the pinned local Worker using the four arms, restart boundary, held-out strata, and independent oracle in this document.
