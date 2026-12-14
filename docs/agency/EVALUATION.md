@@ -200,3 +200,8 @@ python3 scripts/benchmark_inference_backends.py --mode goal-replay --minds-root 
   - Cycle 24665 was held for 130,288 s. m06 WAITed last, 130,221 s after it began.
   - The open cycle 24670 waits on m04.
   - All 6 accepted RECHARGEs and all 20 accepted HARVESTs in the window came after 16:30Z, once the clock moved.
+
+
+## Skill-transfer protocol
+
+The held-out procedure-transfer design is specified in [SKILL-TRANSFER-EVALUATION.md](SKILL-TRANSFER-EVALUATION.md). It is a proposed offline evaluation protocol, not an implemented skill system or measured result. It requires an isolated candidate that can retain a procedure from an independently verified successful episode; no persistent runtime contract is introduced here.
