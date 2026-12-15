@@ -146,7 +146,8 @@ def run_case(seed, scenario, policy_name):
                 )
                 local = next(
                     (task for task in tasks if task["active"] and task["room"] == current
-                     and task["id"] not in claims),
+                     and task["id"] not in claims
+                     and (policy_name == "existing_route" or task["id"] == fixed_target)),
                     None,
                 )
                 if local:
