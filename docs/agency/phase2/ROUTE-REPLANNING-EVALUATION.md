@@ -34,3 +34,18 @@ The scenario generator uses only fixture topology and actions. It does not claim
 Per-seed results contain completion/progress, valid action ratio, proposals and rejection counts, repeated rejection without a changed observation, recovery and recovery delay, decisions, movement/work counts and deterministic cost units. Raw fixture entity IDs are omitted from reports.
 
 The current policy is a navigation component, not full cognition: it does not select long-horizon goals, negotiate or decompose arbitrary projects. This experiment therefore qualifies bounded route selection and replanning only. It does not evaluate HTN/GOAP planning, goal formation, skill learning, social collaboration, authoritative settlement, world utility, live effectiveness, latency, inference throughput or Jetson capacity. Results cannot substitute for end-to-end release scenarios A–F and H–J.
+
+
+## Offline result on pinned source snapshots
+
+The focused suite was run from temporary files fetched from Noema-Orin main at `c8e66070d279b8312450bc0a7699542cfef633c5` and this branch at evaluator head `a2136bd629812f14ce93c78b83c1caa541f534c7`. The command `PYTHONPATH=/tmp/noema-route-eval-check/src python3 -m unittest discover -s /tmp/noema-route-eval-check/tests -p test_route_replanning_evaluation.py -v` returned **7 tests OK**. The CLI report returned `status=PASS` over 5 seeds, 5 scenarios, and 2 policies. This is a focused source snapshot run, not a local Git worktree checkout; the full exact-head GitHub workflows are separate and still required.
+
+| Scenario | Existing route | Fixed destination | Deterministic cost units (route / fixed) |
+| --- | --- | --- | ---: |
+| Multi-step | 5/5 cases complete, 10/10 goals | 0/5 cases complete, 5/10 goals | 60 / 95 |
+| Changed precondition | 5/5 complete; recovered 5/5 | 0/5 complete | 30 / 100 |
+| Denied then recovered | 5/5 complete; 10 rejections, 5 repeated before observation change; recovered 5/5 | Same | 50 / 50 |
+| Collaborator unavailable | 5/5 complete; recovered 5/5 | 0/5 complete | 30 / 100 |
+| Unsolvable | 0/5 complete; zero proposals | 0/5 complete; zero proposals | 15 / 15 |
+
+Across the 50 cases per policy, each decision and each proposed move/work action contributes one cost unit. These fixture counts are reproducible comparisons, not estimates of world energy, model compute, latency, or resident utility. The seeded topology only varies direction labels, so the five seeds are deterministic fixture replications, not broad stochastic evidence.
