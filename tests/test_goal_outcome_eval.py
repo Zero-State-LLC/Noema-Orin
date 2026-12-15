@@ -87,6 +87,34 @@ class GoalOutcomeEvaluationTests(unittest.TestCase):
         self.assertEqual(row["missing_canonical_receipts"], 1)
         self.assertEqual(row["unsettled_actions"], 0)
 
+    def test_restart_receipt_id_cannot_be_reused_by_distinct_agenda_steps(self):
+        proposals = [accepted("step-a"), accepted("step-b")]
+        agenda = {"receipt_steps": [
+            {"step_id": "step-a", "status": "done", "goal_kind": "REPAIR_INFRA",
+             "evidence": {"label": "OBSERVED", "evidence_id": RID_USEFUL}},
+            {"step_id": "step-b", "status": "done", "goal_kind": "REPAIR_INFRA",
+             "evidence": {"label": "OBSERVED", "evidence_id": RID_USEFUL}},
+        ]}
+        report = evaluate_records(proposals, {"pending": [], **canonical(receipt(RID_USEFUL))}, agenda,
+                                  role="custodian")
+        row = report["by_role"]["custodian"]["by_goal"]["REPAIR_INFRA"]
+        self.assertEqual(row["useful_receipts"], 0)
+        self.assertEqual(row["goals_with_useful_receipt"], 0)
+        self.assertEqual(row["identity_conflicts"], 2)
+
+    def test_journal_and_agenda_receipt_owners_must_match(self):
+        proposals = [accepted("step-a"), accepted("step-b")]
+        agenda = {"receipt_steps": [
+            {"step_id": "step-b", "status": "done", "goal_kind": "REPAIR_INFRA",
+             "evidence": {"label": "OBSERVED", "evidence_id": RID_USEFUL}},
+        ]}
+        journal = {"pending": [journal_row(RID_USEFUL, "step-a")], **canonical(receipt(RID_USEFUL))}
+        report = evaluate_records(proposals, journal, agenda, role="custodian")
+        row = report["by_role"]["custodian"]["by_goal"]["REPAIR_INFRA"]
+        self.assertEqual(row["useful_receipts"], 0)
+        self.assertEqual(row["goals_with_useful_receipt"], 0)
+        self.assertEqual(row["identity_conflicts"], 2)
+
     def test_refused_unknown_and_unsettled_actions_are_not_useful(self):
         proposals = [accepted("step-1"), accepted("step-2"), accepted("step-3")]
         journal = {"pending": [journal_row(RID_USEFUL, "step-1", "rejected"),
@@ -99,6 +127,17 @@ class GoalOutcomeEvaluationTests(unittest.TestCase):
         self.assertEqual(row["refused_actions"], 1)
         self.assertEqual(row["unknown_actions"], 1)
         self.assertEqual(row["unsettled_actions"], 1)
+
+    def test_matching_malformed_canonical_receipt_is_unknown_not_unsettled(self):
+        malformed = {"id": RID_USEFUL, "useful": True, "kind": "unrecognized"}
+        report = evaluate_records([accepted()],
+                                  {"pending": [journal_row(RID_USEFUL)], **canonical(malformed)},
+                                  {"receipt_steps": []}, role="custodian")
+        row = report["by_role"]["custodian"]["by_goal"]["REPAIR_INFRA"]
+        self.assertEqual(row["useful_receipts"], 0)
+        self.assertEqual(row["unknown_actions"], 1)
+        self.assertEqual(row["unsettled_actions"], 0)
+        self.assertEqual(row["malformed_records"], 1)
 
     def test_mismatched_goal_id_is_not_joined_by_kind_or_target(self):
         report = evaluate_records([accepted("wanted-step")],
