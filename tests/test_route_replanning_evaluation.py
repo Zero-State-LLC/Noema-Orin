@@ -40,6 +40,28 @@ class RouteReplanningEvaluationTests(unittest.TestCase):
         self.assertEqual(len(rows), 10)
         self.assertTrue(all(not row["success"] and row["progress"] == 0 for row in rows))
 
+    def test_current_route_beats_fixed_destination_on_replanning_cases(self):
+        rows = {(row["seed"], row["scenario"], row["policy"]): row
+                for row in evaluator().evaluate()["per_seed"]}
+        for seed in evaluator().SEEDS:
+            self.assertEqual(rows[(seed, "multi_step", "existing_route")]["progress"], 2)
+            self.assertEqual(rows[(seed, "multi_step", "fixed_destination")]["progress"], 1)
+            self.assertEqual(rows[(seed, "changed_precondition", "existing_route")]["progress"], 1)
+            self.assertEqual(rows[(seed, "changed_precondition", "fixed_destination")]["progress"], 0)
+            self.assertEqual(rows[(seed, "collaborator_unavailable", "existing_route")]["progress"], 1)
+            self.assertEqual(rows[(seed, "collaborator_unavailable", "fixed_destination")]["progress"], 0)
+
+    def test_main_prints_json_and_returns_success(self):
+        import contextlib
+        import io
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = evaluator().main([])
+        self.assertEqual(result, 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(len(report["per_seed"]), 50)
+
     def test_real_route_regression_fails_the_evaluation(self):
         module = evaluator()
         with patch.object(module, "route", return_value=None):
