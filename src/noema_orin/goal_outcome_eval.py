@@ -116,19 +116,36 @@ def evaluate_records(
     journal_rows, malformed_journal = _count_map(journal.get("pending"), "goal_id", goal_bound_only=True)
     agenda_rows, malformed_agenda = _count_map(agenda.get("receipt_steps"), "step_id")
 
+    agenda_id_owners: dict[str, set[str]] = defaultdict(set)
+    for owner, rows in agenda_rows.items():
+        for arow in rows:
+            evidence = arow.get("evidence")
+            rid = evidence.get("evidence_id") if isinstance(evidence, Mapping) else None
+            if (arow.get("status") == "done" and isinstance(evidence, Mapping)
+                    and evidence.get("label") == "OBSERVED" and _valid_receipt(rid)):
+                agenda_id_owners[rid].add(owner)
+
     canonical_raw = journal.get("canonical_receipts")
     canonical_rows: dict[str, list[dict]] = defaultdict(list)
+    malformed_canonical_ids: set[str] = set()
     malformed_receipts = 0
     if canonical_raw is not None and not isinstance(canonical_raw, list):
         malformed_receipts += 1
     for row in canonical_raw[:MAX_ROWS] if isinstance(canonical_raw, list) else []:
-        if (not isinstance(row, dict) or not _valid_receipt(row.get("id"))
+        if not isinstance(row, dict):
+            malformed_receipts += 1
+            continue
+        rid = row.get("id")
+        valid_id = _valid_receipt(rid)
+        if (not valid_id
                 or type(row.get("useful")) is not bool
                 or (row.get("kind") is not None and row.get("kind") not in USEFUL_OUTCOME_KINDS)
                 or (row.get("useful") is True and row.get("kind") not in USEFUL_OUTCOME_KINDS)):
             malformed_receipts += 1
+            if valid_id:
+                malformed_canonical_ids.add(rid)
             continue
-        canonical_rows[row["id"]].append(row)
+        canonical_rows[rid].append(row)
     if isinstance(canonical_raw, list):
         malformed_receipts += max(0, len(canonical_raw) - MAX_ROWS)
 
@@ -207,7 +224,8 @@ def evaluate_records(
         for rid in sorted(ids):
             source_rows = [r for r in journal_matches if r.get("id") == rid and r.get("goal_bound") is True]
             state = source_rows[0].get("status") if source_rows else "accepted"
-            if (journal_id_owners.get(rid, {step_id}) != {step_id}
+            receipt_owners = journal_id_owners.get(rid, {step_id}) | agenda_id_owners.get(rid, {step_id})
+            if (receipt_owners != {step_id}
                     or len(source_rows) > 1 or len(canonical_rows.get(rid, [])) > 1):
                 row["identity_conflicts"] += 1
                 row["malformed_records"] += 1
@@ -226,6 +244,10 @@ def evaluate_records(
                 row["unknown_actions"] += 1
                 continue
             receipts = canonical_rows.get(rid, [])
+            if rid in malformed_canonical_ids:
+                row["malformed_records"] += 1
+                row["unknown_actions"] += 1
+                continue
             if state != "accepted":
                 row["unknown_actions"] += 1
                 continue
