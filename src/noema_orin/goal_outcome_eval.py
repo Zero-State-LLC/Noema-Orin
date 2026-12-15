@@ -231,6 +231,10 @@ def evaluate_records(
                 row["malformed_records"] += 1
                 row["unknown_actions"] += 1
                 continue
+            if rid in malformed_canonical_ids:
+                row["malformed_records"] += 1
+                row["unknown_actions"] += 1
+                continue
             if state in ("rejected",):
                 if canonical_rows.get(rid):
                     row["identity_conflicts"] += 1
@@ -244,10 +248,6 @@ def evaluate_records(
                 row["unknown_actions"] += 1
                 continue
             receipts = canonical_rows.get(rid, [])
-            if rid in malformed_canonical_ids:
-                row["malformed_records"] += 1
-                row["unknown_actions"] += 1
-                continue
             if state != "accepted":
                 row["unknown_actions"] += 1
                 continue
