@@ -1,0 +1,72 @@
+import importlib.util
+import json
+from pathlib import Path
+import socket
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/evaluate-route-replanning.py"
+
+
+def evaluator():
+    spec = importlib.util.spec_from_file_location("route_replanning_evaluator", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class RouteReplanningEvaluationTests(unittest.TestCase):
+    def test_report_is_seeded_and_covers_every_scenario_and_policy(self):
+        module = evaluator()
+        first, second = module.evaluate(), module.evaluate()
+        self.assertEqual(first, second)
+        self.assertEqual(first["status"], "PASS", first["checks"])
+        self.assertEqual(len(first["per_seed"]), 5 * 5 * 2)
+        self.assertEqual(first["seed_count"], 5)
+        self.assertEqual(first["scenario_count"], 5)
+        self.assertTrue(all(row["deterministic_cost_units"] >= row["decision_calls"]
+                            for row in first["per_seed"]))
+
+    def test_denials_are_counted_and_not_misreported_as_progress(self):
+        rows = [row for row in evaluator().evaluate()["per_seed"]
+                if row["scenario"] == "denied_then_recovered" and row["policy"] == "existing_route"]
+        self.assertTrue(all(row["rejected_actions"] >= 2 for row in rows))
+        self.assertTrue(all(row["repeated_rejections_without_observation_change"] >= 1 for row in rows))
+        self.assertTrue(all(row["success"] and row["recovered"] for row in rows))
+
+    def test_unsolvable_goal_remains_uncompleted_for_both_policies(self):
+        rows = [row for row in evaluator().evaluate()["per_seed"] if row["scenario"] == "unsolvable"]
+        self.assertEqual(len(rows), 10)
+        self.assertTrue(all(not row["success"] and row["progress"] == 0 for row in rows))
+
+    def test_real_route_regression_fails_the_evaluation(self):
+        module = evaluator()
+        with patch.object(module, "route", return_value=None):
+            report = module.evaluate()
+        self.assertEqual(report["status"], "FAIL")
+        self.assertFalse(report["checks"]["existing_route_completes_multistep"])
+
+    def test_report_discloses_limits_and_uses_no_network(self):
+        module = evaluator()
+        with tempfile.TemporaryDirectory() as directory:
+            sentinel = Path(directory) / "untouched"
+            sentinel.write_text("PRIVATE_FIXTURE_SENTINEL")
+            with patch.object(tempfile, "tempdir", directory), patch.object(
+                socket.socket, "connect", side_effect=AssertionError("network prohibited")
+            ):
+                report = module.evaluate()
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(list(Path(directory).iterdir()), [sentinel])
+            self.assertEqual(sentinel.read_text(), "PRIVATE_FIXTURE_SENTINEL")
+        encoded = json.dumps(report, sort_keys=True, allow_nan=False)
+        for private in ("PRIVATE_FIXTURE_SENTINEL", "fixture-resident", "fixture-peer",
+                        "fixture-world", "fixture-genesis", "room-isolated"):
+            self.assertNotIn(private, encoded)
+        self.assertEqual(report["live_world_effectiveness"], "NOT_COMPUTABLE")
+        self.assertEqual(report["model_inference"], "NOT_RUN")
+        self.assertEqual(report["hardware_performance"], "NOT_MEASURED")
+
+
+if __name__ == "__main__":
+    unittest.main()
