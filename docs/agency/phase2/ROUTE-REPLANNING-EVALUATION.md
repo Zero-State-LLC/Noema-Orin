@@ -48,4 +48,4 @@ The focused suite was run from temporary files fetched from Noema-Orin main at `
 | Collaborator unavailable | 5/5 complete; recovered 5/5 | 0/5 complete | 30 / 100 |
 | Unsolvable | 0/5 complete; zero proposals | 0/5 complete; zero proposals | 15 / 15 |
 
-Across the 50 cases per policy, each decision and each proposed move/work action contributes one cost unit. These fixture counts are reproducible comparisons, not estimates of world energy, model compute, latency, or resident utility. The seeded topology only varies direction labels, so the five seeds are deterministic fixture replications, not broad stochastic evidence.
+Across 25 cases per policy (50 total cases), each decision and each proposed move/work action contributes one cost unit. These fixture counts are reproducible comparisons, not estimates of world energy, model compute, latency, or resident utility. The seeded topology only varies direction labels, so the five seeds are deterministic fixture replications, not broad stochastic evidence.
