@@ -139,6 +139,17 @@ class GoalOutcomeEvaluationTests(unittest.TestCase):
         self.assertEqual(row["unsettled_actions"], 0)
         self.assertEqual(row["malformed_records"], 1)
 
+    def test_matching_malformed_canonical_receipt_overrides_refusal_classification(self):
+        malformed = {"id": RID_USEFUL, "useful": True, "kind": "unrecognized"}
+        report = evaluate_records([accepted()],
+                                  {"pending": [journal_row(RID_USEFUL, status="rejected")],
+                                   **canonical(malformed)},
+                                  {"receipt_steps": []}, role="custodian")
+        row = report["by_role"]["custodian"]["by_goal"]["REPAIR_INFRA"]
+        self.assertEqual(row["refused_actions"], 0)
+        self.assertEqual(row["unknown_actions"], 1)
+        self.assertEqual(row["malformed_records"], 1)
+
     def test_mismatched_goal_id_is_not_joined_by_kind_or_target(self):
         report = evaluate_records([accepted("wanted-step")],
                                   {"pending": [journal_row(RID_USEFUL, "other-step")],
