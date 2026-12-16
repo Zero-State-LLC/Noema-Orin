@@ -29,6 +29,7 @@ class FleetAwareCraftingAndFulfillTests(unittest.TestCase):
                         "entities": [{"entity_id": "entity.ws.1", "infra_type": "workshop", "condition": 90}],
                     },
                     "resources": {"energy": 12, "compute": 6},
+                    "affordances": [{"action": "CRAFT", "recipe_id": "chrono_lens", "available": True}],
                     "equipment": {"TOOL_SLOT": {"item_id": "item.welder.1"}},
                     "inventory": [
                         {"item_id": "item.welder.1", "archetype": "arc_welder", "equipped_slot": "TOOL_SLOT", "condition": 95},
@@ -79,6 +80,7 @@ class FleetAwareCraftingAndFulfillTests(unittest.TestCase):
                         "entities": [{"entity_id": "entity.ws.1", "infra_type": "workshop", "condition": 90}],
                     },
                     "resources": {"energy": 12, "compute": 6},
+                    "affordances": [{"action": "CRAFT", "recipe_id": "signal_transceiver", "available": True}],
                     "equipment": {"TOOL_SLOT": {"item_id": "item.welder.1"}},
                     "inventory": [
                         {"item_id": "item.welder.1", "archetype": "arc_welder", "equipped_slot": "TOOL_SLOT", "condition": 95},
