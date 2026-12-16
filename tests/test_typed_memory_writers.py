@@ -222,5 +222,43 @@ class TypedMemoryWriterTests(unittest.TestCase):
         self.assertEqual(effect["confidence_basis"], "matched_canonical_consequence")
 
 
+    def test_next_snapshot_fallback_settles_receipt_without_world_effect(self):
+        from noema_orin.outcome_memory import OutcomeJournal
+
+        journal = OutcomeJournal(self.root / "fallback-journal")
+        journal.begin_session()
+        before = canonical(self.scope, 160)
+        before["location"]["entities"] = [{"entity_id": "entity.relay", "condition": 20}]
+        later_before = canonical(self.scope, 161)
+        later_before["location"]["entities"] = [{"entity_id": "entity.relay", "condition": 70}]
+        p1 = NS(action="REPAIR", target_id="entity.relay", arguments={})
+        p2 = NS(action="WAIT", target_id=None, arguments={})
+        journal.note(before, p1)
+        journal.note(later_before, p2)
+        first = NS(proposal=p1, ok=True, failure=None, reason=None,
+                   result=NS(observation=None, settled=True, raw={}, error=None))
+        second = NS(proposal=p2, ok=True, failure=None, reason=None,
+                    result=NS(observation={"canonical": canonical(self.scope, 162)},
+                              settled=True, raw={}, error=None))
+        calls = []
+
+        def writer(row, settled_after):
+            calls.append((row["id"], settled_after))
+            return record_settled_outcome_evidence(
+                self.memory, row, settled_after,
+                validator=self.validator, evidence_store=self.store,
+            )
+
+        journal.reconcile(
+            NS(turns=[first, second]), self.memory,
+            observation_validator=lambda observation: True,
+            on_settlement=writer,
+        )
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(calls[0][1])
+        rows = self.store.records()
+        self.assertEqual([row["kind"] for row in rows], ["settled_outcome", "settled_outcome"])
+
+
 if __name__ == "__main__":
     unittest.main()
