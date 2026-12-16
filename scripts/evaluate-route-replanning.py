@@ -7,7 +7,6 @@ import json
 import random
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from noema_orin.memory import WorldMap, claim_scope
 from noema_orin.planner import route
@@ -41,10 +40,21 @@ def fixture(seed: int, scenario: str):
             {"id": "second", "goal": "goal-2", "room": rooms[4], "active": False},
         ]
         goal_total = 2
-    elif scenario in ("changed_precondition", "collaborator_unavailable"):
+    elif scenario == "changed_precondition":
         tasks = [
             {"id": "initial", "goal": "goal", "room": rooms[4], "active": True},
             {"id": "alternative", "goal": "goal", "room": rooms[2], "active": False},
+        ]
+        goal_total = 1
+    elif scenario == "collaborator_unavailable":
+        # At the disturbance, the claimed target is one hop away and the
+        # alternative is farther away by a distinct first hop. This makes
+        # claim filtering observable in the route decision itself.
+        graph["room-1"]["detour"] = "room-3"
+        graph["room-3"]["return"] = "room-1"
+        tasks = [
+            {"id": "initial", "goal": "goal", "room": rooms[2], "active": True},
+            {"id": "alternative", "goal": "goal", "room": rooms[4], "active": False},
         ]
         goal_total = 1
     elif scenario == "unsolvable":
@@ -101,6 +111,7 @@ def run_case(seed, scenario, policy_name):
     denied_revision = -1
     proposals = valid = rejected = repeated = moves = work = calls = cost = 0
     stagnant = 0
+    claimed_route_avoids_target = None
 
     with tempfile.TemporaryDirectory(prefix="noema-route-eval-") as temp:
         world_map = WorldMap(Path(temp))
@@ -195,6 +206,12 @@ def run_case(seed, scenario, policy_name):
                 proposals += 1
                 cost += 1
                 destination = graph.get(current, {}).get(direction)
+                if (scenario == "collaborator_unavailable"
+                        and policy_name == "existing_route" and tick == 1):
+                    claimed_hop = world_map.next_hop(current, by_id["initial"]["room"])
+                    claimed_route_avoids_target = (
+                        destination is not None and destination != claimed_hop
+                    )
                 if destination is None:
                     rejected += 1
                     stagnant += 1
@@ -214,6 +231,7 @@ def run_case(seed, scenario, policy_name):
                 "repeated_rejections_without_observation_change": repeated,
                 "recovery_ticks": recovery_ticks,
                 "recovered": recovery_ticks is not None and recovery_ticks <= RECOVERY_WINDOW,
+                "claimed_route_avoids_target": claimed_route_avoids_target,
                 "decision_calls": calls, "moves": moves, "work_attempts": work,
                 "deterministic_cost_units": cost,
             }
@@ -237,7 +255,8 @@ def evaluate():
             and indexed[(s, "changed_precondition", "existing_route")]["recovered"] for s in SEEDS
         ),
         "existing_route_avoids_claimed_peer_work": all(
-            indexed[(s, "collaborator_unavailable", "existing_route")]["success"] for s in SEEDS
+            indexed[(s, "collaborator_unavailable", "existing_route")]["claimed_route_avoids_target"]
+            for s in SEEDS
         ),
         "repeated_denial_is_visible_and_recovers": all(
             indexed[(s, "denied_then_recovered", "existing_route")]["rejected_actions"] >= 2
