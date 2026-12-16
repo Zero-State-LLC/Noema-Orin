@@ -19,6 +19,7 @@ _FIXTURE_ROOM = "room.anchor"
 _INSTITUTION = "Chargeworks"
 _DEMAND = "Please establish a public charging point here."
 _CHARTER = "Provide public energy at the landing."
+_QUARTERMASTER_APPLICATION = "I can serve as Quartermaster."
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _MAX_INBOX = 20
 
@@ -152,6 +153,139 @@ _BASE_FREE_STORAGE = 16  # Noema construction.ts capacity without equipped gear.
 
 def _integer(value: object, minimum: int = 0) -> TypeGuard[int]:
     return type(value) is int and minimum <= value <= 2**53 - 1
+
+
+def _vacant_quartermaster(raw: Mapping, frame: Mapping) -> tuple[Mapping, str] | None:
+    private_orgs = _records(raw.get("organizations"))
+    public_orgs = _records(frame.get("organizations"))
+    if private_orgs is None or public_orgs is None:
+        return None
+    observed = [row for row in private_orgs if row.get("name") == _INSTITUTION]
+    published = [row for row in public_orgs if row.get("name") == _INSTITUTION]
+    if len(observed) != 1 or len(published) != 1:
+        return None
+    org = observed[0]
+    if (not _identifier(org.get("org_id")) or published[0].get("org_id") != org["org_id"]
+            or org.get("status") != "ACTIVE" or org.get("charter") != _CHARTER
+            or published[0].get("charter") != _CHARTER):
+        return None
+    private_offices = _records(org.get("offices"))
+    public_offices = _records(published[0].get("offices"))
+    if private_offices is None or public_offices is None:
+        return None
+    offices = [row for row in private_offices if row.get("display_name") == "Quartermaster"]
+    watch_offices = [row for row in public_offices if row.get("title") == "Quartermaster"]
+    if len(offices) != 1 or len(watch_offices) != 1:
+        return None
+    office, watch_office = offices[0], watch_offices[0]
+    office_id = office.get("office_id")
+    if (not _identifier(office_id) or office.get("authority_profile") != "OPERATE_RESOURCE_ACCOUNT"
+            or office.get("status") != "VACANT" or office.get("holder_player_id") is not None
+            or office.get("holder_handle") is not None or watch_office.get("status") != "VACANT"
+            or watch_office.get("holder_label") is not None
+            or sum(row.get("office_id") == office_id for row in private_offices) != 1):
+        return None
+    return org, office_id
+
+
+def _available_staffing_offer(offer: Mapping, action: str, target: str) -> bool:
+    quote = offer.get("requires")
+    return (offer.get("action") == action and offer.get("verb") == "COMMIT" and offer.get("operation") == action
+            and offer.get("target_id") == target and offer.get("available") is True
+            and isinstance(quote, Mapping) and quote.keys() == {"compute"}
+            and _integer(quote["compute"], 1) and quote["compute"] == 1)
+
+
+def _current_quartermaster_applicants(raw: Mapping) -> set[str] | None:
+    inbox = _records(raw.get("messages"))
+    if inbox is None or len(inbox) > _MAX_INBOX:
+        return None
+    deliveries = {}
+    applicants = set()
+    for row in inbox:
+        sender, message_id = row.get("sender_id"), row.get("message_id")
+        cycle, text = row.get("delivered_cycle"), row.get("text")
+        if not _player_id(sender) or not _identifier(message_id) or not _integer(cycle) or not isinstance(text, str):
+            return None
+        applies = text == _QUARTERMASTER_APPLICATION
+        delivery = (sender, cycle, applies)
+        if deliveries.setdefault(message_id, delivery) != delivery:
+            return None
+        if applies and cycle == raw["cycle"]:
+            applicants.add(sender)
+    return applicants
+
+
+def _quartermaster_appointee(raw: Mapping, org: Mapping, office_id: str, offers: list[Mapping]) -> str | None:
+    members = _records(org.get("members"))
+    peers = _records(raw.get("players_here"))
+    if members is None or peers is None:
+        return None
+    roles = {}
+    for member in members:
+        player = member.get("agent_id")
+        role = member.get("role")
+        if not _player_id(player) or player in roles or not _identifier(role):
+            return None
+        roles[player] = role
+    if roles.get(raw["player_id"]) != "founder":
+        return None
+    local = set()
+    for peer in peers:
+        player = peer.get("player_id")
+        if not _player_id(player) or player in local:
+            return None
+        local.add(player)
+    eligible = (roles.keys() & local) - {raw["player_id"]}
+    matching = [row for row in offers if row.get("office_id") == office_id
+                and _player_id(row.get("agent_id")) and row["agent_id"] in eligible
+                and "replace" not in row and _available_staffing_offer(row, "ORG_OFFICE_ASSIGN", office_id)]
+    if len(matching) != 1:
+        return None
+    candidate = matching[0]["agent_id"]
+    return candidate if _current_quartermaster_applicants(raw) == {candidate} else None
+
+
+def propose_chargeworks_staffing(
+    client, expected_scope: PersistenceScope, public_frame: Mapping, *, fixture_opt_in: bool = False,
+) -> ActionProposal | None:
+    """Propose self-join or applicant-bound assignment in the signed Chargeworks fixture."""
+    if (fixture_opt_in is not True or type(expected_scope) is not PersistenceScope
+            or _FIXTURE_WORLD.fullmatch(expected_scope.world_id) is None
+            or expected_scope.genesis_id != _FIXTURE_GENESIS):
+        return None
+    try:
+        from noema_client import ActionProposal, NoemaError
+        from noema_client.policy import ClientPolicy
+    except ImportError:
+        return None
+    policy = getattr(client, "policy", None)
+    if not isinstance(policy, ClientPolicy) or not any(policy.permits(action) for action in ("ORG_JOIN", "ORG_OFFICE_ASSIGN")):
+        return None
+    try:
+        _, _, raw = _read_scoped_observation(client, expected_scope)
+    except (NoemaError, OSError, TypeError, ValueError):
+        return None
+    if not _same_public_head(raw, public_frame):
+        return None
+    staffing = _vacant_quartermaster(raw, public_frame)
+    offers = _records(raw.get("affordances"))
+    if staffing is None or offers is None:
+        return None
+    org, office_id = staffing
+    role = org.get("my_role")
+    if "my_role" in org and role is None and org.get("members") == [] and policy.permits("ORG_JOIN"):
+        org_id = org["org_id"]
+        matching = [row for row in offers if row.get("operation") == "ORG_JOIN"
+                    and (row.get("org_id") == org_id or row.get("target_id") == org_id)]
+        if (len(matching) == 1 and matching[0].get("org_id") == org_id
+                and _available_staffing_offer(matching[0], "ORG_JOIN", org_id)):
+            return ActionProposal(action="ORG_JOIN", arguments={"org_id": org_id})
+    if role == "founder" and policy.permits("ORG_OFFICE_ASSIGN"):
+        candidate = _quartermaster_appointee(raw, org, office_id, offers)
+        if candidate is not None:
+            return ActionProposal(action="ORG_OFFICE_ASSIGN", arguments={"office_id": office_id, "agent_id": candidate})
+    return None
 
 
 def _quartermaster(raw: Mapping, frame: Mapping) -> tuple[str, str, int] | None:
