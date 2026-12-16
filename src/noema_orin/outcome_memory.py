@@ -701,10 +701,15 @@ class OutcomeJournal:
                 return True
         return False
 
+    @property
+    def has_capacity(self) -> bool:
+        """Whether this session can retain another proposal for reconciliation."""
+        return len(self.rows) < MAX_PENDING
+
     def note(self, canonical: dict, proposal: Any, metadata: dict | None = None) -> str | None:
         if self.session is None:
             raise RuntimeError("begin_session required")
-        if len(self.rows) >= MAX_PENDING:
+        if not self.has_capacity:
             self.overflow += 1
             self.counters["evicted_unknown"] += 1
             self._save()

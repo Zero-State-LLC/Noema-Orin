@@ -376,6 +376,13 @@ class OrinAdapter:
             self._welcome_proposal = drafted  # the journal still records the greeting
         return drafted, template
 
+    def _stop_for_outcome_capacity(self) -> None:
+        self._welcome_proposal = None
+        self._last_tier = None
+        self._last_remote = self._last_local = self._last_local_s1 = False
+        self.last_playbook_state = "OUTCOME_JOURNAL_CAPACITY"
+        print(json.dumps({"stop": "outcome_journal_capacity"}), flush=True)
+
     # -- CW-1 (#423, spec #422): at most one forced WAIT per world cycle --------------------------------------
     def _cw_now(self) -> float:
         return getattr(self, "_cw_clock", time.monotonic)()
@@ -1368,6 +1375,10 @@ class OrinAdapter:
             self.phase2_state = "world_entry_required"
             self._publish_phase2_status()
             return None
+        journal = getattr(self, "outcome_journal", None)
+        if journal is not None and not getattr(journal, "has_capacity", True):
+            return self._stop_for_outcome_capacity()
+        prior_stats = self.stats.copy() if journal is not None else None
         avoided = self._restricted_exits(raw_canonical)
         if avoided:
             # Every route, loop break, menu and fallback below reads this decision-local
@@ -1542,6 +1553,33 @@ class OrinAdapter:
             if not claimed:
                 from noema_client.types import ActionProposal
                 source, proposal = "claim_wait", ActionProposal(action="WAIT")
+        batch_cap = int((getattr(self, "policy_knobs", None) or {}).get("harvest_batch_target", HARVEST_MAX))
+        if not hasattr(self, "_vault_seen"):
+            self._vault_seen = {}
+        _remember_vaults(self._vault_seen, canonical)
+        proposal = _harvest_amount(proposal, canonical, max_batch=batch_cap, known_vaults=self._vault_seen)
+        proposal, speech_template = self._ground_speech(proposal, raw_canonical)
+        if journal is not None:
+            manager = getattr(self, "agenda_manager", None)
+            step = manager.active_step(int(raw_canonical.get("sequence") or 0),
+                                       observed_budgets=raw_canonical.get("resources")) if manager is not None and hasattr(manager, "active_step") else None
+            receipt_id = journal.note(raw_canonical, proposal, metadata={
+                "welcome": proposal is getattr(self, "_welcome_proposal", None),
+                "goal_id": getattr(step, "step_id", None),
+                **({"speech_template": speech_template} if speech_template else {}),
+            })
+            if receipt_id is None:
+                self.stats.clear()
+                self.stats.update(prior_stats)
+                return self._stop_for_outcome_capacity()
+            if (step is not None and hasattr(manager, "retain_for_receipt")
+                    and manager.retain_for_receipt(step.step_id)
+                    and getattr(self, "mind_dir", None) is not None):
+                # The client returns receipts at the session boundary. Retain
+                # the original reconciliation key across agenda refresh/expiry.
+                manager.save(self.mind_dir, held_tracks=getattr(self, "held_tracks", []),
+                             build_room=getattr(self, "build_room", None),
+                             updated_seq=int(raw_canonical.get("sequence") or 0))
         prop_args = getattr(proposal, "arguments", None) or {}
         rec_entry = {
             "action": getattr(proposal, "action", None),
@@ -1616,12 +1654,6 @@ class OrinAdapter:
         self._cycle_wait_sent(raw_canonical, proposal, source)
         print(json.dumps(turn_line), flush=True)
         self._last_tier = None
-        batch_cap = int((getattr(self, "policy_knobs", None) or {}).get("harvest_batch_target", HARVEST_MAX))
-        if not hasattr(self, "_vault_seen"):
-            self._vault_seen = {}
-        _remember_vaults(self._vault_seen, canonical)
-        proposal = _harvest_amount(proposal, canonical, max_batch=batch_cap, known_vaults=self._vault_seen)
-        proposal, speech_template = self._ground_speech(proposal, raw_canonical)
         transition_log = getattr(self, "transition_log", None)
         if transition_log is not None:
             # D-078: opt-in, Controller-local. Logs the proposal as returned; must never stall a turn.
@@ -1630,25 +1662,6 @@ class OrinAdapter:
                                       **({"replaced": cw_replaced} if cw_replaced else {}))  # CW-1
             except Exception as exc:
                 print(json.dumps({"transition_log_error": type(exc).__name__}), flush=True)
-        journal = getattr(self, "outcome_journal", None)
-        if journal is not None:
-            manager = getattr(self, "agenda_manager", None)
-            step = manager.active_step(int(raw_canonical.get("sequence") or 0),
-                                       observed_budgets=raw_canonical.get("resources")) if manager is not None and hasattr(manager, "active_step") else None
-            receipt_id = journal.note(raw_canonical, proposal, metadata={
-                "welcome": proposal is getattr(self, "_welcome_proposal", None),
-                "goal_id": getattr(step, "step_id", None),
-                **({"speech_template": speech_template} if speech_template else {}),
-            })
-            if (receipt_id is not None and step is not None
-                    and hasattr(manager, "retain_for_receipt")
-                    and manager.retain_for_receipt(step.step_id)
-                    and getattr(self, "mind_dir", None) is not None):
-                # The client returns receipts only at the session boundary. Goal
-                # refresh/expiry must not discard their original reconciliation key.
-                manager.save(self.mind_dir, held_tracks=getattr(self, "held_tracks", []),
-                             build_room=getattr(self, "build_room", None),
-                             updated_seq=int(raw_canonical.get("sequence") or 0))
         self._welcome_proposal = None
         return proposal
 
