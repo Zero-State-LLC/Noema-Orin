@@ -82,25 +82,16 @@ def count_unequipped_broken_tools(canonical: dict[str, Any]) -> int:
     return broken
 
 
-# Material requirements for fleet crafting recipes (RFC-0139 / RFC-0141 §2.2).
-CRAFT_RECIPE_COSTS: dict[str, dict[str, int]] = {
-    "power_cell": {"SILICA_CELL": 2},
-    "arc_welder": {"FERROUS_ORE": 3, "SILICA_CELL": 1},
-    "plasma_cutter": {"FERROUS_ORE": 3, "SILICA_CELL": 1},
-    "chrono_lens": {"SILICA_CELL": 2, "SALVAGE_COMPOSITE": 1},
-    "signal_transceiver": {"SILICA_CELL": 2, "FERROUS_ORE": 1},
-    "cargo_rig": {"FERROUS_ORE": 2, "SALVAGE_COMPOSITE": 2},
-    "aegis_baffle": {"FERROUS_ORE": 2, "SALVAGE_COMPOSITE": 2},
-    "cipher_spike": {"SILICA_CELL": 2, "SALVAGE_COMPOSITE": 2},
-    "arc_lance": {"FERROUS_ORE": 3, "SILICA_CELL": 2},
-}
-
-
-def _can_craft_recipe(recipe_id: str, by_mat: dict[str, int]) -> bool:
-    req = CRAFT_RECIPE_COSTS.get(recipe_id)
-    if not req:
-        return False
-    return all(by_mat.get(mat, 0) >= amt for mat, amt in req.items())
+def craft_quote_recipe(affordance: Any) -> str | None:
+    """Read a craft recipe ID only when the current World observation offers it."""
+    if not isinstance(affordance, dict) or affordance.get("available") is not True:
+        return None
+    if (affordance.get("operation") or affordance.get("action")) != "CRAFT":
+        return None
+    recipe = affordance.get("recipe_id")
+    if not isinstance(recipe, str):
+        return None
+    return recipe.strip() or None
 
 
 def plan_equipment_step(
@@ -121,7 +112,11 @@ def plan_equipment_step(
     repair_floor = max(10, min(50, int(knobs.get("tool_repair_floor", 25))))
     energy_floor = max(1, min(5, int(knobs.get("energy_reserve_floor", 2))))
     loadout = ROLE_LOADOUTS.get(role, ())
-    inv = [it for it in (canonical.get("inventory") or []) if isinstance(it, dict)]
+    inv = [
+        {**item, "archetype": item.get("archetype_id") or item.get("archetype")}
+        for item in canonical.get("inventory") or []
+        if isinstance(item, dict)
+    ]
     eq = canonical.get("equipment") if isinstance(canonical.get("equipment"), dict) else {}
     res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
     loc = canonical.get("location") or {}
@@ -209,19 +204,15 @@ def plan_equipment_step(
                 if tgt is not None and int(tgt.get("condition") or 0) >= tcond:
                     return _proposal("CONTRACT_FULFILL", target_id=cid, arguments={"contract_id": cid})
 
-    # 5. Custodian fabricates self loadout, power_cells, open CRAFT_ITEM contracts, or missing cohort loadouts.
-    if "CRAFT" in allowed_actions and role == "custodian" and energy >= 3 and compute >= 2 and _room_has_ready_infra(canonical, "workshop", min_condition=50):
-        lots = canonical.get("material_lots") or []
-        by_mat: dict[str, int] = {}
-        for lot in lots:
-            if isinstance(lot, dict) and lot.get("material"):
-                by_mat[str(lot["material"]).upper()] = by_mat.get(str(lot["material"]).upper(), 0) + int(lot.get("amount") or 0)
+    # 5. The World observation evaluates the recipe, site, materials, and budgets.
+    if "CRAFT" in allowed_actions and role == "custodian":
+        recipes = {craft_quote_recipe(row) for row in canonical.get("affordances") or []}
         carried_arches = {str(it.get("archetype") or "") for it in inv}
-        if "arc_welder" not in carried_arches and _can_craft_recipe("arc_welder", by_mat):
+        if "arc_welder" not in carried_arches and "arc_welder" in recipes:
             return _proposal("CRAFT", arguments={"recipe_id": "arc_welder"})
         battery_target = max(0, min(3, int(knobs.get("battery_reserve_target", 1))))
         cells_held = sum(1 for it in inv if it.get("archetype") == "power_cell")
-        if cells_held < battery_target and _can_craft_recipe("power_cell", by_mat):
+        if cells_held < battery_target and "power_cell" in recipes:
             return _proposal("CRAFT", arguments={"recipe_id": "power_cell"})
         # Open CRAFT_ITEM contract targets (RFC-0144 §4)
         for c in canonical.get("open_contracts") or []:
@@ -232,7 +223,7 @@ def plan_equipment_step(
                 it.get("archetype") == arch and not it.get("equipped_slot") and int(it.get("condition") or 0) >= 80
                 for it in inv
             )
-            if arch and not has_spare and _can_craft_recipe(arch, by_mat):
+            if arch and not has_spare and arch in recipes:
                 return _proposal("CRAFT", arguments={"recipe_id": arch})
         # Fleet-aware crafting from shared/map.db observed_equipment() & observed_listings()
         if world_map is not None:
@@ -242,7 +233,7 @@ def plan_equipment_step(
                     it.get("archetype") == needed_arch and not it.get("equipped_slot") and int(it.get("condition") or 0) >= 80
                     for it in inv
                 )
-                if not has_spare and _can_craft_recipe(needed_arch, by_mat):
+                if not has_spare and needed_arch in recipes:
                     return _proposal("CRAFT", arguments={"recipe_id": needed_arch})
 
     return None
@@ -363,16 +354,6 @@ def _material_lot_totals(canonical: dict[str, Any]) -> dict[str, int]:
             if isinstance(amt, (int, float)) and not isinstance(amt, bool):
                 by_mat[mat] = by_mat.get(mat, 0) + int(amt)
     return by_mat
-
-
-def craft_option_has_materials(opt: dict[str, Any], canonical: dict[str, Any]) -> bool:
-    """Verify regional material lots cover an advertised CRAFT recipe when lots are observed (#355 P04)."""
-    raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
-    recipe_id = str(raw.get("recipe_id") or (opt.get("arguments") or {}).get("recipe_id") or "").strip()
-    lots = canonical.get("material_lots")
-    if not recipe_id or recipe_id not in CRAFT_RECIPE_COSTS or not isinstance(lots, list):
-        return True
-    return _can_craft_recipe(recipe_id, _material_lot_totals(canonical))
 
 
 def can_fulfill_trade_listing(
