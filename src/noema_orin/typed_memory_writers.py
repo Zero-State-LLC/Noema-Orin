@@ -106,8 +106,8 @@ def record_settled_outcome_evidence(
     scope = _bound_scope(memory, before, validator)
     if scope is None or not isinstance(before, Mapping):
         return 0
-    if after is not None and _bound_scope(memory, after, validator) != scope:
-        return 0
+    after_valid = (after is not None
+                   and _bound_scope(memory, after, validator) == scope)
 
     receipt_id = row.get("id")
     action, target = row.get("action"), row.get("target_id")
@@ -135,7 +135,8 @@ def record_settled_outcome_evidence(
     ))
 
     after_sequence = after.get("sequence") if isinstance(after, Mapping) else None
-    if (effect_kind is None or after is None or type(effect_kind) is not str or not effect_kind
+    if (not after_valid or effect_kind is None or after is None
+            or type(effect_kind) is not str or not effect_kind
             or type(after_sequence) is not int or after_sequence < 0
             or (before_sequence is not None and after_sequence <= before_sequence)):
         return inserted
