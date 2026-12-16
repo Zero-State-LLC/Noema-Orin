@@ -235,17 +235,20 @@ def plan_equipment_step(
     menu = canonical.get("affordances")
     if ("CRAFT" in allowed_actions and role == "custodian"
             and _room_has_ready_infra(canonical, "workshop", min_condition=50)):
-        # Negotiated and legacy SDK sessions both preserve the Worker menu.
-        # Only callers without a menu need the older local material estimate.
-        if menu is None and (energy < 3 or compute < 2):
+        legacy_budget_ok = energy >= 3 and compute >= 2
+        if menu is None and not legacy_budget_ok:
             return None
-        by_mat = _material_lot_totals(canonical) if menu is None else {}
 
         def can_craft(recipe_id: str) -> bool:
             if isinstance(menu, list):
                 offer = _available_craft_offer(recipe_id, menu)
-                return recipe_id in CRAFT_RECIPE_COSTS and offer is not None and _has_craft_quote(offer)
-            return menu is None and _can_craft_recipe(recipe_id, by_mat)
+                if offer is None:
+                    return False
+                if "requires" in offer:
+                    return recipe_id in CRAFT_RECIPE_COSTS and _has_craft_quote(offer)
+            elif menu is not None:
+                return False
+            return legacy_budget_ok and _can_craft_recipe(recipe_id, _material_lot_totals(canonical))
 
         carried_arches = {str(it.get("archetype") or "") for it in inv}
         if "arc_welder" not in carried_arches and can_craft("arc_welder"):

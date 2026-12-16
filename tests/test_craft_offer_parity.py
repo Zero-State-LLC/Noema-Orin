@@ -60,6 +60,12 @@ class CraftOfferParityTest(unittest.TestCase):
                 self.assertIsNone(plan_equipment_step("custodian", c, allowed_actions={"CRAFT"}))
         c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1), affordances=[row])
         self.assertTrue(craft_option_has_materials({"raw": row}, c))
+        self.assertEqual(args(plan_equipment_step("custodian", c, allowed_actions={"CRAFT"})),
+                         {"recipe_id": "power_cell"})
+        for resources in ({"energy": 2, "compute": 3}, {"energy": 5, "compute": 1}):
+            with self.subTest(resources=resources):
+                low = {**c, "resources": resources}
+                self.assertIsNone(plan_equipment_step("custodian", low, allowed_actions={"CRAFT"}))
 
     def test_malformed_and_conflicting_quotes_do_not_authorize_craft(self):
         material = lots(SILICA_CELL=2, SALVAGE_COMPOSITE=2)
