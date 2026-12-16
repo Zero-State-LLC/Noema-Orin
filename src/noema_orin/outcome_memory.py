@@ -748,7 +748,8 @@ class OutcomeJournal:
         return states
 
     def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None, *,
-                  on_evidence=None, observation_validator=None, on_terminal=None) -> dict:
+                  on_evidence=None, observation_validator=None, on_terminal=None,
+                  on_settlement=None) -> dict:
         """Reconcile exact receipts, validating raw scope before lossy projection.
 
         The optional strict consumer must return True or the row stays unknown.
@@ -767,7 +768,7 @@ class OutcomeJournal:
 
         counts = {k: 0 for k in (
             "accepted", "rejected", "unknown", "duplicate", "mismatch", "markers", "after_missing",
-            "formation_fence_full",
+            "formation_fence_full", "settled_evidence", "evidence_write_errors",
         )}
         confirmed_tracks = []
         turns = report if isinstance(report, (list, tuple)) else _get(report, "turns", [])
@@ -801,6 +802,12 @@ class OutcomeJournal:
                 counts["unknown"] += 1
                 continue
             status = "accepted" if outcome["ok"] else "rejected"
+            settled_effect_kind = None
+            if duplicate:
+                prior_receipt = next((receipt for receipt in self.canonical_receipts
+                                      if receipt.get("id") == row["id"]), None)
+                if prior_receipt and prior_receipt.get("useful") is True:
+                    settled_effect_kind = prior_receipt.get("kind")
             observation = _get(command, "observation")
             after = None
             if isinstance(observation, Mapping):
@@ -948,6 +955,8 @@ class OutcomeJournal:
                             )
                         if score is not None:
                             useful, useful_kind = score
+                            if useful is True:
+                                settled_effect_kind = useful_kind
                             self.canonical_receipts = [
                                 r for r in self.canonical_receipts if r.get("id") != row["id"]
                             ]
@@ -960,6 +969,16 @@ class OutcomeJournal:
                 counts[status] += 1
                 self.counters[status] += 1
             self._save()
+            if (on_settlement is not None and observation_validator is not None
+                    and outcome["ok"] and _get(command, "settled") is True):
+                # Typed evidence is opt-in and fail-closed: without the trusted
+                # scope validator no callback may write it. Receipts are saved
+                # first, so a local evidence failure cannot rewrite settlement.
+                try:
+                    written = on_settlement(row, after, settled_effect_kind)
+                    counts["settled_evidence"] += int(written or 0)
+                except Exception:
+                    counts["evidence_write_errors"] += 1
             if (on_terminal is not None
                     and (not outcome["ok"] or (_get(command, "settled") is True and after is not None))):
                 # Preserve the original report ordinal. Overflow and all early
