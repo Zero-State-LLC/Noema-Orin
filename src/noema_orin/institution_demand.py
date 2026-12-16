@@ -143,3 +143,143 @@ def propose_chargeworks(
     if not _current_local_demand(raw, offers):
         return None
     return ActionProposal(action="ORG_CREATE", arguments={"name": _INSTITUTION, "charter": _CHARTER})
+
+
+_TREASURY_STORAGE_CAP = 64  # Noema actions.ts, RFC-0133 treasury cap.
+
+
+def _integer(value: object, minimum: int = 0) -> TypeGuard[int]:
+    return type(value) is int and minimum <= value <= 2**53 - 1
+
+
+def _quartermaster(raw: Mapping, frame: Mapping) -> tuple[str, str, int] | None:
+    private_orgs = _records(raw.get("organizations"))
+    public_orgs = _records(frame.get("organizations"))
+    if private_orgs is None or public_orgs is None:
+        return None
+    matches = [org for org in private_orgs if org.get("name") == _INSTITUTION]
+    published = [org for org in public_orgs if org.get("name") == _INSTITUTION]
+    if len(matches) != 1 or len(published) != 1:
+        return None
+    org = matches[0]
+    org_id = org.get("org_id")
+    treasury = org.get("treasury")
+    storage = treasury.get("storage") if isinstance(treasury, Mapping) else None
+    if (not _identifier(org_id) or published[0].get("org_id") != org_id or org.get("status") != "ACTIVE"
+            or org.get("charter") != _CHARTER or not _identifier(org.get("my_role"))
+            or not _integer(storage) or storage > _TREASURY_STORAGE_CAP):
+        return None
+    offices = _records(org.get("offices"))
+    if offices is None:
+        return None
+    relevant = [office for office in offices if office.get("display_name") == "Quartermaster"]
+    if len(relevant) != 1:
+        return None
+    office = relevant[0]
+    office_id = office.get("office_id")
+    if (not _identifier(office_id) or office.get("holder_player_id") != raw["player_id"]
+            or office.get("status") != "OCCUPIED" or office.get("authority_profile") != "OPERATE_RESOURCE_ACCOUNT"):
+        return None
+    return org_id, office_id, storage
+
+
+def _fuel(quote: object) -> dict[str, int] | None:
+    if not isinstance(quote, Mapping):
+        return None
+    fuel = {key: value for key, value in quote.items() if key != "storage"}
+    if (not {"energy", "compute"} <= fuel.keys()
+            or any(key not in ("energy", "compute", "influence") or not _integer(value) for key, value in fuel.items())):
+        return None
+    return fuel
+
+
+def _payable(budgets: Mapping, build: Mapping, harvest: Mapping) -> bool:
+    return all(_integer(budgets.get(key)) and budgets[key] >= build.get(key, 0) + harvest.get(key, 0)
+               for key in build.keys() | harvest.keys())
+
+
+def _harvest_offer(raw: Mapping, offers: list[Mapping], grant: dict, fuel: Mapping, deficit: int) -> tuple[str, int] | None:
+    entities = _records(raw["location"].get("entities"))
+    if entities is None:
+        return None
+    eligible: list[tuple[str, int]] = []
+    for offer in offers:
+        if (offer.get("operation") != "HARVEST" or offer.get("verb") != "COMMIT"
+                or offer.get("available") is not True or any(offer.get(key) != value for key, value in grant.items())):
+            continue
+        node_id = offer.get("target_id")
+        if not _identifier(node_id):
+            return None
+        here = [entity for entity in entities if entity.get("entity_id") == node_id]
+        if len(here) != 1:
+            return None
+        stock = here[0].get("stock_amount")
+        harvest_quote = offer.get("requires")
+        harvest_fuel = _fuel(harvest_quote)
+        if (here[0].get("stock_resource") == "materials" and _integer(stock, 1)
+                and harvest_fuel is not None and "storage" not in harvest_quote
+                and _payable(raw["budgets"], fuel, harvest_fuel)):
+            eligible.append((node_id, min(stock, deficit)))
+    if len({node for node, _ in eligible}) != len(eligible):
+        return None
+    return min(eligible, key=lambda item: (-item[1], item[0]), default=None)
+
+
+def propose_chargeworks_service(
+    client, expected_scope: PersistenceScope, public_frame: Mapping, *, fixture_opt_in: bool = False,
+) -> ActionProposal | None:
+    """Plan one scoped treasury harvest or generator build from fresh signed offers."""
+    if (fixture_opt_in is not True or type(expected_scope) is not PersistenceScope
+            or _FIXTURE_WORLD.fullmatch(expected_scope.world_id) is None
+            or expected_scope.genesis_id != _FIXTURE_GENESIS):
+        return None
+    try:
+        from noema_client import ActionProposal, NoemaError
+        from noema_client.policy import ClientPolicy
+    except ImportError:
+        return None
+    policy = getattr(client, "policy", None)
+    if not isinstance(policy, ClientPolicy) or not policy.permits("CONSTRUCT"):
+        return None
+    try:
+        _, _, raw = _read_scoped_observation(client, expected_scope)
+    except (NoemaError, OSError, TypeError, ValueError):
+        return None
+    if not _same_public_head(raw, public_frame):
+        return None
+    authority = _quartermaster(raw, public_frame)
+    offers = _records(raw.get("affordances"))
+    budgets = raw.get("budgets")
+    if authority is None or offers is None or not isinstance(budgets, Mapping):
+        return None
+    if any("RECHARGE" in (row.get("action"), row.get("verb"), row.get("operation")) for row in offers):
+        return None
+    org_id, office_id, storage = authority
+    grant = {"acting_for": org_id, "office_id": office_id}
+    generator = [row for row in offers if row.get("verb") == "BUILD" and row.get("operation") == "CONSTRUCT"
+                 and row.get("class") == "generator"]
+    personal = [row for row in generator if row.get("acting_for") is None and row.get("office_id") is None]
+    treasury = [row for row in generator if row.get("acting_for") == org_id and row.get("office_id") == office_id]
+    if len(personal) != 1 or len(treasury) != 1:
+        return None
+    # For the same class/room, both affordances use the same Workshop-discounted
+    # cargo requirement; only the personal affordance publishes it.
+    quote = personal[0].get("requires")
+    fuel = _fuel(quote)
+    treasury_quote = treasury[0].get("requires")
+    cargo = quote.get("storage") if isinstance(quote, Mapping) else None
+    if (fuel is None or _fuel(treasury_quote) != fuel or "storage" in treasury_quote
+            or not _integer(cargo, 1) or cargo > _TREASURY_STORAGE_CAP or not _payable(budgets, fuel, {})):
+        return None
+    deficit = cargo - storage
+    if deficit <= 0:
+        if treasury[0].get("available") is True:
+            return ActionProposal(action="CONSTRUCT", arguments={"class": "generator", **grant})
+        return None
+    if treasury[0].get("available") is not False or not policy.permits("HARVEST"):
+        return None
+    selection = _harvest_offer(raw, offers, grant, fuel, deficit)
+    if selection is None:
+        return None
+    node, amount = selection
+    return ActionProposal(action="HARVEST", arguments={"entity_id": node, "amount": amount, **grant})
