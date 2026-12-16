@@ -1211,8 +1211,14 @@ class OrinAdapter:
             if self.evidence_store is not None:
                 from .typed_memory_writers import record_observation_evidence
 
+                typed_facts = list(facts)
+                for ent in loc.get("entities") or canonical.get("entities") or []:
+                    cls = isinstance(ent, dict) and ent.get("entity_type") == "INFRASTRUCTURE" and (
+                        ent.get("infra_type") or str(ent.get("label") or "").replace("-", "_"))
+                    if cls and not ent.get("in_progress"):
+                        typed_facts.append(("built", str(cls)))
                 record_observation_evidence(
-                    self.memory, canonical, facts,
+                    self.memory, canonical, typed_facts,
                     validator=self._validated_phase2_scope,
                     evidence_store=self.evidence_store,
                 )
