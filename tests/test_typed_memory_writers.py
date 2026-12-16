@@ -136,7 +136,7 @@ class TypedMemoryWriterTests(unittest.TestCase):
         self.assertEqual({r["kind"] for r in records}, {"settled_outcome", "observed_event"})
         consequence = next(r for r in records if r["kind"] == "observed_event")
         self.assertEqual(consequence["confidence_basis"], "matched_canonical_consequence")
-        self.assertEqual(consequence["payload"]["effect_kind"], "repair_condition_improved")
+        self.assertEqual(consequence["payload"]["effect_kind"], "infra_repaired")
 
     def test_changed_receipt_reuse_and_cross_scope_consequence_are_rejected(self):
         before = canonical(self.scope, 130)
