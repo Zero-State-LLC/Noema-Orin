@@ -137,12 +137,12 @@ class Memory(_Closable):
                         (int(fact_id), str(getattr(self.embedder, "model_name", "trt")), len(vec), pack_f16(vec)),
                     )
 
-    def mark_stale(self, *, kind: str, room: str | None, keep: set[str]) -> None:
-        """Current observation wins: room facts of this kind not seen now become stale."""
+    def mark_stale(self, *, kind: str, room: str | None, keep: set[str], sequence: int) -> None:
+        """Current observation wins; sequence also versions the stale transition for incremental backup."""
         with self.db:
             for (fid, text) in self.db.execute("SELECT id, text FROM facts WHERE kind=? AND room IS ? AND stale=0", (kind, room)).fetchall():
                 if text not in keep:
-                    self.db.execute("UPDATE facts SET stale=1 WHERE id=?", (fid,))
+                    self.db.execute("UPDATE facts SET stale=1, sequence=? WHERE id=?", (sequence, fid))
 
     def recall(self, query: str, limit: int = 5) -> list[dict]:
         terms = [t for t in "".join(c if c.isalnum() else " " for c in query).split() if len(t) > 2][:12]
