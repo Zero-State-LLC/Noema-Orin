@@ -39,7 +39,7 @@ def evidence():
         "organizations": [],
     }
     public = {"watch_live": "watch-live/1.0", "projection": "public", "freshness": "live",
-              "world_id": SCOPE.world_id, "cycle": 2, "sequence": 7,
+              "world_id": SCOPE.world_id, "cycle": 2, "sequence": 7, "world_status": "ACTIVE",
               "rooms": [{"room_id": "room.anchor"}], "organizations": []}
     return raw, public
 
@@ -213,6 +213,13 @@ class InstitutionDemandTest(unittest.TestCase):
                 raw, public = evidence()
                 public[key] = value
                 self.assertIsNone(self.decide(raw, public))
+
+    def test_public_snapshot_must_explicitly_be_active(self):
+        raw, public = evidence()
+        del public["world_status"]
+        self.assertIsNone(self.decide(raw, public))
+        public["world_status"] = "DEMO_SEED"
+        self.assertIsNone(self.decide(raw, public))
 
     def test_malformed_inbox_coordinates_people_and_offers_abstain(self):
         for key, value in (("sender_id", None), ("delivered_cycle", True), ("delivered_cycle", "2"),

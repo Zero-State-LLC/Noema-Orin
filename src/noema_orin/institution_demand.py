@@ -41,7 +41,7 @@ def _same_public_head(raw: Mapping, frame: object) -> bool:
         frame.get("watch_live") != "watch-live/1.0"
         or frame.get("projection") != "public"
         or frame.get("freshness") != "live"
-        or frame.get("world_status", "ACTIVE") != "ACTIVE"
+        or frame.get("world_status") != "ACTIVE"
         or frame.get("world_id") != raw["world_id"]
     ):
         return False
