@@ -94,6 +94,7 @@ class OrinAdapter:
         self.consequence_model = None
         self.consequence_scorer = None
         self.outcome_journal = None
+        self.evidence_store = None
         self._welcome_proposal = None
         self.phase2_enabled = False
         self.rollout_runtime = None
@@ -135,6 +136,7 @@ class OrinAdapter:
             setattr(self, key, None)
         self.agenda_manager = None
         self.outcome_journal = None
+        self.evidence_store = None
         self.transition_log = None
         self.consequence_model = None
         self.consequence_scorer = None
@@ -154,6 +156,15 @@ class OrinAdapter:
         self.cohort_ids = set()
         self._last_move = None
         self.mind_dir = None
+
+    def _validated_phase2_scope(self, observation):
+        from .scope import PersistenceScope
+
+        scope = self.persistence_scope
+        inputs = getattr(self, "_phase2_inputs", None)
+        if scope is None or not isinstance(inputs, dict):
+            raise ValueError("bound phase2 scope and source inputs required")
+        return PersistenceScope.from_canonical(observation, **inputs, expected=scope)
 
     def _bind_phase2(self, canonical: dict) -> bool:
         """Open only the fresh authenticated observation's namespace, never legacy data."""
@@ -188,12 +199,14 @@ class OrinAdapter:
             from .agenda import AgendaManager
             from .consequence import attach_shadow
             from .memory import Memory, WorldMap
+            from .memory_evidence import EvidenceStore
             from .outcome_memory import OutcomeJournal
             from .rsi import load_agenda
             from .transitions import TransitionLog
 
             mind = scope.private_path(self._phase2_root)
             self.memory = Memory.scoped(self._phase2_root, scope=scope)
+            self.evidence_store = EvidenceStore(self.memory)
             self.world_map = WorldMap.scoped(self._phase2_root, scope=scope)
             from .admission import SQLiteAdmission
             shared_key = scope.shared_path(self._phase2_root).parent.name
@@ -282,14 +295,24 @@ class OrinAdapter:
             contributions += int(self.shared_projects.record_outcome(project["project_id"], role, evidence))
 
         def validate_observation(observation):
-            PersistenceScope.from_canonical(observation, **self._phase2_inputs, expected=scope)
+            self._validated_phase2_scope(observation)
             return True
+
+        def record_settlement(row, after):
+            from .typed_memory_writers import record_settled_outcome_evidence
+
+            return record_settled_outcome_evidence(
+                self.memory, row, after,
+                validator=self._validated_phase2_scope,
+                evidence_store=self.evidence_store,
+            )
 
         validated_turns = set()
         counts = self.outcome_journal.reconcile(
             report, self.memory, self.agenda_manager, on_evidence=consume,
             observation_validator=validate_observation,
-            on_terminal=lambda index, result: validated_turns.add(index))
+            on_terminal=lambda index, result: validated_turns.add(index),
+            on_settlement=record_settlement)
         self.agenda_manager.save(self.mind_dir, held_tracks=self.held_tracks,
                                  build_room=getattr(self, "build_room", None))
         if self.transition_log is not None and validated_turns:
@@ -1185,6 +1208,20 @@ class OrinAdapter:
                 self.world_map.observe_org_contracts(room, canonical)
         if self.memory is not None:
             facts = facts_from(canonical)
+            if self.evidence_store is not None:
+                from .typed_memory_writers import record_observation_evidence
+
+                typed_facts = list(facts)
+                for ent in loc.get("entities") or canonical.get("entities") or []:
+                    cls = isinstance(ent, dict) and ent.get("entity_type") == "INFRASTRUCTURE" and (
+                        ent.get("infra_type") or str(ent.get("label") or "").replace("-", "_"))
+                    if cls and not ent.get("in_progress"):
+                        typed_facts.append(("built", str(cls)))
+                record_observation_evidence(
+                    self.memory, canonical, typed_facts,
+                    validator=self._validated_phase2_scope,
+                    evidence_store=self.evidence_store,
+                )
             for kind, text in facts:
                 self.memory.remember(text, kind=kind, room=room, sequence=seq)
             self.memory.mark_stale(kind="offer", room=room, keep={t for k, t in facts if k == "offer"}, sequence=seq)
