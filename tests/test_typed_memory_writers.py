@@ -98,10 +98,10 @@ class TypedMemoryWriterTests(unittest.TestCase):
     def test_settled_receipt_alone_is_not_world_effect_evidence(self):
         before = canonical(self.scope, 110)
         row = {"id": "receipt.110", "action": "REPAIR", "target_id": "entity.relay",
-               "before": before}
+               "status": "accepted", "outcome": {"ok": True}, "before": before}
         self.assertEqual(
             record_settled_outcome_evidence(
-                self.memory, row, None, None, validator=self.validator
+                self.memory, row, None, validator=self.validator
             ), 1
         )
         self.assertEqual(
@@ -118,11 +118,10 @@ class TypedMemoryWriterTests(unittest.TestCase):
         before = canonical(self.scope, 120)
         after = canonical(self.scope, 121)
         row = {"id": "receipt.120", "action": "REPAIR", "target_id": "entity.relay",
-               "before": before}
+               "status": "accepted", "outcome": {"ok": True}, "before": before}
         self.assertEqual(
             record_settled_outcome_evidence(
-                self.memory, row, after, "repair_condition_improved",
-                validator=self.validator,
+                self.memory, row, after, validator=self.validator,
             ), 2
         )
         self.assertEqual(
@@ -140,19 +139,18 @@ class TypedMemoryWriterTests(unittest.TestCase):
     def test_changed_receipt_reuse_and_cross_scope_consequence_are_rejected(self):
         before = canonical(self.scope, 130)
         row = {"id": "receipt.130", "action": "REPAIR", "target_id": "entity.relay",
-               "before": before}
+               "status": "accepted", "outcome": {"ok": True}, "before": before}
         other = canonical(self.scope, 131)
         other["genesis_id"] = "genesis.other"
         self.assertEqual(
             record_settled_outcome_evidence(
-                self.memory, row, other, "repair_condition_improved",
-                validator=self.validator,
+                self.memory, row, other, validator=self.validator,
             ), 1
         )
         changed = dict(row, action="HARVEST")
         with self.assertRaises(ValueError):
             record_settled_outcome_evidence(
-                self.memory, changed, None, None, validator=self.validator
+                self.memory, changed, None, validator=self.validator
             )
         self.assertEqual(len(self.store.records()), 1)
 
@@ -195,9 +193,9 @@ class TypedMemoryWriterTests(unittest.TestCase):
             result=NS(observation={"canonical": after}, settled=True, raw={}, error=None),
         )
 
-        def writer(row, settled_after, effect_kind):
+        def writer(row, settled_after):
             return record_settled_outcome_evidence(
-                self.memory, row, settled_after, effect_kind,
+                self.memory, row, settled_after,
                 validator=self.validator, evidence_store=self.store,
             )
 
