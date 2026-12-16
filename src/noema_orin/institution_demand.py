@@ -288,6 +288,84 @@ def propose_chargeworks_staffing(
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedMembershipWitness:
+    """Last ORG_MEMBER_ADD event from the caller's Writer-verified self-join receipt.
+
+    The caller must establish receipt custody and its ORG_JOIN command and actor
+    binding before constructing this witness. The event alone cannot prove that.
+    """
+
+    scope: PersistenceScope
+    event: Mapping
+
+
+def propose_chargeworks_application(
+    client, expected_scope: PersistenceScope, public_frame: Mapping, *,
+    witness: VerifiedMembershipWitness | None = None, fixture_opt_in: bool = False,
+) -> ActionProposal | None:
+    """Propose a directed Quartermaster application at the verified self-join head."""
+    if (fixture_opt_in is not True or type(expected_scope) is not PersistenceScope
+            or _FIXTURE_WORLD.fullmatch(expected_scope.world_id) is None
+            or expected_scope.genesis_id != _FIXTURE_GENESIS
+            or type(witness) is not VerifiedMembershipWitness
+            or type(witness.scope) is not PersistenceScope or witness.scope != expected_scope):
+        return None
+    event = witness.event
+    if (not isinstance(event, Mapping) or event.get("event_type") != "ORG_MEMBER_ADD"
+            or not _identifier(event.get("event_id")) or not _integer(event.get("sequence"), 1)):
+        return None
+    payload = event.get("payload")
+    if not isinstance(payload, Mapping):
+        return None
+    founder = payload.get("authorized_by")
+    if (not _player_id(founder) or founder == expected_scope.player_id
+            or payload.get("agent_id") != expected_scope.player_id or payload.get("role") != "member"
+            or not _identifier(payload.get("org_id"))):
+        return None
+    try:
+        from noema_client import ActionProposal, NoemaError
+        from noema_client.policy import ClientPolicy
+    except ImportError:
+        return None
+    policy = getattr(client, "policy", None)
+    if not isinstance(policy, ClientPolicy) or not policy.permits("MESSAGE"):
+        return None
+    try:
+        _, _, raw = _read_scoped_observation(client, expected_scope)
+    except (NoemaError, OSError, TypeError, ValueError):
+        return None
+    if raw["sequence"] != event["sequence"] or not _same_public_head(raw, public_frame):
+        return None
+    staffing = _vacant_quartermaster(raw, public_frame)
+    if staffing is None:
+        return None
+    org, _ = staffing
+    if org["org_id"] != payload["org_id"] or org.get("creator_id") != founder or org.get("my_role") != "member":
+        return None
+    members = _records(org.get("members"))
+    peers = _records(raw.get("players_here"))
+    offers = _records(raw.get("affordances"))
+    if members is None or peers is None or offers is None:
+        return None
+    founder_roles = [row.get("role") for row in members if row.get("agent_id") == founder]
+    applicant_roles = [row.get("role") for row in members if row.get("agent_id") == expected_scope.player_id]
+    if (founder_roles != ["founder"] or applicant_roles != ["member"]
+            or sum(row.get("player_id") == founder for row in peers) != 1):
+        return None
+    directed = [row for row in offers if row.get("target_id") == founder
+                and "MESSAGE" in (row.get("verb"), row.get("action"))]
+    if len(directed) != 1:
+        return None
+    offer = directed[0]
+    quote = offer.get("requires")
+    if (offer.get("action") != "MESSAGE" or offer.get("verb") != "MESSAGE" or "operation" in offer
+            or offer.get("available") is not True or not isinstance(quote, Mapping)
+            or quote.keys() != {"compute"} or not _integer(quote["compute"], 1) or quote["compute"] != 1):
+        return None
+    return ActionProposal(action="MESSAGE", arguments={"recipient_id": founder, "text": _QUARTERMASTER_APPLICATION})
+
+
 def _quartermaster(raw: Mapping, frame: Mapping) -> tuple[str, str, int] | None:
     private_orgs = _records(raw.get("organizations"))
     public_orgs = _records(frame.get("organizations"))
