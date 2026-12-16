@@ -926,7 +926,7 @@ class QuartermasterRouting355Tests(unittest.TestCase):
                     p_cf2 = ad.decide(ctx_cf2)
                 self.assertNotEqual(ad.last_playbook_state, "QUARTERMASTER_CONTRACT_FULFILL")
 
-                # 3. Advertised CRAFT with missing regional material lots -> skipped cleanly.
+                # 3. World marks CRAFT unavailable with missing silica -> skipped cleanly.
                 raw_craft_miss = {
                     "sequence": 82,
                     "cycle": 18,
@@ -941,7 +941,7 @@ class QuartermasterRouting355Tests(unittest.TestCase):
                             "operation": "CRAFT",
                             "verb": "COMMIT",
                             "recipe_id": "power_cell",
-                            "available": True,
+                            "available": False,
                         },
                         {"action": "WAIT", "available": True},
                     ],
@@ -952,11 +952,18 @@ class QuartermasterRouting355Tests(unittest.TestCase):
                     p_cm = ad.decide(ctx_cm)
                 self.assertNotEqual(ad.last_playbook_state, "QUARTERMASTER_CRAFT")
 
-                # 4. Advertised CRAFT with sufficient SILICA_CELL -> picked and validated.
+                # 4. World offers CRAFT backed by silica and salvage -> picked and validated.
                 raw_craft_ok = {
                     **raw_craft_miss,
                     "sequence": 83,
-                    "material_lots": [{"material": "SILICA_CELL", "amount": 3, "grade": "SOUND"}],
+                    "material_lots": [
+                        {"material": "SILICA_CELL", "amount": 1, "grade": "SOUND"},
+                        {"material": "SALVAGE_COMPOSITE", "amount": 1, "grade": "SOUND"},
+                    ],
+                    "affordances": [
+                        {**raw_craft_miss["affordances"][0], "available": True},
+                        raw_craft_miss["affordances"][1],
+                    ],
                 }
                 obs_co = to_observation(raw_craft_ok)
                 ctx_co = prepare_context(obs_co, [], policy)
