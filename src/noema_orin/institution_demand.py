@@ -147,6 +147,7 @@ def propose_chargeworks(
 
 
 _TREASURY_STORAGE_CAP = 64  # Noema actions.ts, RFC-0133 treasury cap.
+_BASE_FREE_STORAGE = 16  # Noema construction.ts capacity without equipped gear.
 
 
 def _integer(value: object, minimum: int = 0) -> TypeGuard[int]:
@@ -298,11 +299,53 @@ class VerifiedConstructionWitness:
     event: Mapping
 
 
+def _contribution_supply_target(
+    raw: Mapping, offer: Mapping, offers: list[Mapping], visible: list[Mapping],
+) -> str | None:
+    budgets = raw.get("budgets")
+    equipment = raw.get("equipment")
+    quote = offer.get("requires")
+    contribution_fuel = _fuel(quote)
+    # The signed storage budget is free space. With base capacity and no
+    # equipment, a full free-space budget proves the hold has no reserved cargo.
+    if (offer.get("action") != "BUILD" or offer.get("available") is not False
+            or any(key in offer for key in ("acting_for", "office_id"))
+            or contribution_fuel is None or not isinstance(quote, Mapping)
+            or not _integer(quote.get("storage"), 1) or quote["storage"] != 1
+            or not isinstance(budgets, Mapping) or not _integer(budgets.get("storage"))
+            or budgets["storage"] != _BASE_FREE_STORAGE
+            or not isinstance(equipment, Mapping) or equipment):
+        return None
+
+    eligible: list[str] = []
+    for harvest in offers:
+        if (harvest.get("action"), harvest.get("verb"), harvest.get("operation")) != ("HARVEST", "COMMIT", "HARVEST"):
+            continue
+        if harvest.get("available") is not True or any(key in harvest for key in ("acting_for", "office_id", "item_id")):
+            continue
+        node_id = harvest.get("target_id")
+        label = harvest.get("target_label")
+        if not _identifier(node_id) or not isinstance(label, str) or not label:
+            continue
+        here = [node for node in visible if node.get("entity_id") == node_id]
+        if (len(here) != 1 or here[0].get("label") != label
+                or here[0].get("entity_type") not in ("NODE", "RESOURCE")
+                or here[0].get("stock_resource") != "materials" or not _integer(here[0].get("stock_amount"), 1)):
+            continue
+        harvest_quote = harvest.get("requires")
+        harvest_fuel = _fuel(harvest_quote)
+        if (harvest_fuel is not None and isinstance(harvest_quote, Mapping) and "storage" not in harvest_quote
+                and _payable(budgets, contribution_fuel, harvest_fuel)):
+            eligible.append(node_id)
+    return eligible[0] if len(eligible) == 1 else None
+
+
 def propose_chargeworks_completion(
     client, expected_scope: PersistenceScope, public_frame: Mapping, *,
     witness: VerifiedConstructionWitness | None = None, fixture_opt_in: bool = False,
+    supply_fixture_opt_in: bool = False,
 ) -> ActionProposal | None:
-    """Propose one currently offered contribution to the verified fixture scaffold."""
+    """Propose a current contribution or, in the supply fixture, one personal harvest."""
     if (fixture_opt_in is not True or type(expected_scope) is not PersistenceScope
             or _FIXTURE_WORLD.fullmatch(expected_scope.world_id) is None
             or expected_scope.genesis_id != _FIXTURE_GENESIS
@@ -352,9 +395,16 @@ def propose_chargeworks_completion(
         return None
     matching = [row for row in offers if row.get("verb") == "BUILD"
                 and row.get("operation") == "BUILD_CONTRIBUTE" and row.get("target_id") == entity]
-    if len(matching) != 1 or matching[0].get("available") is not True:
+    if len(matching) != 1:
         return None
-    return ActionProposal(action="BUILD_CONTRIBUTE", arguments={"entity_id": entity})
+    if matching[0].get("available") is True:
+        return ActionProposal(action="BUILD_CONTRIBUTE", arguments={"entity_id": entity})
+    if supply_fixture_opt_in is not True or not policy.permits("HARVEST"):
+        return None
+    source = _contribution_supply_target(raw, matching[0], offers, visible)
+    if source is None:
+        return None
+    return ActionProposal(action="HARVEST", arguments={"entity_id": source, "amount": 1})
 
 
 # RFC-0136 caps generator recharge at ten energy and grants at most four.
