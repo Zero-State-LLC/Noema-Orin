@@ -2,11 +2,13 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import SimpleNamespace as NS
 
 from noema_orin.memory import Memory
 from noema_orin.memory_evidence import EvidenceStore
 from noema_orin.scope import PersistenceScope
+from noema_orin.agenda import AgendaManager, AgendaStep
+from noema_orin.outcome_memory import OutcomeJournal
 
 
 class EvidenceRetrievalTests(unittest.TestCase):
@@ -31,6 +33,21 @@ class EvidenceRetrievalTests(unittest.TestCase):
             confidence_basis="test-observation",
         )
 
+    def observation(self, sequence):
+        return {"world_id": self.scope.world_id, "genesis_id": self.scope.genesis_id,
+                "self": self.scope.player_id, "sequence": sequence}
+
+    def validator(self, observation):
+        return PersistenceScope.from_canonical(
+            observation, profile=self.scope.profile, protocol=self.scope.protocol,
+            controller_id=self.scope.controller_id, expected=self.scope,
+        )
+
+    def query(self, sequence, **kwargs):
+        return self.store.retrieve(expected_scope=self.scope,
+                                   observation=self.observation(sequence),
+                                   validator=self.validator, **kwargs)
+
     def test_historical_retrieval_applies_transition_cutoff(self):
         self.record("evidence.a", 10)
         self.store.transition(transition_id="transition.c", record_id="evidence.a",
@@ -39,14 +56,14 @@ class EvidenceRetrievalTests(unittest.TestCase):
         self.store.transition(transition_id="transition.i", record_id="evidence.a",
                               kind="invalidated", source_id="source:i", sequence=40,
                               payload={"reason": "expired"})
-        self.assertEqual(len(self.store.retrieve(expected_scope=self.scope, as_of_sequence=29)), 1)
-        at_contradiction = self.store.retrieve(expected_scope=self.scope, as_of_sequence=30)
+        self.assertEqual(len(self.query(29)), 1)
+        at_contradiction = self.query(30)
         self.assertEqual(len(at_contradiction), 1)
         self.assertTrue(at_contradiction[0]["contested"])
         self.assertEqual(at_contradiction[0]["transitions"][0]["kind"], "contradicted")
-        self.assertEqual(self.store.retrieve(expected_scope=self.scope, as_of_sequence=39), at_contradiction)
-        self.assertEqual(self.store.retrieve(expected_scope=self.scope, as_of_sequence=40), [])
-        expired = self.store.retrieve(expected_scope=self.scope, as_of_sequence=40, include_inactive=True)
+        self.assertEqual(self.query(39), at_contradiction)
+        self.assertEqual(self.query(40), [])
+        expired = self.query(40, include_inactive=True)
         self.assertEqual(expired[0]["validity"], "invalidated")
         self.assertEqual([t["kind"] for t in expired[0]["transitions"]], ["contradicted", "invalidated"])
 
@@ -55,7 +72,16 @@ class EvidenceRetrievalTests(unittest.TestCase):
         self.store.record(record_id="evidence.legacy", kind="inference", source_id="legacy",
                           payload={"text": "unknown time"}, sequence=None, confidence=None,
                           confidence_basis="legacy")
-        self.assertEqual(self.store.retrieve(expected_scope=self.scope, as_of_sequence=10), [])
+        self.assertEqual(self.query(10), [])
+
+    def test_retrieval_is_bounded_and_ordered_by_latest_valid_sequence(self):
+        self.record("evidence.old", 1)
+        self.record("evidence.new", 2)
+        self.record("evidence.latest", 3)
+        rows = self.query(3, limit=2)
+        self.assertEqual([row["record_id"] for row in rows], ["evidence.latest", "evidence.new"])
+        with self.assertRaises(ValueError):
+            self.query(3, limit=501)
 
     def test_cross_scope_and_malformed_sequence_fail_before_read(self):
         self.record("evidence.a", 1)
@@ -65,10 +91,13 @@ class EvidenceRetrievalTests(unittest.TestCase):
             controller_id=self.scope.controller_id, player_id=self.scope.player_id,
         )
         with self.assertRaises(PermissionError):
-            self.store.retrieve(expected_scope=other, as_of_sequence=1)
+            self.store.retrieve(expected_scope=other, observation=self.observation(1),
+                                validator=self.validator)
         for bad in (True, -1, 1.5, None):
             with self.assertRaises(ValueError):
-                self.store.retrieve(expected_scope=self.scope, as_of_sequence=bad)
+                self.query(bad)
+        with self.assertRaises(PermissionError):
+            self.store.retrieve(expected_scope=self.scope, observation=self.observation(1), validator=None)
 
     def test_conflicting_lifecycle_transitions_at_same_sequence_fail_closed(self):
         self.record("evidence.a", 1)
@@ -77,7 +106,7 @@ class EvidenceRetrievalTests(unittest.TestCase):
             self.store.transition(transition_id=transition_id, record_id="evidence.a",
                                   kind=kind, source_id=transition_id, sequence=2, payload={})
         with self.assertRaisesRegex(ValueError, "ambiguous evidence lifecycle"):
-            self.store.retrieve(expected_scope=self.scope, as_of_sequence=2, include_inactive=True)
+            self.query(2, include_inactive=True)
 
     def test_rebuild_and_legacy_memory_compaction_preserve_provenance(self):
         self.record("evidence.a", 1)
@@ -88,8 +117,34 @@ class EvidenceRetrievalTests(unittest.TestCase):
         self.store.rebuild_indexes(expected_scope=self.scope)
         after = (len(self.store.records()), len(self.store.transitions("evidence.a")))
         self.assertEqual(after, before)
-        self.assertEqual(self.store.retrieve(expected_scope=self.scope, as_of_sequence=2,
-                                             include_inactive=True)[0]["validity"], "superseded")
+        self.assertEqual(self.query(2, include_inactive=True)[0]["validity"], "superseded")
+
+    def test_compaction_preserves_open_goal_identity_and_unsettled_receipt(self):
+        mind = self.root / "resident"
+        step = AgendaStep(goal_kind="POST_CONTRACT", target_room="room.market",
+                          status="active", created_seq=7, expires_seq=77,
+                          step_id="goal.open-7")
+        agenda = AgendaManager(steps=[step])
+        self.assertTrue(agenda.retain_for_receipt(step.step_id))
+        agenda.save(mind, updated_seq=10)
+
+        journal = OutcomeJournal(mind)
+        journal.begin_session()
+        observation = self.observation(10)
+        proposal = NS(action="CONTRACT_POST", target_id="contract.new", arguments={})
+        receipt_id = journal.note(observation, proposal, metadata={"goal_id": step.step_id})
+        self.assertIsNotNone(receipt_id)
+
+        self.memory.compact(keep_stale=0, keep_consequences=0, max_relations=0)
+        restored_agenda = AgendaManager.from_disk(mind)
+        restored_step = next(s for s in restored_agenda.steps if s.step_id == "goal.open-7")
+        self.assertEqual(restored_step.expires_seq, 77)
+        self.assertEqual(restored_step.status, "active")
+        self.assertEqual(restored_agenda.receipt_steps[0].step_id, "goal.open-7")
+        restored_journal = OutcomeJournal(mind)
+        self.assertEqual(len(restored_journal.rows), 1)
+        self.assertEqual(restored_journal.rows[0]["status"], "unknown")
+        self.assertEqual(restored_journal.rows[0]["goal_id"], "goal.open-7")
 
     def test_restart_preserves_historical_retrieval(self):
         self.record("evidence.a", 10)
@@ -98,12 +153,15 @@ class EvidenceRetrievalTests(unittest.TestCase):
         db_path = next(self.root.rglob("memory.db"))
         self.memory.close()
         connection = sqlite3.connect(db_path)
-        reopened = SimpleNamespace(db=connection, scope=self.scope)
+        reopened = NS(db=connection, scope=self.scope)
         store = EvidenceStore(reopened)
-        self.assertEqual(len(store.retrieve(expected_scope=self.scope, as_of_sequence=19)), 1)
-        self.assertEqual(store.retrieve(expected_scope=self.scope, as_of_sequence=20), [])
+        validate = self.validator
+        self.assertEqual(len(store.retrieve(expected_scope=self.scope,
+            observation=self.observation(19), validator=validate)), 1)
+        self.assertEqual(store.retrieve(expected_scope=self.scope,
+            observation=self.observation(20), validator=validate), [])
         connection.close()
-        self.memory = SimpleNamespace(close=lambda: None)
+        self.memory = NS(close=lambda: None)
 
 
 if __name__ == "__main__":
