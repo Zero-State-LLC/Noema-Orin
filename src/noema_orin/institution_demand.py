@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, TypeGuard
 
@@ -283,3 +284,74 @@ def propose_chargeworks_service(
         return None
     node, amount = selection
     return ActionProposal(action="HARVEST", arguments={"entity_id": node, "amount": amount, **grant})
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedConstructionWitness:
+    """Signed CONSTRUCT event whose exact Writer receipt the fixture caller verified.
+
+    This type marks a trusted caller boundary. It neither authenticates a receipt
+    nor makes arbitrary mappings into evidence of settlement.
+    """
+
+    scope: PersistenceScope
+    event: Mapping
+
+
+def propose_chargeworks_completion(
+    client, expected_scope: PersistenceScope, public_frame: Mapping, *,
+    witness: VerifiedConstructionWitness | None = None, fixture_opt_in: bool = False,
+) -> ActionProposal | None:
+    """Propose one currently offered contribution to the verified fixture scaffold."""
+    if (fixture_opt_in is not True or type(expected_scope) is not PersistenceScope
+            or _FIXTURE_WORLD.fullmatch(expected_scope.world_id) is None
+            or expected_scope.genesis_id != _FIXTURE_GENESIS
+            or type(witness) is not VerifiedConstructionWitness
+            or type(witness.scope) is not PersistenceScope or witness.scope != expected_scope):
+        return None
+    event = witness.event
+    if (not isinstance(event, Mapping) or event.get("event_type") != "ENTITY_CREATE"
+            or not _identifier(event.get("event_id"))):
+        return None
+    sequence = event.get("sequence")
+    payload = event.get("payload")
+    if not _integer(sequence, 1) or not isinstance(payload, Mapping):
+        return None
+    entity, owner = payload.get("entity_id"), payload.get("owner_id")
+    properties = payload.get("properties")
+    if (not _identifier(entity) or not _identifier(owner) or payload.get("room_id") != _FIXTURE_ROOM
+            or payload.get("location", _FIXTURE_ROOM) != _FIXTURE_ROOM
+            or payload.get("entity_type") != "INFRASTRUCTURE" or not isinstance(properties, Mapping)
+            or properties.get("infra_type") != "generator" or properties.get("in_progress") is not True
+            or properties.get("creator_id") != expected_scope.player_id):
+        return None
+
+    try:
+        from noema_client import ActionProposal, NoemaError
+        from noema_client.policy import ClientPolicy
+    except ImportError:
+        return None
+    policy = getattr(client, "policy", None)
+    if not isinstance(policy, ClientPolicy) or not policy.permits("BUILD_CONTRIBUTE"):
+        return None
+    try:
+        _, _, raw = _read_scoped_observation(client, expected_scope)
+    except (NoemaError, OSError, TypeError, ValueError):
+        return None
+    if not _same_public_head(raw, public_frame) or sequence > raw["sequence"]:
+        return None
+    authority = _quartermaster(raw, public_frame)
+    if authority is None or owner != authority[0]:
+        return None
+    visible = _records(raw["location"].get("entities"))
+    offers = _records(raw.get("affordances"))
+    if visible is None or offers is None:
+        return None
+    here = [row for row in visible if row.get("entity_id") == entity]
+    if len(here) != 1 or here[0].get("entity_type") != "INFRASTRUCTURE":
+        return None
+    matching = [row for row in offers if row.get("verb") == "BUILD"
+                and row.get("operation") == "BUILD_CONTRIBUTE" and row.get("target_id") == entity]
+    if len(matching) != 1 or matching[0].get("available") is not True:
+        return None
+    return ActionProposal(action="BUILD_CONTRIBUTE", arguments={"entity_id": entity})
