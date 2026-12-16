@@ -178,6 +178,7 @@ class AdapterOutcomeIntegrationTests(unittest.TestCase):
                 self.rows = []
             def note(self, canonical, proposal, **metadata):
                 self.rows.append((canonical, proposal, metadata))
+                return "fixture-receipt"
         journal = Journal()
         self.adapter.outcome_journal = journal
         proposal = self.decide(ActionProposal(action="LOOK"))

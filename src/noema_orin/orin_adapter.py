@@ -11,7 +11,7 @@ import math
 import os
 import time
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import NamedTuple
 
 from .engine_rules import (
@@ -376,6 +376,14 @@ class OrinAdapter:
             self._welcome_proposal = drafted  # the journal still records the greeting
         return drafted, template
 
+    def _stop_for_outcome_capacity(self) -> None:
+        self.outcome_capacity_declined = True
+        self._welcome_proposal = None
+        self._last_tier = None
+        self._last_remote = self._last_local = self._last_local_s1 = False
+        self.last_playbook_state = "OUTCOME_JOURNAL_CAPACITY"
+        print(json.dumps({"stop": "outcome_journal_capacity"}), flush=True)
+
     # -- CW-1 (#423, spec #422): at most one forced WAIT per world cycle --------------------------------------
     def _cw_now(self) -> float:
         return getattr(self, "_cw_clock", time.monotonic)()
@@ -408,14 +416,13 @@ class OrinAdapter:
         cycle = canonical.get("cycle")
         if type(cycle) is not int or cycle != getattr(self, "_cw_cycle", None):
             return proposal, None
-        turns_before, self._cw_turns = self._cw_turns, self._cw_turns + 1
         config = getattr(self, "cycle_wait", None)
         if config is None or not config.enabled or source == "reenter" or proposal is None:
             return proposal, None
         action = str(getattr(proposal, "action", "") or "").upper()
         if (action == "WAIT" or getattr(self, "_cw_confirmed", None) == cycle
                 or self._cw_forced >= CYCLE_WAIT_MAX_FORCED
-                or turns_before < config.after_turns
+                or self._cw_turns < config.after_turns
                 or self._cw_now() - self._cw_first_seen < config.min_seconds
                 or (self.allowed and "WAIT" not in self.allowed)
                 or any(isinstance(o, dict) and str(o.get("action") or o.get("verb") or "").upper() == "WAIT"
@@ -423,14 +430,18 @@ class OrinAdapter:
             return proposal, None
         from noema_client.types import ActionProposal
 
-        self._cw_forced += 1
-        self.stats_cycle_wait["forced"] = self.stats_cycle_wait.get("forced", 0) + 1
         return ActionProposal(action="WAIT"), action
 
     def _cycle_wait_sent(self, canonical: dict, proposal, source: str) -> None:
-        """Remember a WAIT sent this turn, so the next observation can confirm it."""
+        """Record an admitted turn and remember WAIT for observed confirmation."""
         cycle = canonical.get("cycle")
-        if type(cycle) is int and str(getattr(proposal, "action", "") or "").upper() == "WAIT":
+        if type(cycle) is not int or cycle != getattr(self, "_cw_cycle", None):
+            return
+        self._cw_turns += 1
+        if source == "cycle_wait":
+            self._cw_forced += 1
+            self.stats_cycle_wait["forced"] = self.stats_cycle_wait.get("forced", 0) + 1
+        if str(getattr(proposal, "action", "") or "").upper() == "WAIT":
             self._cw_sent = (cycle, source == "cycle_wait")
 
     def _turn_class(self, canonical: dict) -> str:
@@ -1319,6 +1330,7 @@ class OrinAdapter:
                     self.memory.note_player(who, txt[:180], sign=0, sequence=seq)
 
     def decide(self, context):
+        self.outcome_capacity_declined = False
         from .nvtx_trace import nvtx_range
         from .planner import has_role_verb
 
@@ -1368,6 +1380,10 @@ class OrinAdapter:
             self.phase2_state = "world_entry_required"
             self._publish_phase2_status()
             return None
+        journal = getattr(self, "outcome_journal", None)
+        if journal is not None and not getattr(journal, "has_capacity", True):
+            return self._stop_for_outcome_capacity()
+        prior_stats = self.stats.copy() if journal is not None else None
         avoided = self._restricted_exits(raw_canonical)
         if avoided:
             # Every route, loop break, menu and fallback below reads this decision-local
@@ -1525,8 +1541,16 @@ class OrinAdapter:
         if cw_replaced is not None:
             source = "cycle_wait"
         canonical = context.get("canonical") or {}
+        batch_cap = int((getattr(self, "policy_knobs", None) or {}).get("harvest_batch_target", HARVEST_MAX))
+        if not hasattr(self, "_vault_seen"):
+            self._vault_seen = {}
+        _remember_vaults(self._vault_seen, canonical)
+        proposal = _harvest_amount(proposal, canonical, max_batch=batch_cap, known_vaults=self._vault_seen)
+        # Finish any speech inference before taking the shared SQLite write lock.
+        proposal, speech_template = self._ground_speech(proposal, raw_canonical)
         action = str(getattr(proposal, "action", "") or "").upper()
         target = getattr(proposal, "target_id", None)
+        claim = nullcontext((True, None))
         if (not getattr(self, "independent_mode", False)
                 and self.world_map is not None and hasattr(self.world_map, "claim_target")
                 and action in ("REPAIR", "RESTORE", "REMEDIATE", "CONTRACT_FULFILL", "INVESTIGATE")
@@ -1536,12 +1560,42 @@ class OrinAdapter:
             from .memory import claim_scope
 
             scope = claim_scope(canonical)
-            claimed = self.world_map.claim_target(str(target), str(self.self_id), action,
-                                                  int(canonical.get("sequence") or 0),
-                                                  **({"scope": scope} if scope else {}))
+            claim_args = (str(target), str(self.self_id), action, int(canonical.get("sequence") or 0))
+            claim_scope_args = {"scope": scope} if scope else {}
+            if journal is None:
+                claim = nullcontext((self.world_map.claim_target(*claim_args, **claim_scope_args), None))
+            elif hasattr(self.world_map, "tentative_claim"):
+                claim = self.world_map.tentative_claim(*claim_args, **claim_scope_args)
+            else:
+                claim = nullcontext((False, None))
+        with claim as (claimed, retain_claim):
             if not claimed:
                 from noema_client.types import ActionProposal
                 source, proposal = "claim_wait", ActionProposal(action="WAIT")
+                speech_template = None
+            if journal is not None:
+                manager = getattr(self, "agenda_manager", None)
+                step = manager.active_step(int(raw_canonical.get("sequence") or 0),
+                                           observed_budgets=raw_canonical.get("resources")) if manager is not None and hasattr(manager, "active_step") else None
+                receipt_id = journal.note(raw_canonical, proposal, metadata={
+                    "welcome": proposal is getattr(self, "_welcome_proposal", None),
+                    "goal_id": getattr(step, "step_id", None),
+                    **({"speech_template": speech_template} if speech_template else {}),
+                })
+                if receipt_id is None:
+                    self.stats.clear()
+                    self.stats.update(prior_stats)
+                    return self._stop_for_outcome_capacity()
+                if (step is not None and hasattr(manager, "retain_for_receipt")
+                        and manager.retain_for_receipt(step.step_id)
+                        and getattr(self, "mind_dir", None) is not None):
+                    # The client returns receipts at the session boundary. Retain
+                    # the original reconciliation key across agenda refresh/expiry.
+                    manager.save(self.mind_dir, held_tracks=getattr(self, "held_tracks", []),
+                                 build_room=getattr(self, "build_room", None),
+                                 updated_seq=int(raw_canonical.get("sequence") or 0))
+            if retain_claim is not None:
+                retain_claim()
         prop_args = getattr(proposal, "arguments", None) or {}
         rec_entry = {
             "action": getattr(proposal, "action", None),
@@ -1616,12 +1670,6 @@ class OrinAdapter:
         self._cycle_wait_sent(raw_canonical, proposal, source)
         print(json.dumps(turn_line), flush=True)
         self._last_tier = None
-        batch_cap = int((getattr(self, "policy_knobs", None) or {}).get("harvest_batch_target", HARVEST_MAX))
-        if not hasattr(self, "_vault_seen"):
-            self._vault_seen = {}
-        _remember_vaults(self._vault_seen, canonical)
-        proposal = _harvest_amount(proposal, canonical, max_batch=batch_cap, known_vaults=self._vault_seen)
-        proposal, speech_template = self._ground_speech(proposal, raw_canonical)
         transition_log = getattr(self, "transition_log", None)
         if transition_log is not None:
             # D-078: opt-in, Controller-local. Logs the proposal as returned; must never stall a turn.
@@ -1630,25 +1678,6 @@ class OrinAdapter:
                                       **({"replaced": cw_replaced} if cw_replaced else {}))  # CW-1
             except Exception as exc:
                 print(json.dumps({"transition_log_error": type(exc).__name__}), flush=True)
-        journal = getattr(self, "outcome_journal", None)
-        if journal is not None:
-            manager = getattr(self, "agenda_manager", None)
-            step = manager.active_step(int(raw_canonical.get("sequence") or 0),
-                                       observed_budgets=raw_canonical.get("resources")) if manager is not None and hasattr(manager, "active_step") else None
-            receipt_id = journal.note(raw_canonical, proposal, metadata={
-                "welcome": proposal is getattr(self, "_welcome_proposal", None),
-                "goal_id": getattr(step, "step_id", None),
-                **({"speech_template": speech_template} if speech_template else {}),
-            })
-            if (receipt_id is not None and step is not None
-                    and hasattr(manager, "retain_for_receipt")
-                    and manager.retain_for_receipt(step.step_id)
-                    and getattr(self, "mind_dir", None) is not None):
-                # The client returns receipts only at the session boundary. Goal
-                # refresh/expiry must not discard their original reconciliation key.
-                manager.save(self.mind_dir, held_tracks=getattr(self, "held_tracks", []),
-                             build_room=getattr(self, "build_room", None),
-                             updated_seq=int(raw_canonical.get("sequence") or 0))
         self._welcome_proposal = None
         return proposal
 
