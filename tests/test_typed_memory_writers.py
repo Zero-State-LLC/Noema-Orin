@@ -179,5 +179,48 @@ class TypedMemoryWriterTests(unittest.TestCase):
         self.assertEqual(self.store.records(), [])
 
 
+    def test_outcome_journal_emits_only_classified_consequences_and_replays_idempotently(self):
+        from noema_orin.outcome_memory import OutcomeJournal
+
+        journal = OutcomeJournal(self.root / "journal")
+        journal.begin_session()
+        before = canonical(self.scope, 150)
+        before["location"]["entities"] = [{"entity_id": "entity.relay", "condition": 20}]
+        after = canonical(self.scope, 151)
+        after["location"]["entities"] = [{"entity_id": "entity.relay", "condition": 70}]
+        proposal = NS(action="REPAIR", target_id="entity.relay", arguments={})
+        journal.note(before, proposal)
+        result = NS(
+            proposal=proposal, ok=True, failure=None, reason=None,
+            result=NS(observation={"canonical": after}, settled=True, raw={}, error=None),
+        )
+
+        def writer(row, settled_after, effect_kind):
+            return record_settled_outcome_evidence(
+                self.memory, row, settled_after, effect_kind,
+                validator=self.validator, evidence_store=self.store,
+            )
+
+        report = NS(turns=[result])
+        first = journal.reconcile(
+            report, self.memory, observation_validator=lambda observation: True,
+            on_settlement=writer,
+        )
+        self.assertEqual(first["accepted"], 1)
+        self.assertEqual(first["settled_evidence"], 2)
+        second = journal.reconcile(
+            report, self.memory, observation_validator=lambda observation: True,
+            on_settlement=writer,
+        )
+        self.assertEqual(second["duplicate"], 1)
+        self.assertEqual(second["settled_evidence"], 0)
+        records = self.store.records()
+        self.assertEqual({record["kind"] for record in records},
+                         {"settled_outcome", "observed_event"})
+        effect = next(record for record in records if record["kind"] == "observed_event")
+        self.assertEqual(effect["payload"]["effect_kind"], "infra_repaired")
+        self.assertEqual(effect["confidence_basis"], "matched_canonical_consequence")
+
+
 if __name__ == "__main__":
     unittest.main()
