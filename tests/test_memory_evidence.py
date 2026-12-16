@@ -152,7 +152,7 @@ class EvidenceStoreTests(unittest.TestCase):
         self.memory.remember(
             "old note from before typed evidence", kind="note", room="room.archive", sequence=21
         )
-        migrated = self.store.records()
+        migrated = EvidenceStore(self.memory).records()
         self.assertEqual(len(migrated), 1)
         self.assertEqual(migrated[0]["kind"], "legacy_unclassified")
         self.assertEqual(migrated[0]["payload"]["text"], "old note from before typed evidence")
