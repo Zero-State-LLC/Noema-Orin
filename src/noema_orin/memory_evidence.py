@@ -6,6 +6,7 @@ rejected before schema inspection or mutation.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sqlite3
@@ -76,6 +77,14 @@ def _json_payload(value: object) -> str:
                       ensure_ascii=True, allow_nan=False)
 
 
+def _payload_digest(value: Mapping[str, object]) -> str:
+    return hashlib.sha256(_json_payload(value).encode()).hexdigest()
+
+
+def _same_scope(left: str, right: str) -> str:
+    return " AND ".join(f"{left}.{column}={right}.{column}" for column in _SCOPE_COLUMNS)
+
+
 class EvidenceStore:
     """Versioned append-only evidence tables inside one scoped private Memory DB."""
 
@@ -112,6 +121,18 @@ class EvidenceStore:
                     ON memory_evidence(world_id, genesis_id, profile, protocol, controller_id, player_id, source_id)""",
                 """CREATE INDEX IF NOT EXISTS memory_evidence_timeline
                     ON memory_evidence(world_id, genesis_id, profile, protocol, controller_id, player_id, sequence DESC, record_id ASC)""",
+                """CREATE INDEX IF NOT EXISTS memory_evidence_legacy_timeline
+                    ON memory_evidence(world_id, genesis_id, profile, protocol, controller_id, player_id,
+                                       source_id, sequence DESC, record_id)
+                    WHERE kind='legacy_unclassified'""",
+                """CREATE TABLE IF NOT EXISTS memory_legacy_projection_exclusions (
+                    world_id TEXT NOT NULL, genesis_id TEXT NOT NULL, profile TEXT NOT NULL,
+                    protocol TEXT NOT NULL, controller_id TEXT NOT NULL, player_id TEXT NOT NULL,
+                    record_id TEXT NOT NULL,
+                    PRIMARY KEY (world_id, genesis_id, profile, protocol, controller_id, player_id, record_id),
+                    FOREIGN KEY (world_id, genesis_id, profile, protocol, controller_id, player_id, record_id)
+                        REFERENCES memory_evidence
+                )""",
                 """CREATE TABLE IF NOT EXISTS memory_evidence_transitions (
                     world_id TEXT NOT NULL, genesis_id TEXT NOT NULL, profile TEXT NOT NULL,
                     protocol TEXT NOT NULL, controller_id TEXT NOT NULL, player_id TEXT NOT NULL,
@@ -135,7 +156,7 @@ class EvidenceStore:
             raise
 
     def _validate_existing_scope(self) -> None:
-        for table in ("memory_evidence", "memory_evidence_transitions"):
+        for table in ("memory_evidence", "memory_evidence_transitions", "memory_legacy_projection_exclusions"):
             row = self.db.execute(
                 f"SELECT 1 FROM {table} WHERE "
                 + " OR ".join(f"{column} IS NOT ?" for column in _SCOPE_COLUMNS)
@@ -157,10 +178,17 @@ class EvidenceStore:
         if exists is None:
             return
         rows = self.db.execute(
-            "SELECT id, sequence, room, kind, text, source_sequence, stale FROM facts ORDER BY id"
+            "SELECT f.id, f.sequence, f.room, f.kind, f.text, f.source_sequence, f.stale, "
+            "e.record_id, e.kind, e.source_id, e.payload_json, e.sequence, e.confidence, "
+            "e.confidence_basis, e.schema_version FROM facts f LEFT JOIN memory_evidence e "
+            "ON e.record_id='legacy.fact.' || f.id AND "
+            + " AND ".join(f"e.{column}=?" for column in _SCOPE_COLUMNS)
+            + " ORDER BY f.id",
+            self._scope,
         ).fetchall()
-        for fact_id, sequence, room, old_kind, text, source_sequence, stale in rows:
-            record_id = f"legacy.fact.{int(fact_id)}"
+        for fact_id, sequence, room, old_kind, text, source_sequence, stale, *imported in rows:
+            record_id = source_id = f"legacy.fact.{int(fact_id)}"
+            sequence = sequence if type(sequence) is int and sequence >= 0 else None
             payload = {
                 "legacy_kind": old_kind,
                 "room": room,
@@ -168,16 +196,43 @@ class EvidenceStore:
                 "stale": bool(stale),
                 "text": text,
             }
-            values = dict(
+            if imported[0] is not None:
+                _, import_kind, import_source, import_payload, import_seq, confidence, basis, version = imported
+                if (import_kind, import_source, confidence, basis, version) != (
+                    "legacy_unclassified", source_id, None, "legacy_unclassified", _SCHEMA_VERSION,
+                ):
+                    raise ValueError("evidence record ID reused with different content")
+                if import_seq == sequence and import_payload == _json_payload(payload):
+                    continue
+                original = json.loads(import_payload)
+                if not isinstance(original, dict) or original.keys() != payload.keys():
+                    raise ValueError("invalid imported legacy evidence payload")
+                # Keep the initial import immutable. SQLite can reuse a deleted
+                # row ID, so a different fact gets a separate source lineage.
+                source_fields = ("legacy_kind", "room", "text")
+                if any(original[field] != payload[field] for field in source_fields):
+                    identity = {field: payload[field] for field in source_fields}
+                    source_id = f"{source_id}.reused.{_payload_digest(identity)}"
+                snapshot = _payload_digest({"payload": payload, "sequence": sequence})
+                record_id = f"{source_id}.revision.{snapshot}"
+            inserted = self._record(
                 record_id=record_id,
                 kind="legacy_unclassified",
-                source_id=record_id,
+                source_id=source_id,
                 payload=payload,
-                sequence=sequence if type(sequence) is int and sequence >= 0 else None,
+                sequence=sequence,
                 confidence=None,
                 confidence_basis="legacy_unclassified",
             )
-            self._record(**values)
+            if inserted and imported[0] is not None and sequence is not None:
+                # Arrival order is known at insertion only. Exact replays and
+                # pre-existing revision rows never change their eligibility.
+                self.db.execute(
+                    f"INSERT INTO memory_legacy_projection_exclusions ({','.join(_SCOPE_COLUMNS)}, record_id) "
+                    "SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM memory_evidence "
+                    f"WHERE {self._where_scope()} AND kind='legacy_unclassified' AND source_id=? AND sequence>?)",
+                    (*self._scope, record_id, *self._scope, source_id, sequence),
+                )
 
     def _record(
         self, *, record_id: str, kind: str, source_id: str, payload: Mapping[str, object],
@@ -319,8 +374,9 @@ class EvidenceStore:
     ) -> list[dict[str, object]]:
         """Return bounded evidence as it was valid at an authenticated observation.
 
-        Unsequenced legacy evidence is deliberately excluded: it cannot be placed
-        safely on a historical timeline. Transitions remain attached as provenance.
+        Legacy sources contribute their latest eligible sequenced snapshot. A
+        tie excludes that source. Full snapshots and transitions remain in the
+        evidence archive, including late arrivals with an older sequence.
         """
         require_scope(expected_scope)
         if expected_scope != self.scope:
@@ -343,13 +399,30 @@ class EvidenceStore:
 
         base_sql = (
             f"SELECT {','.join(_SCOPE_COLUMNS)}, record_id, kind, source_id, payload_json, "
-            "sequence, confidence, confidence_basis FROM memory_evidence "
+            "sequence, confidence, confidence_basis FROM memory_evidence AS evidence "
             f"WHERE {self._where_scope()} AND sequence IS NOT NULL AND sequence<=?"
         )
         base_values: tuple[object, ...] = (*self._scope, as_of_sequence)
         if kind is not None:
             base_sql += " AND kind=?"
             base_values += (kind,)
+        if kind is None or kind == "legacy_unclassified":
+            # Resolve legacy revisions before paging. A competing snapshot at
+            # the same sequence rules out both candidates, and a newer stale
+            # snapshot still prevents fallback to an older active one.
+            base_sql += (
+                " AND (evidence.kind<>'legacy_unclassified' OR ("
+                "NOT EXISTS (SELECT 1 FROM memory_legacy_projection_exclusions AS excluded WHERE "
+                f"{_same_scope('excluded', 'evidence')} AND excluded.record_id=evidence.record_id) "
+                "AND NOT EXISTS (SELECT 1 FROM memory_evidence AS other WHERE "
+                f"{_same_scope('other', 'evidence')} AND other.kind='legacy_unclassified' "
+                "AND other.source_id=evidence.source_id AND other.record_id<>evidence.record_id "
+                "AND other.sequence BETWEEN evidence.sequence AND ? "
+                "AND NOT EXISTS (SELECT 1 FROM memory_legacy_projection_exclusions AS excluded WHERE "
+                f"{_same_scope('excluded', 'other')} AND excluded.record_id=other.record_id)))"
+                ")"
+            )
+            base_values += (as_of_sequence,)
 
         result: list[dict[str, object]] = []
         cursor: tuple[int, str] | None = None
@@ -390,6 +463,11 @@ class EvidenceStore:
                 if latest_contradiction == latest_reaffirmation and latest_contradiction >= 0:
                     raise ValueError("ambiguous evidence lifecycle at sequence")
                 item["validity"] = "active" if lifecycle == "reaffirmed" else lifecycle
+                if (
+                    item["kind"] == "legacy_unclassified" and item["validity"] == "active"
+                    and item["payload"].get("stale") is not False
+                ):
+                    item["validity"] = "stale"
                 item["contested"] = latest_contradiction > latest_reaffirmation
                 item["transitions"] = history
                 if include_inactive or item["validity"] == "active":
@@ -411,6 +489,7 @@ class EvidenceStore:
             raise RuntimeError("cannot rebuild private evidence indexes inside a transaction")
         self.db.execute("REINDEX memory_evidence_source")
         self.db.execute("REINDEX memory_evidence_timeline")
+        self.db.execute("REINDEX memory_evidence_legacy_timeline")
         self.db.execute("REINDEX memory_evidence_transition_record")
         check = self.db.execute("PRAGMA integrity_check").fetchone()
         if check is None or check[0] != "ok":
