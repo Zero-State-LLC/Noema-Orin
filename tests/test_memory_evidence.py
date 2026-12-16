@@ -166,6 +166,12 @@ class EvidenceStoreTests(unittest.TestCase):
 
     def test_null_scope_rows_are_rejected_and_failed_migration_rolls_back(self):
         db = self.memory.db
+        db.execute("DROP INDEX memory_evidence_source")
+        db.execute("DROP INDEX memory_evidence_transition_record")
+        db.execute("DROP TABLE memory_evidence_transitions")
+        db.execute("DROP TABLE memory_evidence")
+        db.execute("PRAGMA user_version=0")
+        db.commit()
         db.execute(
             "CREATE TABLE memory_evidence (world_id TEXT, genesis_id TEXT, profile TEXT, "
             "protocol TEXT, controller_id TEXT, player_id TEXT, record_id TEXT, kind TEXT, "
