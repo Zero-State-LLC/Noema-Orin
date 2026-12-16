@@ -90,7 +90,6 @@ def record_settled_outcome_evidence(
     memory: Any,
     row: Mapping[str, Any],
     after: Mapping[str, Any] | None,
-    effect_kind: str | None,
     *,
     validator: Callable | None,
     evidence_store: EvidenceStore | None = None,
@@ -101,6 +100,10 @@ def record_settled_outcome_evidence(
     Receipts with no verified effect create only a settled_outcome record.
     """
     if not isinstance(row, Mapping):
+        return 0
+    outcome = row.get("outcome")
+    if (row.get("status") != "accepted" or not isinstance(outcome, Mapping)
+            or outcome.get("ok") is not True):
         return 0
     before = row.get("before")
     scope = _bound_scope(memory, before, validator)
@@ -134,10 +137,18 @@ def record_settled_outcome_evidence(
         confidence_basis="matched_settled_receipt",
     ))
 
-    after_sequence = after.get("sequence") if isinstance(after, Mapping) else None
-    if (not after_valid or effect_kind is None or after is None
-            or type(effect_kind) is not str or not effect_kind
-            or type(after_sequence) is not int or after_sequence < 0
+    if not after_valid or after is None:
+        return inserted
+    from .outcome_memory import _classify_useful_outcome
+
+    consequence = _classify_useful_outcome(
+        action, target, before, after, outcome_ok=True,
+    )
+    if consequence is None or consequence[0] is not True or not consequence[1]:
+        return inserted
+    effect_kind = consequence[1]
+    after_sequence = after.get("sequence")
+    if (type(after_sequence) is not int or after_sequence < 0
             or (before_sequence is not None and after_sequence <= before_sequence)):
         return inserted
 
