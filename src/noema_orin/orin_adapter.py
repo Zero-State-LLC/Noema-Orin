@@ -1187,7 +1187,7 @@ class OrinAdapter:
             facts = facts_from(canonical)
             for kind, text in facts:
                 self.memory.remember(text, kind=kind, room=room, sequence=seq)
-            self.memory.mark_stale(kind="offer", room=room, keep={t for k, t in facts if k == "offer"})
+            self.memory.mark_stale(kind="offer", room=room, keep={t for k, t in facts if k == "offer"}, sequence=seq)
             self._record_social_evidence(canonical, seq)
             for ent in loc.get("entities") or canonical.get("entities") or []:
                 cls = isinstance(ent, dict) and ent.get("entity_type") == "INFRASTRUCTURE" and (
