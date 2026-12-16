@@ -2,7 +2,7 @@
 from copy import deepcopy
 import unittest
 
-from test_institution_demand import ReadOnlyFixture, SCOPE, evidence
+from test_institution_demand import NoemaClient, ReadOnlyFixture, SCOPE, evidence
 from noema_orin.institution_demand import propose_public_generator_recharge
 
 GENERATOR = "entity.generator"
@@ -26,6 +26,14 @@ def checkpoint():
     return raw, frame
 
 
+@unittest.skipIf(NoemaClient is not None, "pinned SDK installed")
+class UnavailableSdkTest(unittest.TestCase):
+    def test_recharge_policy_does_not_observe_without_the_optional_sdk(self):
+        _, frame = checkpoint()
+        self.assertIsNone(propose_public_generator_recharge(object(), SCOPE, frame, fixture_opt_in=True))
+
+
+@unittest.skipUnless(NoemaClient is not None, "pinned SDK is optional")
 class GeneratorRechargeTest(unittest.TestCase):
     def decide(self, raw, frame):
         return propose_public_generator_recharge(ReadOnlyFixture(raw), SCOPE, frame, fixture_opt_in=True)
