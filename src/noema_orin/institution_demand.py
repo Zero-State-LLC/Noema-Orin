@@ -355,3 +355,70 @@ def propose_chargeworks_completion(
     if len(matching) != 1 or matching[0].get("available") is not True:
         return None
     return ActionProposal(action="BUILD_CONTRIBUTE", arguments={"entity_id": entity})
+
+
+# RFC-0136 caps generator recharge at ten energy and grants at most four.
+_FULL_RECHARGE_MAX_STARTING_ENERGY = 6
+
+
+def propose_public_generator_recharge(
+    client, expected_scope: PersistenceScope, public_frame: Mapping, *, fixture_opt_in: bool = False,
+) -> ActionProposal | None:
+    """Conserve generator condition by requesting only a full energy grant."""
+    if (fixture_opt_in is not True or type(expected_scope) is not PersistenceScope
+            or _FIXTURE_WORLD.fullmatch(expected_scope.world_id) is None
+            or expected_scope.genesis_id != _FIXTURE_GENESIS):
+        return None
+    try:
+        from noema_client import ActionProposal, NoemaError
+        from noema_client.policy import ClientPolicy
+    except ImportError:
+        return None
+    policy = getattr(client, "policy", None)
+    if not isinstance(policy, ClientPolicy) or not policy.permits("RECHARGE"):
+        return None
+    try:
+        _, _, raw = _read_scoped_observation(client, expected_scope)
+    except (NoemaError, OSError, TypeError, ValueError):
+        return None
+    if not _same_public_head(raw, public_frame):
+        return None
+    budgets = raw.get("budgets")
+    energy = budgets.get("energy") if isinstance(budgets, Mapping) else None
+    if not _integer(energy) or energy > _FULL_RECHARGE_MAX_STARTING_ENERGY:
+        return None
+
+    offers = _records(raw.get("affordances"))
+    visible = _records(raw["location"].get("entities"))
+    room = next(room for room in public_frame["rooms"] if room.get("room_id") == _FIXTURE_ROOM)
+    public_entities = _records(room.get("entities"))
+    if offers is None or visible is None or public_entities is None:
+        return None
+    # Generator and portable-cell offers share the operation. Only the former
+    # is addressed to local infrastructure and carries no item or input cost.
+    eligible = []
+    for offer in offers:
+        if (offer.get("action"), offer.get("verb"), offer.get("operation")) != ("RECHARGE", "COMMIT", "RECHARGE"):
+            continue
+        target = offer.get("target_id")
+        if not _identifier(target) or any(key in offer for key in ("item_id", "requires", "acting_for", "office_id")):
+            continue
+        here = [entity for entity in visible if entity.get("entity_id") == target]
+        label = offer.get("target_label")
+        if (len(here) != 1 or here[0].get("entity_type") != "INFRASTRUCTURE"
+                or not isinstance(label, str) or not label or here[0].get("label") != label
+                or here[0].get("scar") not in (None, False)
+                or here[0].get("in_progress") not in (None, False)):
+            continue
+        private_names = [entity for entity in visible if entity.get("label") == label
+                         and entity.get("entity_type") == "INFRASTRUCTURE"]
+        public_names = [entity for entity in public_entities if entity.get("label") == label
+                        and entity.get("entity_type") == "INFRASTRUCTURE"]
+        if (len(private_names) == len(public_names) == 1
+                and public_names[0].get("scar") in (None, False)
+                and public_names[0].get("in_progress") in (None, False)
+                and public_names[0].get("condition_band") in ("ok", "degraded")):
+            eligible.append(offer)
+    if len(eligible) != 1 or eligible[0].get("available") is not True:
+        return None
+    return ActionProposal(action="RECHARGE", arguments={"entity_id": eligible[0]["target_id"]})
