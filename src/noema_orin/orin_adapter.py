@@ -298,11 +298,11 @@ class OrinAdapter:
             self._validated_phase2_scope(observation)
             return True
 
-        def record_settlement(row, after, effect_kind):
+        def record_settlement(row, after):
             from .typed_memory_writers import record_settled_outcome_evidence
 
             return record_settled_outcome_evidence(
-                self.memory, row, after, effect_kind,
+                self.memory, row, after,
                 validator=self._validated_phase2_scope,
                 evidence_store=self.evidence_store,
             )
