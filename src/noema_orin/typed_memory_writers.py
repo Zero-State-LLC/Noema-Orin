@@ -96,8 +96,9 @@ def record_settled_outcome_evidence(
 ) -> int:
     """Record a settled receipt separately from any observed world-effect delta.
 
-    effect_kind must come from OutcomeJournal's exact before/after classifier.
-    Receipts with no verified effect create only a settled_outcome record.
+    The world-effect kind is derived internally from OutcomeJournal's canonical
+    before/after classifier. A receipt with no direct verified effect creates
+    only a settled_outcome record.
     """
     if not isinstance(row, Mapping):
         return 0
