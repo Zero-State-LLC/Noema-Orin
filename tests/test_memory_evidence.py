@@ -125,5 +125,44 @@ class EvidenceStoreTests(unittest.TestCase):
         self.assertEqual(self.store.records(), [])
 
 
+    def test_scope_isolation_uses_distinct_resident_world_and_genesis_namespaces(self):
+        self.store.record(
+            record_id="evidence.private", kind="observed_event", source_id="observation.18",
+            payload={"event": "private"}, sequence=18, confidence=1.0,
+            confidence_basis="direct_observation",
+        )
+        for suffix, changes in (
+            ("resident", {"player_id": "player.two"}),
+            ("world", {"world_id": "world.other"}),
+            ("genesis", {"genesis_id": "genesis.other"}),
+        ):
+            scope_values = {
+                "world_id": "world.test", "genesis_id": "genesis.test",
+                "profile": "offline-test", "protocol": "test-v1",
+                "controller_id": "controller.one", "player_id": "player.one",
+            }
+            scope_values.update(changes)
+            other = Memory.scoped(self.root / "mind", scope=PersistenceScope(**scope_values))
+            try:
+                self.assertEqual(EvidenceStore(other).records(), [], suffix)
+            finally:
+                other.close()
+
+    def test_migration_preserves_existing_scoped_facts_as_unclassified(self):
+        self.memory.remember(
+            "old note from before typed evidence", kind="note", room="room.archive", sequence=21
+        )
+        migrated = self.store.records()
+        self.assertEqual(len(migrated), 1)
+        self.assertEqual(migrated[0]["kind"], "legacy_unclassified")
+        self.assertEqual(migrated[0]["payload"]["text"], "old note from before typed evidence")
+        self.assertEqual(migrated[0]["payload"]["room"], "room.archive")
+        self.assertEqual(
+            self.memory.db.execute("PRAGMA user_version").fetchone()[0], 1
+        )
+        fact = self.memory.db.execute("SELECT text FROM facts").fetchone()
+        self.assertEqual(fact[0], "old note from before typed evidence")
+
+
 if __name__ == "__main__":
     unittest.main()
