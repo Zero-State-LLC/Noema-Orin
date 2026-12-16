@@ -1,0 +1,183 @@
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+from noema_orin.memory import Memory
+from noema_orin.memory_evidence import EvidenceStore
+from noema_orin.scope import PersistenceScope
+from noema_orin.typed_memory_writers import (
+    record_observation_evidence,
+    record_settled_outcome_evidence,
+)
+
+
+def canonical(scope, sequence):
+    return {
+        "world_id": scope.world_id,
+        "genesis_id": scope.genesis_id,
+        "self": scope.player_id,
+        "sequence": sequence,
+        "location": {"room_id": "room.archive"},
+    }
+
+
+class TypedMemoryWriterTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.scope = PersistenceScope(
+            world_id="world.writer",
+            genesis_id="genesis.writer",
+            profile="offline-test",
+            protocol="test-v1",
+            controller_id="controller.writer",
+            player_id="player.writer",
+        )
+        self.memory = Memory.scoped(self.root / "mind", scope=self.scope)
+        self.store = EvidenceStore(self.memory)
+
+    def tearDown(self):
+        self.memory.close()
+        self.tmp.cleanup()
+
+    def validator(self, observation):
+        return PersistenceScope.from_canonical(
+            observation,
+            profile=self.scope.profile,
+            protocol=self.scope.protocol,
+            controller_id=self.scope.controller_id,
+            expected=self.scope,
+        )
+
+    def test_observations_require_validator_and_are_source_slot_idempotent(self):
+        observation = canonical(self.scope, 101)
+        facts = [("offer", "room.archive offers REPAIR"),
+                 ("entity", "relay-7 condition 20%")]
+        self.assertEqual(record_observation_evidence(self.memory, observation, facts, validator=None), 0)
+        self.assertEqual(self.store.records(), [])
+        self.assertEqual(
+            record_observation_evidence(self.memory, observation, facts, validator=self.validator), 2
+        )
+        self.assertEqual(
+            record_observation_evidence(self.memory, observation, facts, validator=self.validator), 0
+        )
+        rows = self.store.records()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row["source_id"] for row in rows}, {"observation:101"})
+        self.assertEqual({row["kind"] for row in rows}, {"observed_event"})
+
+    def test_malformed_and_cross_scope_observations_fail_closed(self):
+        observation = canonical(self.scope, 102)
+        invalid = dict(observation, world_id="world.other")
+        self.assertEqual(
+            record_observation_evidence(self.memory, invalid, [("offer", "offer")],
+                                        validator=self.validator), 0
+        )
+        malformed = dict(observation, sequence=True)
+        self.assertEqual(
+            record_observation_evidence(self.memory, malformed, [("offer", "offer")],
+                                        validator=self.validator), 0
+        )
+        self.assertEqual(self.store.records(), [])
+
+    def test_same_observation_source_preserves_distinct_assertions(self):
+        observation = canonical(self.scope, 103)
+        count = record_observation_evidence(
+            self.memory, observation,
+            [("offer", "room.archive offers REPAIR"),
+             ("stock", "relay-7 holds 2 components")],
+            validator=self.validator,
+        )
+        self.assertEqual(count, 2)
+        rows = self.store.records()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len({row["record_id"] for row in rows}), 2)
+        self.assertEqual(len({row["source_id"] for row in rows}), 1)
+
+    def test_settled_receipt_alone_is_not_world_effect_evidence(self):
+        before = canonical(self.scope, 110)
+        row = {"id": "receipt.110", "action": "REPAIR", "target_id": "entity.relay",
+               "before": before}
+        self.assertEqual(
+            record_settled_outcome_evidence(
+                self.memory, row, None, None, validator=self.validator
+            ), 1
+        )
+        self.assertEqual(
+            record_settled_outcome_evidence(
+                self.memory, row, None, None, validator=self.validator
+            ), 0
+        )
+        records = self.store.records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["kind"], "settled_outcome")
+        self.assertEqual(records[0]["payload"]["status"], "accepted")
+
+    def test_matching_canonical_consequence_is_idempotent_and_scope_bound(self):
+        before = canonical(self.scope, 120)
+        after = canonical(self.scope, 121)
+        row = {"id": "receipt.120", "action": "REPAIR", "target_id": "entity.relay",
+               "before": before}
+        self.assertEqual(
+            record_settled_outcome_evidence(
+                self.memory, row, after, "repair_condition_improved",
+                validator=self.validator,
+            ), 2
+        )
+        self.assertEqual(
+            record_settled_outcome_evidence(
+                self.memory, row, after, "repair_condition_improved",
+                validator=self.validator,
+            ), 0
+        )
+        records = self.store.records()
+        self.assertEqual({r["kind"] for r in records}, {"settled_outcome", "observed_event"})
+        consequence = next(r for r in records if r["kind"] == "observed_event")
+        self.assertEqual(consequence["confidence_basis"], "matched_canonical_consequence")
+        self.assertEqual(consequence["payload"]["effect_kind"], "repair_condition_improved")
+
+    def test_changed_receipt_reuse_and_cross_scope_consequence_are_rejected(self):
+        before = canonical(self.scope, 130)
+        row = {"id": "receipt.130", "action": "REPAIR", "target_id": "entity.relay",
+               "before": before}
+        other = canonical(self.scope, 131)
+        other["genesis_id"] = "genesis.other"
+        self.assertEqual(
+            record_settled_outcome_evidence(
+                self.memory, row, other, "repair_condition_improved",
+                validator=self.validator,
+            ), 1
+        )
+        changed = dict(row, action="HARVEST")
+        with self.assertRaises(ValueError):
+            record_settled_outcome_evidence(
+                self.memory, changed, None, None, validator=self.validator
+            )
+        self.assertEqual(len(self.store.records()), 1)
+
+    def test_outcome_journal_never_calls_typed_writer_without_validator(self):
+        from noema_orin.outcome_memory import OutcomeJournal
+
+        journal = OutcomeJournal(Path(self.tmp.name) / "journal")
+        journal.begin_session()
+        proposal = NS(action="REPAIR", target_id="entity.relay", arguments={})
+        before = canonical(self.scope, 140)
+        journal.note(before, proposal)
+        result = NS(
+            proposal=proposal, ok=True, failure=None, reason=None,
+            result=NS(observation={"canonical": canonical(self.scope, 141)},
+                      settled=True, raw={}, error=None),
+        )
+        calls = []
+        journal.reconcile(
+            NS(turns=[result]), self.memory,
+            observation_validator=None,
+            on_settlement=lambda *args: calls.append(args),
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(self.store.records(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
