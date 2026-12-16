@@ -1329,7 +1329,13 @@ class OrinAdapter:
                     # Hearing from a source establishes contact, not its reliability.
                     self.memory.note_player(who, txt[:180], sign=0, sequence=seq)
 
+    def take_prepared_attempt(self):
+        """Return the attempt recorded by the latest decision once."""
+        attempt, self._prepared_attempt = getattr(self, "_prepared_attempt", None), None
+        return attempt
+
     def decide(self, context):
+        self._prepared_attempt = None
         self.outcome_capacity_declined = False
         from .nvtx_trace import nvtx_range
         from .planner import has_role_verb
@@ -1586,6 +1592,7 @@ class OrinAdapter:
                     self.stats.clear()
                     self.stats.update(prior_stats)
                     return self._stop_for_outcome_capacity()
+                self._prepared_attempt = receipt_id
                 if (step is not None and hasattr(manager, "retain_for_receipt")
                         and manager.retain_for_receipt(step.step_id)
                         and getattr(self, "mind_dir", None) is not None):

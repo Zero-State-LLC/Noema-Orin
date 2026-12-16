@@ -13,10 +13,14 @@ import re
 import tempfile
 import uuid
 from collections.abc import Mapping
+from contextlib import ExitStack, contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .engine_rules import COMMEMORATED_ALREADY
+from .scope import PersistenceScope, require_scope
 from .transitions import outcome_of, refusal_message, store_failure
 
 MAX_PENDING = 64
@@ -356,6 +360,40 @@ def _digest(value: Any) -> str:
                                      ensure_ascii=True, allow_nan=False).encode()).hexdigest()
 
 
+def _sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _replace_private_json(path: Path, state: dict, limit: int) -> None:
+    data = json.dumps(state, separators=(",", ":"), allow_nan=False).encode()
+    if len(data) > limit:
+        raise ValueError("bounded outcome journal exceeded")
+    fd, name = tempfile.mkstemp(prefix=".outcomes-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+        _sync_directory(path.parent)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+class PendingPreparedScope(RuntimeError):
+    """The requested Controller owns an unresolved attempt in another origin scope."""
+
+    def __init__(self, scope: PersistenceScope):
+        super().__init__("pending prepared action belongs to another scope")
+        self.origin_scope = scope
+
+
 def communication_key(text: str) -> str:
     """Opaque equality key for an accepted notice. Never stores its contents."""
     return "communication:" + _digest(str(text))
@@ -586,6 +624,11 @@ class OutcomeJournal:
         self.abandoned: list[dict] = []
         self.processed: list[str] = []
         self.canonical_receipts: list[dict] = []
+        self.recovered_receipts: list[dict] = []
+        self._prepared_scope: PersistenceScope | None = None
+        self._prepared_origin: Path | None = None
+        self._prepared_closed = False
+        self._load_failed = False
         self.formations: set[str] = set()
         self.counters = {k: 0 for k in (
             "accepted", "rejected", "abandoned_unknown", "evicted_unknown", "corrupt", "formation_fence_full",
@@ -597,7 +640,8 @@ class OutcomeJournal:
                     raise ValueError("oversize")
                 state = json.loads(self.path.read_text())
                 if not isinstance(state, dict) or not all(
-                    isinstance(state.get(k, []), list) for k in ("pending", "abandoned", "processed", "canonical_receipts")
+                    isinstance(state.get(k, []), list) for k in
+                    ("pending", "abandoned", "processed", "canonical_receipts", "recovered_receipts")
                 ):
                     raise ValueError("invalid journal")
                 self.abandoned = list(state.get("abandoned", []))[-MAX_PENDING:]
@@ -620,9 +664,23 @@ class OutcomeJournal:
                     raise ValueError("invalid formation ledger")
                 self.formations = set(formations)
                 self.canonical_receipts = raw_receipts
+                recovered = state.get("recovered_receipts", [])
+                if len(recovered) > MAX_PROCESSED or not all(
+                    isinstance(record, dict) and set(record) in (
+                        {"id", "revision", "sequence"}, {"id", "revision", "sequence", "recovered"},
+                    )
+                    and type(record.get("recovered", True)) is bool
+                    and isinstance(record["id"], str) and re.fullmatch(r"[0-9a-f]{64}", record["id"])
+                    and type(record["revision"]) is int and record["revision"] >= 1
+                    and type(record["sequence"]) is int and record["sequence"] >= 0
+                    for record in recovered
+                ):
+                    raise ValueError("invalid recovered receipt coordinates")
+                self.recovered_receipts = recovered
                 self.processed = list(state.get("processed", []))[-MAX_PROCESSED:]
                 self.counters.update({k: max(0, int(state.get("counters", {}).get(k, 0))) for k in self.counters})
             except (ValueError, TypeError, OSError, AttributeError):
+                self._load_failed = True
                 self.counters["corrupt"] += 1
                 self.rows = []
                 self.canonical_receipts = []
@@ -631,38 +689,301 @@ class OutcomeJournal:
     @property
     def telemetry(self) -> dict:
         return {"label": "TELEMETRY", **self.counters,
+                **({"recovered": sum(record.get("recovered", True) for record in self.recovered_receipts)}
+                   if self.recovered_receipts else {}),
                 "pending_unknown": sum(r.get("status") == "unknown" for r in self.rows) + self.overflow,
                 "retained_unknown": len(self.abandoned)}
 
     def _save(self):
         if self.path is None:
             return
+        if self._prepared_closed:
+            raise RuntimeError("prepared journal must hold the Controller lock before writing")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         state = {"v": 1, "pending": self.rows, "abandoned": self.abandoned,
                  "processed": self.processed[-MAX_PROCESSED:], "counters": self.counters,
                  "canonical_receipts": self.canonical_receipts[-MAX_PROCESSED:],
                  "formations": sorted(self.formations)}
-        data = json.dumps(state, separators=(",", ":"), allow_nan=False)
-        if len(data.encode()) > MAX_FILE_BYTES:
-            raise ValueError("bounded outcome journal exceeded")
-        fd, name = tempfile.mkstemp(prefix=".outcomes-", dir=self.path.parent)
+        if self.recovered_receipts:
+            state["recovered_receipts"] = self.recovered_receipts
+        _replace_private_json(self.path, state, MAX_FILE_BYTES)
+
+    @staticmethod
+    def _read_prepared_origin(path: Path):
+        import stat
+
         try:
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "w") as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(name, self.path)
-            directory = os.open(self.path.parent, os.O_RDONLY)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise ValueError("invalid prepared origin file")
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError("prepared origin exceeds its byte limit")
+        origin = json.loads(raw)
+        if (not isinstance(origin, dict)
+                or set(origin) != {"v", "scope", "attempt", "identity", "prepared_digest", "request_id"}
+                or type(origin["v"]) is not int or origin["v"] != 1
+                or not isinstance(origin["scope"], dict)
+                or not isinstance(origin["request_id"], str) or not 1 <= len(origin["request_id"]) <= 256
+                or not all(isinstance(origin[k], str) and re.fullmatch(r"[0-9a-f]{64}", origin[k])
+                           for k in ("attempt", "identity", "prepared_digest"))):
+            raise ValueError("invalid prepared origin record")
+        return origin
+
+    @staticmethod
+    def _clear_prepared_origin(path: Path) -> None:
+        path.unlink()
+        _sync_directory(path.parent)
+
+    @classmethod
+    @contextmanager
+    def open_prepared(cls, root: Path, scope: PersistenceScope):
+        """Own a private prepared-action journal for the Controller lifetime."""
+        import fcntl
+        import stat
+
+        root = Path(root)
+        require_scope(scope)
+        try:
+            root.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        else:
+            _sync_directory(root.parent)
+        lock_key = _digest([scope.world_id, scope.controller_id])
+        directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+        def open_directory(stack, name, parent=None, *, private=False, create=True):
+            if parent is not None and create:
+                try:
+                    os.mkdir(name, 0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+                else:
+                    os.fsync(parent)
+            fd = os.open(name, directory_flags, dir_fd=parent)
+            stack.callback(os.close, fd)
+            info = os.fstat(fd)
+            if info.st_uid != os.getuid() or info.st_mode & (0o077 if private else 0o022):
+                raise ValueError("unsafe prepared journal directory")
+            return fd
+
+        def open_journal(target, *, create):
+            mind = target.private_path(root)
+            path = mind / "outcome-journal.json"
+            parent = root_fd
+            namespace = mind.relative_to(root).parts
+            for index, part in enumerate(namespace):
+                parent = open_directory(stack, part, parent, private=index == len(namespace) - 1, create=create)
+            if path.is_symlink() or (path.exists() and (
+                not path.is_file() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077
+            )):
+                raise ValueError("invalid prepared journal file")
+            journal = cls(mind)
+            if journal._load_failed:
+                raise ValueError("cannot open a corrupt prepared journal")
+            return journal
+
+        with ExitStack() as stack:
+            root_fd = open_directory(stack, root)
+            lock_root_fd = open_directory(stack, "controller-journal-locks", root_fd, private=True)
+            lock_fd = os.open(lock_key, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=lock_root_fd)
+            stack.callback(os.close, lock_fd)
+            info = os.fstat(lock_fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise ValueError("invalid prepared journal lock")
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            origin_path = root / "controller-journal-locks" / (lock_key + ".pending.json")
+            origin = cls._read_prepared_origin(origin_path)
+            journal = None
+            if origin is not None:
+                source = PersistenceScope(**origin["scope"])
+                if (source.world_id, source.controller_id) != (scope.world_id, scope.controller_id):
+                    raise ValueError("prepared origin belongs to another Controller")
+                original = open_journal(source, create=False)
+                row = next((r for r in original.rows if r["id"] == origin["attempt"]), None)
+                if row is None or row["identity"] != origin["identity"]:
+                    raise ValueError("prepared origin has no matching journal attempt")
+                pending = original._pending_prepared()
+                if pending is not None:
+                    if pending is not row or _digest(row["prepared_action"]) != origin["prepared_digest"]:
+                        raise ValueError("prepared origin disagrees with the journal attempt")
+                    original._prepared_scope = source
+                    if original._prepared_envelope(row, row["prepared_action"])["request_id"] != origin["request_id"]:
+                        raise ValueError("prepared origin has a different request identity")
+                    if source != scope:
+                        raise PendingPreparedScope(source)
+                    journal = original
+                elif row["status"] == "unknown" or (
+                    row["status"] == "accepted" and any(r["id"] == row["id"] for r in original.recovered_receipts)
+                ):
+                    cls._clear_prepared_origin(origin_path)
+                else:
+                    raise ValueError("prepared origin has no recoverable journal state")
+            if journal is None:
+                journal = open_journal(scope, create=True)
+                if journal._pending_prepared() is not None:
+                    raise ValueError("prepared journal has no durable origin")
+            journal._prepared_scope = scope
+            journal._prepared_origin = origin_path
             try:
-                os.fsync(directory)
+                yield journal
             finally:
-                os.close(directory)
-        finally:
-            if os.path.exists(name):
-                os.unlink(name)
+                journal._prepared_scope = None
+                journal._prepared_origin = None
+                journal._prepared_closed = True
+                journal.session = None
+
+    def _pending_prepared(self):
+        rows = [row for row in self.rows if "prepared_action" in row]
+        if len(rows) > 1:
+            raise ValueError("multiple prepared actions in a single Controller journal")
+        return rows[0] if rows else None
+
+    def _prepared_envelope(self, row, record):
+        from noema_client.prepared import PreparedHttpAction
+
+        scope = self._prepared_scope
+        if scope is None or row["status"] != "unknown":
+            raise ValueError("a locked, pending prepared journal is required")
+        sequence = row["before"].get("sequence")
+        if type(sequence) is not int or sequence < 0:
+            raise ValueError("prepared action requires a verified observation sequence")
+        PersistenceScope.from_canonical(row["before"], profile=scope.profile, protocol=scope.protocol,
+                                        controller_id=scope.controller_id, expected=scope)
+        saved = json.loads(PreparedHttpAction.from_json(record).to_json())
+        envelope = saved["envelope"]
+        arguments = envelope["arguments"]
+        action = arguments.get("operation")
+        proposal_arguments = {key: value for key, value in arguments.items() if key != "operation"}
+        safe_craft = action == "CRAFT" and proposal_arguments == {"recipe_id": "power_cell", "grade": "SOUND"}
+        safe_delivery = (action == "CONTRACT_FULFILL" and set(proposal_arguments) == {"contract_id"}
+                         and isinstance(proposal_arguments["contract_id"], str)
+                         and re.fullmatch(r"contract\.[0-9a-f]{8}", proposal_arguments["contract_id"]))
+        if ((saved["player_id"], saved["controller_id"], envelope["world_id"])
+                != (scope.player_id, scope.controller_id, scope.world_id)
+                or envelope["command"] != "COMMIT" or envelope["request_id"] != envelope["idempotency_key"]
+                or not (safe_craft or safe_delivery)
+                or row["identity"] != _identity({"action": action, "arguments": proposal_arguments})):
+            raise ValueError("prepared action does not match the journaled attempt")
+        return envelope
+
+    def stage_prepared(self, attempt_id, prepared) -> None:
+        """Attach the exact, credential-free SDK record before the first send."""
+        if self.session is None or self._pending_prepared() is not None:
+            raise RuntimeError("a new session and available prepared-action slot are required")
+        if not self.rows or self.rows[-1]["id"] != attempt_id:
+            raise ValueError("prepared action must match the last journaled attempt")
+        row = self.rows[-1]
+        record = prepared.to_json()
+        envelope = self._prepared_envelope(row, record)
+        row["prepared_action"] = record
+        try:
+            _replace_private_json(self._prepared_origin, {
+                "v": 1, "scope": asdict(self._prepared_scope), "attempt": row["id"], "identity": row["identity"],
+                "prepared_digest": _digest(record), "request_id": envelope["request_id"],
+            }, 4096)
+            self._save()
+        except (OSError, ValueError):
+            self._load_failed = True
+            raise
+
+    @property
+    def prepared_pending(self) -> bool:
+        return self._pending_prepared() is not None
+
+    def stage_prepared_proposal(self, attempt_id, proposal, prepared) -> None:
+        """Bind the validated Runner proposal to the adapter's existing attempt."""
+        if not self.rows or self.rows[-1]["identity"] != _identity(proposal):
+            raise ValueError("prepared Runner proposal has no matching journal attempt")
+        self.stage_prepared(attempt_id, prepared)
+
+    def recover_prepared(self, client, lookup, *, require_visible: bool = False) -> bool:
+        """Resolve from scoped authority before starting a new report session."""
+        return self._resolve_prepared(client, lookup, recovered=True, require_visible=require_visible)
+
+    def settle_prepared(self, client, lookup, *, expected_outcome=None, require_visible: bool = False) -> bool:
+        """Finish an acknowledged live attempt through the same scoped receipt read."""
+        if self.session is None:
+            raise RuntimeError("live settlement requires an active journal session")
+        return self._resolve_prepared(client, lookup, recovered=False, expected_outcome=expected_outcome,
+                                      require_visible=require_visible)
+
+    def _resolve_prepared(self, client, lookup, *, recovered: bool, expected_outcome=None,
+                          require_visible: bool) -> bool:
+        row = self._pending_prepared()
+        if row is None:
+            return False
+        if self._load_failed:
+            raise RuntimeError("reopen the prepared journal after a failed save")
+        if recovered and self.session is not None:
+            raise RuntimeError("recovery requires a restarted journal")
+        scope = self._prepared_scope
+        record = row["prepared_action"]
+        envelope = self._prepared_envelope(row, record)
+        if client.transport_pref != "http":
+            raise ValueError("prepared action recovery requires explicit HTTP transport")
+        saved_endpoint = urlsplit(json.loads(record)["url"])
+        current_server = urlsplit(client.server)
+        if (saved_endpoint.scheme, saved_endpoint.netloc) != (current_server.scheme, current_server.netloc):
+            raise ValueError("prepared action belongs to another Gateway origin")
+        observed = client.observe_readonly(require_identity=True, expected_genesis_id=scope.genesis_id)
+        identity = observed.identity
+        if identity is None or PersistenceScope(
+            identity.world_id, identity.genesis_id, identity.profile, identity.protocol,
+            identity.controller_id, identity.player_id,
+        ) != scope:
+            raise ValueError("prepared action belongs to another Controller scope")
+        response = lookup(scope, envelope)
+        if (not isinstance(response, dict) or set(response) != {"status", "genesis_id", "revision", "sequence", "outcome"}
+                or response["status"] != "COMMITTED" or response["genesis_id"] != scope.genesis_id
+                or type(response["revision"]) is not int or response["revision"] < 1
+                or type(response["sequence"]) is not int or response["sequence"] < row["before"]["sequence"]):
+            return False
+        if require_visible and identity.sequence < response["sequence"]:
+            return False
+        outcome = response["outcome"]
+        if (not isinstance(outcome, dict) or outcome.get("ok") is not True or outcome.get("settled") is not True
+                or outcome.get("request_id") != envelope["request_id"]
+                or not isinstance(outcome.get("provenance"), dict)
+                or outcome["provenance"].get("player_id") != scope.player_id
+                or outcome["provenance"].get("controller_id") != scope.controller_id):
+            return False
+        if expected_outcome is not None and outcome != expected_outcome:
+            return False
+        previous = self.recovered_receipts
+        coordinates = {"id": row["id"], "revision": response["revision"], "sequence": response["sequence"]}
+        if not recovered:
+            coordinates["recovered"] = False
+        self.recovered_receipts = (previous + [coordinates])[-MAX_PROCESSED:]
+        row["status"] = "accepted"
+        del row["prepared_action"]
+        try:
+            self._save()
+        except (OSError, ValueError):
+            self._load_failed = True
+            self.recovered_receipts = previous
+            row["status"] = "unknown"
+            row["prepared_action"] = record
+            raise
+        try:
+            self._clear_prepared_origin(self._prepared_origin)
+        except OSError:
+            self._load_failed = True
+            raise
+        return True
 
     def begin_session(self) -> str:
+        if self._prepared_closed:
+            raise RuntimeError("prepared journal must hold the Controller lock before writing")
+        if self._prepared_scope is not None and self._load_failed:
+            raise RuntimeError("reopen the prepared journal after a failed save")
+        if self._pending_prepared() is not None:
+            raise RuntimeError("recover the pending prepared action before beginning a session")
         unknown = [r for r in self.rows if r.get("status") == "unknown"]
         self.counters["abandoned_unknown"] += len(unknown)
         self.abandoned.extend({"id": r["id"], "identity": r["identity"], "status": "abandoned_unknown",
@@ -704,11 +1025,14 @@ class OutcomeJournal:
     @property
     def has_capacity(self) -> bool:
         """Whether this session can retain another proposal for reconciliation."""
-        return len(self.rows) < MAX_PENDING
+        return (not self._prepared_closed and len(self.rows) < MAX_PENDING
+                and self._pending_prepared() is None)
 
     def note(self, canonical: dict, proposal: Any, metadata: dict | None = None) -> str | None:
         if self.session is None:
             raise RuntimeError("begin_session required")
+        if self._pending_prepared() is not None:
+            raise RuntimeError("pending prepared action must be settled before another proposal")
         if not self.has_capacity:
             self.overflow += 1
             self.counters["evicted_unknown"] += 1
@@ -763,6 +1087,8 @@ class OutcomeJournal:
         on_terminal receives original ordinals only after validated reconciliation:
         explicit settled acceptance with observed after, or definitive rejection.
         """
+        if self._prepared_closed:
+            raise RuntimeError("prepared journal must hold the Controller lock before writing")
         def valid_observation(observation):
             if observation_validator is None:
                 return True
@@ -788,7 +1114,7 @@ class OutcomeJournal:
                     aligned = False
                 if not aligned:
                     counts["mismatch"] += 1
-            if not aligned or result is None:
+            if not aligned or result is None or "prepared_action" in row:
                 counts["unknown"] += row["status"] == "unknown"
                 continue
             if not valid_observation(row["before"]):
