@@ -47,3 +47,18 @@ A regression test patches `WorldMap.active_claims` to return no claims only duri
 An earlier source-snapshot result on the pre-correction fixture is superseded: independent review demonstrated that its completion-only collaborator check could pass with route claim filtering removed. Do not treat the previous collaborator result or aggregate table as current evidence. The corrected evaluator and regression test are on PR #593; refresh numerical results only after exact-current-head CI and independent review complete.
 
 All results remain synthetic. They do not demonstrate authoritative resident collaboration, live-world utility, full cognitive agency, hardware performance, or long-horizon effectiveness.
+
+
+## Exact-source snapshot results
+
+The corrected evaluator was run against the four required Orin source files fetched from main `16dafa7b277b3bdc3739e183413d005aa8738c60` and evaluator/tests from PR head `6f11ebafb5788e1de60cb17cf517ac49d99c32dd`. The focused suite passed 8/8 and the CLI returned PASS. The claim-removal mutation failed the claim-avoidance check as intended.
+
+| Scenario | Existing route outcomes | Fixed destination outcomes | Deterministic fixture cost (route / fixed) |
+| --- | --- | --- | ---: |
+| Multi-step | 5/5 episodes complete; 10/10 goals | 0/5 complete; 5/10 goals | 60 / 95 |
+| Changed precondition | 5/5 complete; 5/5 goals | 0/5 complete; 0/5 goals | 30 / 100 |
+| Denied then recovered | 5/5 complete; 10 denials, 5 repeated before observation change | 5/5 complete; same injected denials | 50 / 50 |
+| Collaborator unavailable | 5/5 complete; claim-aware first hop in 5/5 | 0/5 complete | 40 / 90 |
+| Unsolvable | 0/5 complete; zero progress | 0/5 complete; zero progress | 15 / 15 |
+
+Across 25 cases per policy, these cost units count fixture decisions and proposed actions only. Seeds change edge labels but do not provide broad stochastic replication. These results characterize a bounded synthetic route comparison and do not establish live utility, autonomous collaboration, cognition, or infrastructure performance.
