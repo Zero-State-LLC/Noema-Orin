@@ -6,7 +6,7 @@ from ..planner import home_org
 from ..shop_planner import (
     _room_has_ready_infra,
     can_fulfill_trade_listing,
-    craft_option_has_materials,
+    craft_quote_recipe,
     find_damaged_barter_stall_room,
     plan_quartermaster_shop,
     quartermaster_needs_shop_visit,
@@ -182,7 +182,7 @@ def run_quartermaster_playbook(ctx: PlaybookContext) -> PlaybookResult | None:
     for opt in options:
         if opt["action"] != "CRAFT":
             continue
-        if not craft_option_has_materials(opt, canonical):
+        if not craft_quote_recipe(opt.get("raw")):
             continue
         prop = _proposal(opt, ad.default_args, ad.memory, world_map=ad.world_map, canonical=canonical)
         if prop is not None and not (callable(pending) and pending(canonical, prop)):
