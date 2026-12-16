@@ -967,7 +967,11 @@ class OutcomeJournal:
                 # scope validator no callback may write it. Receipts are saved
                 # first, so a local evidence failure cannot rewrite settlement.
                 try:
-                    written = on_settlement(row, after)
+                    direct_after = (
+                        isinstance(observation, Mapping) and after is not None
+                        and _get(command, "settled") is True
+                    )
+                    written = on_settlement(row, after if direct_after else None)
                     counts["settled_evidence"] += int(written or 0)
                 except Exception:
                     counts["evidence_write_errors"] += 1
