@@ -411,18 +411,25 @@ class EvidenceStore:
             # the same sequence rules out both candidates, and a newer stale
             # snapshot still prevents fallback to an older active one.
             base_sql += (
-                " AND (evidence.kind<>'legacy_unclassified' OR ("
-                "NOT EXISTS (SELECT 1 FROM memory_legacy_projection_exclusions AS excluded WHERE "
-                f"{_same_scope('excluded', 'evidence')} AND excluded.record_id=evidence.record_id) "
-                "AND NOT EXISTS (SELECT 1 FROM memory_evidence AS other WHERE "
-                f"{_same_scope('other', 'evidence')} AND other.kind='legacy_unclassified' "
-                "AND other.source_id=evidence.source_id AND other.record_id<>evidence.record_id "
-                "AND other.sequence BETWEEN evidence.sequence AND ? "
-                "AND NOT EXISTS (SELECT 1 FROM memory_legacy_projection_exclusions AS excluded WHERE "
-                f"{_same_scope('excluded', 'other')} AND excluded.record_id=other.record_id)))"
-                ")"
+                " AND (evidence.kind<>'legacy_unclassified' OR evidence.record_id IN ("
+                "SELECT MIN(candidate.record_id) FROM eligible_legacy AS candidate "
+                "JOIN latest_legacy AS latest ON latest.source_id=candidate.source_id "
+                "AND latest.sequence=candidate.sequence "
+                "GROUP BY candidate.source_id HAVING COUNT(*)=1))"
             )
-            base_values += (as_of_sequence,)
+            base_sql = (
+                "WITH eligible_legacy AS ("
+                "SELECT evidence.record_id, evidence.source_id, evidence.sequence "
+                "FROM memory_evidence AS evidence "
+                f"WHERE {self._where_scope()} AND evidence.kind='legacy_unclassified' "
+                "AND evidence.sequence<=? "
+                "AND NOT EXISTS (SELECT 1 FROM memory_legacy_projection_exclusions AS excluded WHERE "
+                f"{_same_scope('excluded', 'evidence')} AND excluded.record_id=evidence.record_id)), "
+                "latest_legacy AS (SELECT source_id, MAX(sequence) AS sequence "
+                "FROM eligible_legacy GROUP BY source_id) "
+                + base_sql
+            )
+            base_values = (*self._scope, as_of_sequence, *base_values)
 
         result: list[dict[str, object]] = []
         cursor: tuple[int, str] | None = None
