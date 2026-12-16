@@ -62,6 +62,28 @@ class RouteReplanningEvaluationTests(unittest.TestCase):
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(len(report["per_seed"]), 50)
 
+    def test_claimed_target_is_avoided_and_missing_claim_filter_fails(self):
+        module = evaluator()
+        report = module.evaluate()
+        self.assertEqual(report["status"], "PASS", report["checks"])
+        claimed_rows = [
+            row for row in report["per_seed"]
+            if row["scenario"] == "collaborator_unavailable"
+            and row["policy"] == "existing_route"
+        ]
+        self.assertTrue(all(row["claimed_route_avoids_target"] for row in claimed_rows))
+
+        actual_route = module.route
+
+        def route_without_claims(observation, world_map, *args, **kwargs):
+            with patch.object(world_map, "active_claims", return_value={}):
+                return actual_route(observation, world_map, *args, **kwargs)
+
+        with patch.object(module, "route", side_effect=route_without_claims):
+            regressed = module.evaluate()
+        self.assertEqual(regressed["status"], "FAIL")
+        self.assertFalse(regressed["checks"]["existing_route_avoids_claimed_peer_work"])
+
     def test_real_route_regression_fails_the_evaluation(self):
         module = evaluator()
         with patch.object(module, "route", return_value=None):
