@@ -802,12 +802,6 @@ class OutcomeJournal:
                 counts["unknown"] += 1
                 continue
             status = "accepted" if outcome["ok"] else "rejected"
-            settled_effect_kind = None
-            if duplicate:
-                prior_receipt = next((receipt for receipt in self.canonical_receipts
-                                      if receipt.get("id") == row["id"]), None)
-                if prior_receipt and prior_receipt.get("useful") is True:
-                    settled_effect_kind = prior_receipt.get("kind")
             observation = _get(command, "observation")
             after = None
             if isinstance(observation, Mapping):
@@ -955,8 +949,6 @@ class OutcomeJournal:
                             )
                         if score is not None:
                             useful, useful_kind = score
-                            if useful is True:
-                                settled_effect_kind = useful_kind
                             self.canonical_receipts = [
                                 r for r in self.canonical_receipts if r.get("id") != row["id"]
                             ]
@@ -975,7 +967,7 @@ class OutcomeJournal:
                 # scope validator no callback may write it. Receipts are saved
                 # first, so a local evidence failure cannot rewrite settlement.
                 try:
-                    written = on_settlement(row, after, settled_effect_kind)
+                    written = on_settlement(row, after)
                     counts["settled_evidence"] += int(written or 0)
                 except Exception:
                     counts["evidence_write_errors"] += 1
