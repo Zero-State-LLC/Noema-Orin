@@ -164,5 +164,39 @@ class EvidenceStoreTests(unittest.TestCase):
         self.assertEqual(fact[0], "old note from before typed evidence")
 
 
+    def test_null_scope_rows_are_rejected_and_failed_migration_rolls_back(self):
+        db = self.memory.db
+        db.execute(
+            "CREATE TABLE memory_evidence (world_id TEXT, genesis_id TEXT, profile TEXT, "
+            "protocol TEXT, controller_id TEXT, player_id TEXT, record_id TEXT, kind TEXT, "
+            "source_id TEXT, payload_json TEXT, sequence INTEGER, confidence REAL, "
+            "confidence_basis TEXT, schema_version INTEGER)"
+        )
+        db.execute(
+            "INSERT INTO memory_evidence VALUES (NULL, 'genesis.test', 'offline-test', "
+            "'test-v1', 'controller.one', 'player.one', 'bad', 'inference', 'src', '{}', "
+            "1, 0.5, 'basis', 1)"
+        )
+        db.commit()
+        with self.assertRaises(ValueError):
+            EvidenceStore(self.memory)
+        tables = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        self.assertNotIn("memory_evidence_transitions", tables)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
+
+    def test_payload_requires_string_object_keys_and_finite_json(self):
+        for payload in ({1: "not a string key"}, {"nested": [float("inf")]}):
+            with self.subTest(payload=payload):
+                with self.assertRaises((TypeError, ValueError)):
+                    self.store.record(
+                        record_id="invalid.payload", kind="inference", source_id="source",
+                        payload=payload, sequence=1, confidence=0.5,
+                        confidence_basis="inference",
+                    )
+        self.assertEqual(self.store.records(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
