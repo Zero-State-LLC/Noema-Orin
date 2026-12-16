@@ -108,6 +108,27 @@ class EvidenceRetrievalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous evidence lifecycle"):
             self.query(2, include_inactive=True)
 
+    def test_contradiction_and_reaffirmation_at_same_sequence_fail_closed(self):
+        self.record("evidence.a", 1)
+        for transition_id, kind in (("transition.c", "contradicted"),
+                                    ("transition.r", "reaffirmed")):
+            self.store.transition(transition_id=transition_id, record_id="evidence.a",
+                                  kind=kind, source_id=transition_id, sequence=2, payload={})
+        with self.assertRaisesRegex(ValueError, "ambiguous evidence lifecycle"):
+            self.query(2, include_inactive=True)
+
+    def test_inactive_recent_rows_do_not_hide_older_active_rows_from_limit(self):
+        for sequence in range(1, 41):
+            record_id = f"evidence.{sequence:02d}"
+            self.record(record_id, sequence)
+            if sequence > 5:
+                self.store.transition(transition_id=f"invalid.{sequence:02d}", record_id=record_id,
+                                     kind="invalidated", source_id=f"source:{sequence}",
+                                     sequence=100, payload={})
+        rows = self.query(100, limit=5)
+        self.assertEqual([row["record_id"] for row in rows],
+                         ["evidence.05", "evidence.04", "evidence.03", "evidence.02", "evidence.01"])
+
     def test_rebuild_and_legacy_memory_compaction_preserve_provenance(self):
         self.record("evidence.a", 1)
         self.store.transition(transition_id="transition.s", record_id="evidence.a",
@@ -174,6 +195,20 @@ class EvidenceRetrievalTests(unittest.TestCase):
             observation=self.observation(20), validator=validate), [])
         connection.close()
         self.memory = NS(close=lambda: None)
+
+    def test_failed_index_rebuild_leaves_provenance_available_for_retry(self):
+        self.record("evidence.a", 4)
+        self.store.transition(transition_id="transition.c", record_id="evidence.a",
+                              kind="contradicted", source_id="source:c", sequence=5, payload={})
+        self.memory.db.execute("PRAGMA query_only=ON")
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.rebuild_indexes(expected_scope=self.scope)
+        self.memory.db.execute("PRAGMA query_only=OFF")
+        self.store.rebuild_indexes(expected_scope=self.scope)
+        row = self.query(5)[0]
+        self.assertEqual(row["record_id"], "evidence.a")
+        self.assertTrue(row["contested"])
+        self.assertEqual(len(row["transitions"]), 1)
 
 
 if __name__ == "__main__":
