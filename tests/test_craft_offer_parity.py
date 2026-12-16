@@ -50,6 +50,32 @@ class CraftOfferParityTest(unittest.TestCase):
         c = context(material, affordances=[offer("power_cell", available=False)])
         self.assertFalse(craft_option_has_materials({"raw": c["affordances"][0]}, c))
 
+    def test_unquoted_advertisement_checks_legacy_materials(self):
+        row = offer("power_cell")
+        del row["requires"]
+        for materials in (lots(SILICA_CELL=2), lots(SALVAGE_COMPOSITE=2), []):
+            with self.subTest(materials=materials):
+                c = context(materials, affordances=[row])
+                self.assertFalse(craft_option_has_materials({"raw": row}, c))
+                self.assertIsNone(plan_equipment_step("custodian", c, allowed_actions={"CRAFT"}))
+        c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1), affordances=[row])
+        self.assertTrue(craft_option_has_materials({"raw": row}, c))
+
+    def test_malformed_and_conflicting_quotes_do_not_authorize_craft(self):
+        material = lots(SILICA_CELL=2, SALVAGE_COMPOSITE=2)
+        valid = offer("power_cell")
+        malformed_costs = (None, {}, {"energy": 4}, {"energy": 4, "compute": True},
+                           {"energy": 4, "compute": "1"}, {"energy": 4, "compute": -1})
+        for cost in malformed_costs:
+            with self.subTest(cost=cost):
+                row = {**valid, "requires": cost}
+                c = context(material, affordances=[row])
+                self.assertFalse(craft_option_has_materials({"raw": row}, c))
+                self.assertIsNone(plan_equipment_step("custodian", c, allowed_actions={"CRAFT"}))
+        conflicting = offer("power_cell", compute=2)
+        c = context(material, affordances=[conflicting])
+        self.assertFalse(craft_option_has_materials({"raw": valid}, c))
+
     def test_authoritative_offer_preserves_disabled_role_and_battery_target(self):
         c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1), affordances=[offer("power_cell")])
         self.assertIsNone(plan_equipment_step("maintenance", c, allowed_actions={"CRAFT"}))
@@ -75,4 +101,5 @@ class CraftOfferParityTest(unittest.TestCase):
         checked = validate_proposal(proposal, observation, policy)
         self.assertEqual((checked.command, checked.arguments),
                          ("COMMIT", {"operation": "CRAFT", "recipe_id": "power_cell"}))
-        self.assertTrue(craft_option_has_materials({"raw": canonical["affordances"][0]}, canonical))
+        self.assertTrue(craft_option_has_materials({"raw": canonical["affordances"][0]},
+                                                  {**canonical, "material_lots": []}))

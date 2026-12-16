@@ -108,10 +108,21 @@ def _is_craft_offer(row: dict[str, Any]) -> bool:
     return (row.get("action"), row.get("verb"), row.get("operation")) == ("CRAFT", "COMMIT", "CRAFT")
 
 
-def _has_available_craft_offer(recipe_id: str, menu: list[Any]) -> bool:
+def _available_craft_offer(recipe_id: str, menu: list[Any]) -> dict[str, Any] | None:
     matching = [row for row in menu if isinstance(row, dict) and row.get("recipe_id") == recipe_id
                 and "CRAFT" in (row.get("action"), row.get("operation"))]
-    return len(matching) == 1 and _is_craft_offer(matching[0]) and matching[0].get("available") is True
+    if len(matching) == 1 and _is_craft_offer(matching[0]) and matching[0].get("available") is True:
+        return matching[0]
+    return None
+
+
+def _has_craft_quote(row: dict[str, Any]) -> bool:
+    cost = row.get("requires")
+    return (
+        isinstance(cost, dict)
+        and {"energy", "compute"} <= cost.keys() <= {"energy", "compute", "attention", "storage", "influence"}
+        and all(type(amount) is int and 0 < amount <= 2**53 - 1 for amount in cost.values())
+    )
 
 
 def plan_equipment_step(
@@ -232,7 +243,8 @@ def plan_equipment_step(
 
         def can_craft(recipe_id: str) -> bool:
             if isinstance(menu, list):
-                return recipe_id in CRAFT_RECIPE_COSTS and _has_available_craft_offer(recipe_id, menu)
+                offer = _available_craft_offer(recipe_id, menu)
+                return recipe_id in CRAFT_RECIPE_COSTS and offer is not None and _has_craft_quote(offer)
             return menu is None and _can_craft_recipe(recipe_id, by_mat)
 
         carried_arches = {str(it.get("archetype") or "") for it in inv}
@@ -385,14 +397,18 @@ def _material_lot_totals(canonical: dict[str, Any]) -> dict[str, int]:
 
 
 def craft_option_has_materials(opt: dict[str, Any], canonical: dict[str, Any]) -> bool:
-    """Prefer typed Worker craft availability when offer identity is established."""
+    """Use an available Worker craft quote or check observed lots for legacy offers."""
     raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
     recipe_id = str(raw.get("recipe_id") or (opt.get("arguments") or {}).get("recipe_id") or "").strip()
     if recipe_id and _is_craft_offer(raw) and raw.get("recipe_id") == recipe_id:
         menu = canonical.get("affordances")
-        return raw.get("available") is True and (
-            not isinstance(menu, list) or _has_available_craft_offer(recipe_id, menu)
-        )
+        current = _available_craft_offer(recipe_id, menu) if isinstance(menu, list) else raw
+        if raw.get("available") is not True or current is None or current != raw:
+            return False
+        if "requires" in raw:
+            return _has_craft_quote(raw) and _has_craft_quote(current)
+    elif "requires" in raw:
+        return False
     lots = canonical.get("material_lots")
     if not recipe_id or recipe_id not in CRAFT_RECIPE_COSTS or not isinstance(lots, list):
         return True
