@@ -106,7 +106,7 @@ class TypedMemoryWriterTests(unittest.TestCase):
         )
         self.assertEqual(
             record_settled_outcome_evidence(
-                self.memory, row, None, None, validator=self.validator
+                self.memory, row, None, validator=self.validator
             ), 0
         )
         records = self.store.records()
@@ -128,7 +128,7 @@ class TypedMemoryWriterTests(unittest.TestCase):
         )
         self.assertEqual(
             record_settled_outcome_evidence(
-                self.memory, row, after, "repair_condition_improved",
+                self.memory, row, after,
                 validator=self.validator,
             ), 0
         )
