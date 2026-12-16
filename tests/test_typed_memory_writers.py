@@ -116,7 +116,9 @@ class TypedMemoryWriterTests(unittest.TestCase):
 
     def test_matching_canonical_consequence_is_idempotent_and_scope_bound(self):
         before = canonical(self.scope, 120)
+        before["location"]["entities"] = [{"entity_id": "entity.relay", "condition": 20}]
         after = canonical(self.scope, 121)
+        after["location"]["entities"] = [{"entity_id": "entity.relay", "condition": 70}]
         row = {"id": "receipt.120", "action": "REPAIR", "target_id": "entity.relay",
                "status": "accepted", "outcome": {"ok": True}, "before": before}
         self.assertEqual(
