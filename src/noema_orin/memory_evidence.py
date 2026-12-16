@@ -10,7 +10,7 @@ import json
 import math
 import sqlite3
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Callable
 
 from .scope import PersistenceScope, require_scope
 
@@ -304,3 +304,96 @@ class EvidenceStore:
             item["payload"] = json.loads(item.pop("payload_json"))
             output.append(item)
         return output
+
+    def retrieve(
+        self,
+        *,
+        expected_scope: PersistenceScope,
+        observation: Mapping[str, object],
+        validator: Callable[[Mapping[str, object]], PersistenceScope] | None,
+        kind: str | None = None,
+        limit: int = 100,
+        include_inactive: bool = False,
+    ) -> list[dict[str, object]]:
+        """Return bounded evidence as it was valid at an authenticated observation.
+
+        Unsequenced legacy evidence is deliberately excluded: it cannot be placed
+        safely on a historical timeline. Transitions remain attached as provenance.
+        """
+        require_scope(expected_scope)
+        if expected_scope != self.scope:
+            raise PermissionError("private evidence scope mismatch")
+        if not isinstance(observation, Mapping) or not callable(validator):
+            raise PermissionError("validated canonical observation required")
+        try:
+            verified_scope = validator(observation)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise PermissionError("canonical observation validation failed") from exc
+        if type(verified_scope) is not PersistenceScope or verified_scope != self.scope:
+            raise PermissionError("canonical observation scope mismatch")
+        as_of_sequence = _sequence(observation.get("sequence"), "as_of_sequence")
+        if as_of_sequence is None:
+            raise ValueError("as_of_sequence required")
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        if kind is not None and kind not in _KINDS:
+            raise ValueError("unsupported evidence kind")
+
+        sql = (
+            f"SELECT {','.join(_SCOPE_COLUMNS)}, record_id, kind, source_id, payload_json, "
+            "sequence, confidence, confidence_basis FROM memory_evidence "
+            f"WHERE {self._where_scope()} AND sequence IS NOT NULL AND sequence<=?"
+        )
+        values: tuple[object, ...] = (*self._scope, as_of_sequence)
+        if kind is not None:
+            sql += " AND kind=?"
+            values += (kind,)
+        sql += " ORDER BY sequence DESC, record_id LIMIT ?"
+        values += (limit,)
+        raw = self.db.execute(sql, values).fetchall()
+
+        result: list[dict[str, object]] = []
+        for row in raw:
+            item = dict(zip((*_SCOPE_COLUMNS, "record_id", "kind", "source_id", "payload_json",
+                             "sequence", "confidence", "confidence_basis"), row))
+            item["payload"] = json.loads(item.pop("payload_json"))
+            transitions = self.transitions(str(item["record_id"]))
+            history = [t for t in transitions if t["sequence"] <= as_of_sequence]
+            # A transition is an append-only event; order is determined by the
+            # authoritative world sequence, with transition ID as stable tie-break.
+            terminal = [t for t in history if t["kind"] in {"invalidated", "superseded", "reaffirmed"}]
+            if terminal:
+                latest_sequence = max(int(t["sequence"]) for t in terminal)
+                latest = {t["kind"] for t in terminal if t["sequence"] == latest_sequence}
+                if len(latest) != 1:
+                    raise ValueError("ambiguous evidence lifecycle at sequence")
+                lifecycle = next(iter(latest))
+            else:
+                lifecycle = "active"
+            latest_reaffirmation = max(
+                (int(t["sequence"]) for t in history if t["kind"] == "reaffirmed"),
+                default=-1,
+            )
+            latest_contradiction = max(
+                (int(t["sequence"]) for t in history if t["kind"] == "contradicted"),
+                default=-1,
+            )
+            item["validity"] = "active" if lifecycle == "reaffirmed" else lifecycle
+            item["contested"] = latest_contradiction > latest_reaffirmation
+            item["transitions"] = history
+            if include_inactive or item["validity"] == "active":
+                result.append(item)
+        return result
+
+    def rebuild_indexes(self, *, expected_scope: PersistenceScope) -> None:
+        """Rebuild derived indexes without deleting evidence or transition rows."""
+        require_scope(expected_scope)
+        if expected_scope != self.scope:
+            raise PermissionError("private evidence scope mismatch")
+        if self.db.in_transaction:
+            raise RuntimeError("cannot rebuild private evidence indexes inside a transaction")
+        self.db.execute("REINDEX memory_evidence_source")
+        self.db.execute("REINDEX memory_evidence_transition_record")
+        check = self.db.execute("PRAGMA integrity_check").fetchone()
+        if check is None or check[0] != "ok":
+            raise sqlite3.DatabaseError("private evidence index integrity check failed")
