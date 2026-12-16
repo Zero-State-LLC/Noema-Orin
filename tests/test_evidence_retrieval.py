@@ -112,8 +112,20 @@ class EvidenceRetrievalTests(unittest.TestCase):
         self.record("evidence.a", 1)
         self.store.transition(transition_id="transition.s", record_id="evidence.a",
                               kind="superseded", source_id="source:s", sequence=2, payload={})
+        self.memory.remember("legacy consequence to prune", kind="consequence",
+                             room="room.market", sequence=1)
+        fact_id = self.memory.db.execute(
+            "SELECT id FROM facts WHERE kind='consequence'"
+        ).fetchone()[0]
+        self.memory.db.execute(
+            "INSERT INTO fact_embeddings(fact_id, model, dim, vec) VALUES (?, ?, ?, ?)",
+            (fact_id, "test", 1, b"\\x00\\x00"),
+        )
         before = (len(self.store.records()), len(self.store.transitions("evidence.a")))
-        self.memory.compact(keep_stale=0, keep_consequences=0, max_relations=0)
+        pruned = self.memory.compact(keep_stale=0, keep_consequences=0, max_relations=0)
+        self.assertGreater(pruned, 0)
+        self.assertEqual(self.memory.db.execute("SELECT count(*) FROM facts").fetchone()[0], 0)
+        self.assertEqual(self.memory.db.execute("SELECT count(*) FROM fact_embeddings").fetchone()[0], 0)
         self.store.rebuild_indexes(expected_scope=self.scope)
         after = (len(self.store.records()), len(self.store.transitions("evidence.a")))
         self.assertEqual(after, before)
