@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -44,6 +45,8 @@ class FakeShell:
         self.roll_out = "".join(f"[rolling-restart] {u} took a turn; waiting 30s\n" for u in vw.RESIDENTS)
         self.roll_out += "[rolling-restart] done\n"
         self.summary = {"label": "TELEMETRY", "status": "OBSERVED", "classes": {}}
+        self.fail: tuple[str, ...] = ()  # argv fragments whose command exits 1
+        self.roll_restarts = True        # a roll gives every resident a new process, without a rolled-back flag
         self._serve(500)
 
     def _serve(self, pid: int) -> None:
@@ -64,6 +67,8 @@ class FakeShell:
         line = " ".join(argv)
         self.calls.append(line)
         ok = SimpleNamespace(returncode=0, stdout="", stderr="")
+        if any(f in line for f in self.fail):
+            return SimpleNamespace(returncode=1, stdout="", stderr="failed")
         if argv[:2] == ["systemctl", "--user"]:
             verb = argv[2]
             if verb == "show":
@@ -84,6 +89,10 @@ class FakeShell:
         if argv[0] == "pgrep":
             return SimpleNamespace(returncode=0 if self.rolling else 1, stdout="", stderr="")
         if argv[0] == "bash" and "rolling-restart.sh" in line:
+            if self.roll_restarts:
+                for unit in vw.RESIDENTS:
+                    active, n, pid = self.units[unit]
+                    self.units[unit] = (active, n, pid + 1000)
             return SimpleNamespace(returncode=0, stdout=self.roll_out, stderr="")
         if "noema_orin.inference_scheduler" in line:
             return SimpleNamespace(returncode=0, stdout=json.dumps(self.summary), stderr="")
@@ -132,6 +141,12 @@ class WindowCase(unittest.TestCase):
         t = at or self.clock[0]
         os.utime(log, (t, t))
 
+    def carry_flag(self, units=vw.RESIDENTS[:6], key="NOEMA_REFLECT_LOCAL_FALLBACK"):
+        for unit in units:
+            pid = self.shell.units[unit][2]
+            (self.proc / str(pid)).mkdir(exist_ok=True)
+            (self.proc / str(pid) / "environ").write_bytes(f"A=1\0{key}=1\0".encode())
+
     def make_db(self, rows):
         con = sqlite3.connect(self.host.db)
         con.execute("CREATE TABLE sched_v1 (member, cls, state, enqueued, started, reason, finished, stall)")
@@ -174,20 +189,48 @@ class WhatAReadingReads(WindowCase):
                f"ValueError: {SECRET}\n"
                "Traceback (most recent call last):\n"
                f"{SECRET} with no colon at all\n")
-        shapes = vw.traceback_shapes(log)
+        shapes, inside = vw.traceback_shapes(log)
+        self.assertFalse(inside)
         self.assertEqual(shapes, {"websockets.exceptions.ConnectionClosedError 1011-keepalive": 1,
                                   "ValueError other": 1, "unparsed other": 1})
         self.assertNotIn(SECRET, json.dumps(shapes))
 
-    def test_since_mark_reads_a_rotated_tail_then_the_new_file(self):
+    def test_a_traceback_cut_by_a_reading_is_counted_once_in_the_next(self):
+        first, inside = vw.traceback_shapes("x\nTraceback (most recent call last):\n  File \"a.py\"\n")
+        self.assertEqual((dict(first), inside), ({}, True))
+        second, inside = vw.traceback_shapes("  File \"b.py\"\nKeyError: 'k'\n", inside)
+        self.assertEqual((dict(second), inside), ({"KeyError other": 1}, False))
+
+    def test_read_new_follows_the_file_and_holds_back_a_line_still_being_written(self):
         log = self.home / "u.log"
-        log.write_bytes(b"0123456789")
-        self.assertEqual(vw.since_mark(log, 4), b"456789")
-        with gzip.open(self.home / "u.log.1.gz", "wb") as fh:
-            fh.write(b"0123456789ABCDEF")
-        log.write_bytes(b"new")
-        self.assertEqual(vw.since_mark(log, 12), b"CDEFnew")
-        self.assertEqual(vw.since_mark(self.home / "missing.log", 0), b"")
+        log.write_bytes(b"one\ntwo\nthr")
+        data, cur = vw.read_new(log, {"offset": 4, "rotated_mtime": None})
+        self.assertEqual((data, cur["offset"]), (b"two\n", 8))
+        log.write_bytes(b"one\ntwo\nthree\n")
+        data, cur = vw.read_new(log, cur)
+        self.assertEqual((data, cur["offset"]), (b"three\n", 14))
+        self.assertEqual(vw.read_new(self.home / "missing.log", cur)[0], b"")
+
+    def test_a_rotation_counts_the_rotated_tail_and_all_of_the_new_file_even_past_the_mark(self):
+        log, gz = self.home / "u.log", self.home / "u.log.1.gz"
+        log.write_bytes(b"a\nb\n")
+        data, cur = vw.read_new(log, {"offset": 2, "rotated_mtime": vw.rotated_mtime(log)})
+        self.assertEqual(data, b"b\n")
+        log.write_bytes(b"a\nb\nc\n")
+        with gzip.open(gz, "wb") as fh:  # copy-and-truncate, then the new file grows past the old cursor
+            fh.write(b"a\nb\nc\n")
+        log.write_bytes(b"d\ne\nf\ng\n")
+        data, cur = vw.read_new(log, cur)
+        self.assertEqual(data, b"c\nd\ne\nf\ng\n")
+        self.assertEqual(cur, {"offset": 8, "rotated_mtime": gz.stat().st_mtime})
+        log.write_bytes(b"d\ne\nf\ng\nh\n")
+        self.assertEqual(vw.read_new(log, cur)[0], b"h\n")  # the same rotation is not read twice
+
+    def test_a_shorter_file_is_a_rotation_even_when_the_rotated_file_is_unreadable(self):
+        log = self.home / "u.log"
+        log.write_bytes(b"x\n")
+        data, cur = vw.read_new(log, {"offset": 50, "rotated_mtime": None})
+        self.assertEqual((data, cur["offset"]), (b"x\n", 2))
 
     def test_class_counts_leave_embeddings_out_and_reasons_are_labels_only(self):
         self.make_db([("m01", "turn", "DONE", 100.0, None), ("m01", "turn", "DEADLINE_MISSED", 200.0, "late"),
@@ -240,6 +283,14 @@ class StopRules(unittest.TestCase):
         self.assertEqual(vw.stop_reason(SWAP, rec(server=up, mem_available_mib=1535)), "mem_below_floor")
         # Memory and the server's own restarts are the swap's rules only.
         self.assertIsNone(vw.stop_reason(FLAG2, rec(server={**up, "same_pid": False}, mem_available_mib=100)))
+
+
+class RollbackStates(unittest.TestCase):
+    def test_an_incomplete_rollback_is_retried_and_others_start_nothing(self):
+        bad = rec({"DEADLINE_MISSED": 30}, nrestarts=5)
+        self.assertEqual(vw.stop_reason(FLAG2, {**bad, "rollback": "incomplete"}), "rollback_incomplete")
+        for state in ("running", "flag_off", "already_off", "gave_up"):
+            self.assertIsNone(vw.stop_reason(FLAG2, {**bad, "rollback": state}))
 
 
 class Precheck(WindowCase):
@@ -299,6 +350,29 @@ class FlagWindow(WindowCase):
         self.assertIn(f"{d}/v1_window.py read flag2", read)  # the window runs its own copy
         self.assertIn("--on-unit-active=1h", read)
 
+    def test_a_watcher_that_cannot_be_made_stops_the_start_before_any_change(self):
+        before = self.host.runtime.read_text()
+        for broken in ("--unit=noema-flag2-tegra", "--unit=noema-flag2-read", "--unit=noema-flag2-end"):
+            with self.subTest(broken=broken):
+                shutil.rmtree(self.host.dir(FLAG2), ignore_errors=True)
+                self.shell.calls.clear()
+                self.shell.fail = (broken,)
+                rc, out = self.run_quiet(vw.cmd_start, self.host, FLAG2, apply=True, script=ROOT / "scripts" / "v1_window.py")
+                self.assertEqual(rc, 1)
+                self.assertIn("not started", out)
+                self.assertEqual(self.host.runtime.read_text(), before)
+                self.assertFalse(any("noema-flag2-roll" in c for c in self.shell.calls))
+                self.assertIn("stop noema-flag2-read.timer", " | ".join(self.shell.calls))
+                self.assertTrue((self.host.dir(FLAG2) / "start-failed.json").exists())
+
+    def test_a_roll_that_cannot_start_puts_the_file_back(self):
+        before = self.host.runtime.read_bytes()
+        self.shell.fail = ("--unit=noema-flag2-roll",)
+        rc, _ = self.run_quiet(vw.cmd_start, self.host, FLAG2, apply=True, script=ROOT / "scripts" / "v1_window.py")
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.host.runtime.read_bytes(), before)
+        self.assertEqual(json.loads((self.host.dir(FLAG2) / "start-failed.json").read_text())["failed"], "the roll")
+
     def test_a_reading_counts_from_the_end_of_the_roll_and_holds_only_aggregates(self):
         self.start()
         t0 = self.clock[0]
@@ -325,7 +399,22 @@ class FlagWindow(WindowCase):
         text = (self.host.dir(FLAG2) / "readings.jsonl").read_text()
         self.assertEqual(len(text.splitlines()), 1)
         self.assertNotIn(SECRET, text)
-        self.assertFalse(any("noema-flag2-rollback" in c for c in self.shell.calls))
+        self.assertFalse(any("--unit=noema-flag2-rollback" in c for c in self.shell.calls))
+
+    def test_counts_survive_a_rotation_inside_the_window(self):
+        self.start()
+        self.finish_roll()
+        log = self.host.logs / "noema-player@m02.log"
+        with log.open("a") as fh:
+            fh.write('{"reflection_route": "local"}\n' * 3)
+        self.assertEqual(vw.cmd_read(self.host, FLAG2)["units"]["noema-player@m02"]["session_counts"], {"local": 3})
+        with log.open("a") as fh:
+            fh.write('{"reflection_route": "local"}\n')
+        with gzip.open(log.with_name(log.name + ".1.gz"), "wb") as fh:
+            fh.write(log.read_bytes())
+        log.write_text('{"reflection_route": "cloud"}\n' * 200)  # regrows past the start's mark
+        r = vw.cmd_read(self.host, FLAG2)
+        self.assertEqual(r["units"]["noema-player@m02"]["session_counts"], {"cloud": 200, "local": 4})
 
     def test_a_stop_rule_starts_the_rollback_unit(self):
         self.start()
@@ -344,23 +433,56 @@ class FlagWindow(WindowCase):
         r, out = self.run_quiet(vw.cmd_read, self.host, FLAG2, dry=True)
         self.assertEqual(r["stop"], "restart_loop")
         self.assertFalse((self.host.dir(FLAG2) / "readings.jsonl").exists())
-        self.assertFalse(any("rollback" in c for c in self.shell.calls))
+        self.assertFalse(any("rollback" in c and "is-active" not in c for c in self.shell.calls))
         self.assertIn('"stop": "restart_loop"', out)
 
     def test_rollback_turns_the_flag_off_rolls_once_and_is_safe_to_repeat(self):
         self.start()
-        self.run_quiet(vw.cmd_rollback, self.host, FLAG2, "turn_deadline_misses")
+        self.carry_flag()
+        rc, _ = self.run_quiet(vw.cmd_rollback, self.host, FLAG2, "turn_deadline_misses")
+        self.assertEqual(rc, 0)
         self.assertIn("NOEMA_REFLECT_LOCAL_FALLBACK=0\n", self.host.runtime.read_text())
         self.assertIn("NOEMA_INFERENCE_SCHEDULER=1\n", self.host.runtime.read_text())  # earlier flags stay
-        result = json.loads((self.host.dir(FLAG2) / "rollback.json").read_text())
-        self.assertEqual((result["result"], result["took_a_turn"], result["roll_done"]), ("flag_off", 7, True))
-        stop = self.shell.index("stop noema-flag2-read.timer")
-        roll = next(i for i, c in enumerate(self.shell.calls) if c.startswith("bash -c"))  # not the start's unit
-        self.assertLess(stop, roll)
-        rolls = sum("rolling-restart.sh" in c for c in self.shell.calls)
-        self.run_quiet(vw.cmd_rollback, self.host, FLAG2, "again")
-        self.assertEqual(sum("rolling-restart.sh" in c for c in self.shell.calls), rolls)
-        self.assertEqual(json.loads((self.host.dir(FLAG2) / "rollback.json").read_text())["result"], "already_off")
+        last = json.loads((self.host.dir(FLAG2) / "rollback.json").read_text())["last"]
+        self.assertEqual((last["result"], last["took_a_turn"], last["roll_done"], last["still_on"]), ("flag_off", 7, True, 0))
+        roll = next(i for i, c in enumerate(self.shell.calls) if c.startswith("bash -c"))
+        self.assertGreater(self.shell.index("stop noema-flag2-read.timer"), roll)  # watched until it is all off
+        rolls = sum(c.startswith("bash -c") for c in self.shell.calls)
+        rc, _ = self.run_quiet(vw.cmd_rollback, self.host, FLAG2, "again")
+        self.assertEqual(rc, 0)
+        self.assertEqual(sum(c.startswith("bash -c") for c in self.shell.calls), rolls)
+        rb = json.loads((self.host.dir(FLAG2) / "rollback.json").read_text())
+        self.assertEqual([a["result"] for a in rb["attempts"]], ["flag_off", "already_off"])
+
+    def test_a_rollback_whose_roll_stopped_partway_is_resumed_and_its_record_kept(self):
+        self.start()
+        self.finish_roll()
+        self.carry_flag()
+        self.shell.roll_restarts = False  # the roll stops before the later residents
+        rc, _ = self.run_quiet(vw.cmd_rollback, self.host, FLAG2, "restart_loop")
+        self.assertEqual(rc, 1)
+        self.assertFalse(any("stop noema-flag2-read.timer" in c for c in self.shell.calls))  # still watched
+        r = vw.cmd_read(self.host, FLAG2)
+        self.assertEqual((r["rollback"], r["stop"]), ("incomplete", "rollback_incomplete"))
+        self.assertIn("--reason rollback_incomplete", self.shell.calls[self.shell.index("--unit=noema-flag2-rollback")])
+        self.shell.roll_restarts = True
+        rc, _ = self.run_quiet(vw.cmd_rollback, self.host, FLAG2, "rollback_incomplete")
+        self.assertEqual(rc, 0)  # the file was already off; the processes were not, so it rolled again
+        rb = json.loads((self.host.dir(FLAG2) / "rollback.json").read_text())
+        self.assertEqual([(a["result"], a.get("still_on")) for a in rb["attempts"]], [("incomplete", 6), ("flag_off", 0)])
+        self.assertIn("stop noema-flag2-read.timer", " | ".join(self.shell.calls))
+
+    def test_after_three_incomplete_attempts_the_reader_gives_up_and_says_so(self):
+        self.start()
+        self.finish_roll()
+        self.carry_flag()
+        self.shell.roll_restarts = False
+        for _ in range(vw.MAX_ROLLBACK_ATTEMPTS):
+            self.run_quiet(vw.cmd_rollback, self.host, FLAG2, "restart_loop")
+        r = vw.cmd_read(self.host, FLAG2)
+        self.assertEqual((r["rollback"], r["stop"]), ("gave_up", None))
+        self.run_quiet(vw.cmd_end, self.host, FLAG2)
+        self.assertEqual(json.loads((self.host.dir(FLAG2) / "end.json").read_text())["change"], "rollback_gave_up")
 
     def test_rollback_waits_for_a_running_roll(self):
         self.start()
@@ -441,18 +563,35 @@ class SwapWindow(WindowCase):
         self.run_quiet(vw.cmd_rollback, self.host, SWAP, "server_restarted")
         self.assertFalse(self.host.swap_env.exists())
         self.assertEqual(len(list(self.host.conf.glob("llama-server.env.rolledback.*"))), 1)
-        result = json.loads((self.host.dir(SWAP) / "rollback.json").read_text())
+        result = json.loads((self.host.dir(SWAP) / "rollback.json").read_text())["last"]
         self.assertEqual((result["result"], result["model"], result["server_healthy"]), ("server_back", BASE, True))
         self.run_quiet(vw.cmd_rollback, self.host, SWAP, "again")
-        self.assertEqual(json.loads((self.host.dir(SWAP) / "rollback.json").read_text())["result"], "already_off")
+        self.assertEqual(json.loads((self.host.dir(SWAP) / "rollback.json").read_text())["last"]["result"], "already_off")
+
+    def test_a_server_still_serving_the_finalist_is_restarted_even_with_the_file_gone(self):
+        self.start(SWAP)
+        self.host.swap_env.unlink()  # moved aside, but the restart never happened
+        rc, _ = self.run_quiet(vw.cmd_rollback, self.host, SWAP, "server_restarted")
+        self.assertEqual(rc, 0)
+        last = json.loads((self.host.dir(SWAP) / "rollback.json").read_text())["last"]
+        self.assertEqual((last["result"], last["model"]), ("server_back", BASE))
 
     def test_a_server_that_never_comes_up_is_rolled_back_at_once(self):
-        self.healthy[0] = False
+        self.host.healthy = lambda: not self.host.swap_env.exists()  # the finalist never answers; Qwen2.5-3B does
         rc, out = self.run_quiet(vw.cmd_start, self.host, SWAP, apply=True, script=ROOT / "scripts" / "v1_window.py")
         self.assertEqual(rc, 1)
         self.assertIn("rolling back", out)
         self.assertFalse(self.host.swap_env.exists())
-        self.assertEqual(json.loads((self.host.dir(SWAP) / "rollback.json").read_text())["reason"], "swap_not_healthy")
+        self.assertEqual(json.loads((self.host.dir(SWAP) / "rollback.json").read_text())["last"]["reason"],
+                         "swap_not_healthy")
+
+    def test_a_rollback_that_cannot_bring_the_server_back_says_so(self):
+        self.healthy[0] = False
+        rc, _ = self.run_quiet(vw.cmd_start, self.host, SWAP, apply=True, script=ROOT / "scripts" / "v1_window.py")
+        self.assertEqual(rc, 2)
+        last = json.loads((self.host.dir(SWAP) / "rollback.json").read_text())["last"]
+        self.assertEqual((last["result"], last["server_healthy"]), ("incomplete", False))
+        self.assertFalse(any("stop noema-swap-read.timer" in c for c in self.shell.calls))  # the reader retries it
 
     def test_low_memory_at_a_reading_rolls_the_swap_back(self):
         self.start(SWAP)

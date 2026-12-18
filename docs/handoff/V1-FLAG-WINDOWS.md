@@ -228,13 +228,14 @@ $W start flag2 --apply    # starts the window
   - for the swap, `llama-server.env` exists, or the finalist's file differs from D-140's size and sha256.
 - **`start --apply`:**
   - copies the script into `~/noema-window-<name>/`, so a later checkout cannot change a running window;
-  - marks every unit's log and backs up `runtime-overrides.env` to `~/backups/`;
-  - turns the change on;
-  - starts three units: a tegrastats sampler every 10 s (`noema-<name>-tegra`), an hourly reader (`noema-<name>-read.timer`) and the end at +24 h (`noema-<name>-end.timer`);
-  - then rolls: a flag through `deploy/rolling-restart.sh --apply` as the unit `noema-<name>-roll`, with its log in the window's `roll.log`; the swap as below.
+  - marks every unit's log;
+  - starts the watchers before anything changes: a tegrastats sampler every 10 s (`noema-<name>-tegra`), an hourly reader (`noema-<name>-read.timer`) and the end at +24 h (`noema-<name>-end.timer`). If any one cannot be made, it stops the others, changes nothing and writes `start-failed.json`;
+  - backs up `runtime-overrides.env` to `~/backups/` and turns the change on;
+  - then rolls: a flag through `deploy/rolling-restart.sh --apply` as the unit `noema-<name>-roll`, with its log in the window's `roll.log`. If that unit cannot start, it puts the file back as it was. The swap restarts as below.
 - **Reading 0.** When the roll's log shows `[rolling-restart] done`, take one reading by hand: `$W read flag2`. `$W read flag2 --dry` prints a reading and changes nothing.
 - **Each reading** appends one line of aggregates to `readings.jsonl`:
   - per unit: state, `NRestarts`, Traceback shapes since the mark, and whether the process's environment carries the flag line. maint never does, because the flags go in `runtime-overrides.env` alone;
+  - log counts are kept since the mark through a cursor per log (`counts.json`). A rotation shows as a new `.1.gz` or a shorter file, and then the rotated tail and all of the new file are read, however far the new file has grown. Only whole lines are read;
   - the flag's session-line counts: flag 2's `reflection_route`, and the lines carrying `goal_planner` for flag 3;
   - the server's state, `NRestarts` and served model file, from its command line;
   - MemAvailable;
@@ -252,19 +253,19 @@ $W start flag2 --apply    # starts the window
   | MemAvailable under 1,536 MiB at a reading | swap |
 
 - **Rollback**, the same by hand: `$W rollback flag2 --reason <why>`.
-  - It stops the reader, the end and the sampler first.
   - A flag: the line goes to `0`, then one rolling restart, after any running roll ends.
   - The swap: as below.
-  - It writes `rollback.json`, and is safe to run again.
+  - It judges by the running processes as well as the file. A rolling restart stops at the first unit that takes no turn, which leaves the later units with the flag. So a later attempt rolls again while any resident's environment still carries it.
+  - It keeps every attempt in `rollback.json`. The watchers stop only once the change is off everywhere. Until then, each reading starts another attempt, up to 3 in all; after that the readings say `gave_up`.
 - **The end at +24 h** takes a final reading with the same rules, stops the sampler and writes `end.json`. A clean window keeps its change on.
 - **The receipt.** A Mac scheduled task at +24.5 h does this read-only:
   - it reads `$W summary <name>`, the only output that leaves the Orin;
   - it runs the flag's measure and the T-6 replay (step 5);
   - it writes `docs/evidence/V1-FLAG-<n>-<date>.md` with its JSON, and opens the PR without merging it.
-  - The PR is titled "ACTION NEEDED" if `end.json` is missing, a rollback ran, or a rollback's roll did not reach `done`.
+  - The PR is titled "ACTION NEEDED" if `end.json` is missing, `start-failed.json` exists, or a rollback ran. That covers one that did not finish.
 - **If the Orin reboots** during a window, its transient units are gone and the change stays on. The close task finds no `end.json`. An attended session then runs `$W end <name>` or `$W rollback <name> --reason reboot`.
 - **Tested.**
-  - 32 tests in `tests/test_v1_window.py`.
+  - 43 tests in `tests/test_v1_window.py`. They include the three findings of the automated review on #621: a watcher that cannot be made, a rollback whose roll stopped partway, and a log that rotates and then regrows past its mark.
   - On 2026-12-18 the pre-check and a dry reading ran read-only on the Orin. Both pre-checks refused, as they should while #337's reader runs. The swap's pre-check found the finalist's file intact.
   - The dry reading found every unit without the flag and the server serving Qwen2.5-3B, and read the `reflection_route` counts.
 

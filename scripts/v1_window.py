@@ -70,6 +70,8 @@ STOP_TURN_SHARE = 0.10
 FLAG1_TURN_SHARE = 0.0
 STOP_NRESTARTS = 2       # a restart loop in any resident unit
 MEM_FLOOR_MIB = 1536     # the swap: MemAvailable below the floor at a reading
+MAX_ROLLBACK_ATTEMPTS = 3  # an incomplete rollback is retried at the next readings, this many times in all
+ROLLED_BACK = ("flag_off", "server_back", "already_off")
 
 # The swap (D-140, D-172). The resident server's unit reads llama-server.env, and its settings override the unit's
 # own Environment= lines. T-9 measured the finalist with flash attention on and reasoning off; these lines match it.
@@ -211,28 +213,50 @@ def swap_env_text(home: Path) -> str:
 
 # ---- what a reading reads -------------------------------------------------------------------------------------------
 
-def since_mark(log: Path, offset: int) -> bytes:
-    """What a unit wrote after its mark. After a rotation: the rotated file's tail, then the new file (runbook)."""
+def rotated_mtime(log: Path) -> float | None:
+    try:
+        return log.with_name(log.name + ".1.gz").stat().st_mtime
+    except OSError:
+        return None
+
+
+def read_new(log: Path, cursor: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
+    """What a unit wrote since the cursor, in whole lines, and the next cursor.
+
+    noema-logrotate copies a log past 8 MB to <log>.1.gz and truncates it. A rotation since the cursor shows as a new
+    mtime on the rotated file, or as a file shorter than the cursor: then the rotated file's tail and all of the new
+    file are new. Readings come hourly, and a log would have to rotate twice between two of them to lose lines.
+    """
+    offset = int(cursor.get("offset", 0))
+    rot = rotated_mtime(log)
     try:
         size = log.stat().st_size
     except OSError:
-        return b""
-    if size >= offset:
-        with log.open("rb") as fh:
-            fh.seek(offset)
-            return fh.read()
-    try:
-        with gzip.open(log.with_name(log.name + ".1.gz"), "rb") as fh:
-            old = fh.read()[offset:]
-    except OSError:
-        old = b""
-    return old + log.read_bytes()
+        return b"", {"offset": 0, "rotated_mtime": rot}
+    old = b""
+    if (rot is not None and rot != cursor.get("rotated_mtime")) or size < offset:
+        try:
+            with gzip.open(log.with_name(log.name + ".1.gz"), "rb") as fh:
+                old = fh.read()[offset:]
+        except OSError:
+            old = b""
+        offset = 0
+    with log.open("rb") as fh:
+        fh.seek(offset)
+        new = fh.read(size - offset)
+    back = len(new) - (new.rfind(b"\n") + 1)  # leave a line still being written for the next reading
+    if back < len(new):
+        new = new[:len(new) - back]
+    else:
+        back = 0
+    return old + new, {"offset": size - back, "rotated_mtime": rot}
 
 
-def traceback_shapes(text: str) -> Counter:
-    """Per raise: the exception class and whether it is a 1011 keepalive drop. Never the message."""
+def traceback_shapes(text: str, inside: bool = False) -> tuple[Counter, bool]:
+    """Per raise: the exception class and whether it is a 1011 keepalive drop. Never the message.
+
+    `inside` carries a traceback that a reading cut in two over to the next one."""
     out: Counter = Counter()
-    inside = False
     for line in text.splitlines():
         if "Traceback" in line:
             inside = True
@@ -242,7 +266,7 @@ def traceback_shapes(text: str) -> Counter:
             kind = "1011-keepalive" if "1011" in line and "keepalive" in line else "other"
             out[f"{name if _LABEL.match(name) else 'unparsed'} {kind}"] += 1
             inside = False
-    return out
+    return out, inside
 
 
 def pattern_counts(text: str, pattern: str) -> dict[str, int]:
@@ -362,6 +386,11 @@ def scheduler_summary(host: Host) -> dict[str, Any]:
 
 def stop_reason(window: Window, rec: dict[str, Any]) -> str | None:
     """D-178's stop rules, over one reading. None when the window carries on."""
+    rollback = rec.get("rollback")
+    if rollback == "incomplete":
+        return "rollback_incomplete"
+    if rollback:  # running, done, or given up after MAX_ROLLBACK_ATTEMPTS: nothing more to start
+        return None
     units = rec.get("units") or {}
     if any(isinstance(u.get("nrestarts"), int) and u["nrestarts"] >= STOP_NRESTARTS for u in units.values()):
         return "restart_loop"
@@ -382,21 +411,48 @@ def stop_reason(window: Window, rec: dict[str, Any]) -> str | None:
     return None
 
 
-def reading(host: Host, window: Window, *, final: bool = False) -> dict[str, Any]:
-    state = _read_json(host.dir(window) / "state.json") or {}
+def rollback_state(host: Host, window: Window) -> str | None:
+    """None before any rollback; "running"; the last attempt's result; or "gave_up" after the last allowed attempt."""
+    unit = f"noema-{window.name}-rollback"
+    if host.sh(["systemctl", "--user", "is-active", unit]).stdout.strip() in ("active", "activating"):
+        return "running"
+    rb = _read_json(host.dir(window) / "rollback.json")
+    if not rb:
+        return None
+    last = (rb.get("last") or {}).get("result")
+    if last == "incomplete" and len(rb.get("attempts") or []) >= MAX_ROLLBACK_ATTEMPTS:
+        return "gave_up"
+    return last
+
+
+def reading(host: Host, window: Window, *, final: bool = False, persist: bool = True) -> dict[str, Any]:
+    """One reading. Log counts are cumulative since the start's marks; with `persist` the cursors move on."""
+    d = host.dir(window)
+    state = _read_json(d / "state.json") or {}
+    counts = _read_json(d / "counts.json") or {}
     now = host.now()
     rec: dict[str, Any] = {"ts": _iso(now), "window": window.name, "final": final, "units": {}}
     marks = state.get("marks") or {}
     for unit in RESIDENTS:
         st = unit_state(host, unit)
-        text = since_mark(host.logs / f"{unit}.log", int(marks.get(unit, 0))).decode(errors="replace")
+        was = counts.get(unit) or {"cursor": {"offset": int(marks.get(unit, 0)), "rotated_mtime": None}}
+        data, cursor = read_new(host.logs / f"{unit}.log", was.get("cursor") or {})
+        text = data.decode(errors="replace")
+        shapes, inside = traceback_shapes(text, bool(was.get("inside")))
+        tracebacks = Counter(was.get("tracebacks") or {})
+        tracebacks.update(shapes)
         entry: dict[str, Any] = {"active": st["active"], "nrestarts": st["nrestarts"],
-                                 "tracebacks": dict(sorted(traceback_shapes(text).items()))}
+                                 "tracebacks": dict(sorted(tracebacks.items()))}
+        counts[unit] = {"cursor": cursor, "inside": inside, "tracebacks": entry["tracebacks"]}
         if window.kind == "flag":
             entry["env_flag_on"] = env_has(host, st["pid"], f"{window.key}=1")
         if window.log_pattern and unit != "noema-maint-patrol":
-            entry["session_counts"] = pattern_counts(text, window.log_pattern)
+            session = Counter(was.get("session_counts") or {})
+            session.update(pattern_counts(text, window.log_pattern))
+            entry["session_counts"] = counts[unit]["session_counts"] = dict(sorted(session.items()))
         rec["units"][unit] = entry
+    if persist and d.exists():
+        _write_json(d / "counts.json", counts)
     server = unit_state(host, SERVER_UNIT)
     want = state.get("server_pid")
     rec["server"] = {"active": server["active"], "nrestarts": server["nrestarts"],
@@ -414,6 +470,7 @@ def reading(host: Host, window: Window, *, final: bool = False) -> dict[str, Any
     rec["since_change"] = class_counts(host.db, since) if since else None
     rec["summary_15m"] = scheduler_summary(host)
     rec["tegrastats"] = tegra_extremes(host.dir(window) / "tegrastats")
+    rec["rollback"] = rollback_state(host, window)
     rec["stop"] = stop_reason(window, rec)
     return rec
 
@@ -473,6 +530,17 @@ def precheck(host: Host, window: Window) -> list[str]:
     return problems
 
 
+def _stop_window_units(host: Host, window: Window) -> None:
+    for unit in ("read.timer", "end.timer", "tegra.service"):
+        host.sh(["systemctl", "--user", "stop", f"noema-{window.name}-{unit}"])
+
+
+def _start_failed(host: Host, window: Window, what: str, rc: Any) -> int:
+    _write_json(host.dir(window) / "start-failed.json", {"ts": _iso(host.now()), "failed": what, "rc": rc})
+    print(f"not started: {what} failed (exit {rc}). The override is as it was; move {host.dir(window)} aside to retry")
+    return 1
+
+
 def cmd_start(host: Host, window: Window, *, apply: bool, script: Path) -> int:
     problems = precheck(host, window)
     for p in problems:
@@ -489,36 +557,53 @@ def cmd_start(host: Host, window: Window, *, apply: bool, script: Path) -> int:
     d.mkdir(parents=True)
     copy = d / "v1_window.py"
     shutil.copy2(script, copy)
-    marks = {}
+    marks, counts = {}, {}
     for unit in RESIDENTS:
+        log = host.logs / f"{unit}.log"
         try:
-            marks[unit] = (host.logs / f"{unit}.log").stat().st_size
+            marks[unit] = log.stat().st_size
         except OSError:
             marks[unit] = 0
+        counts[unit] = {"cursor": {"offset": marks[unit], "rotated_mtime": rotated_mtime(log)}}
     state = {"window": window.name, "started": _iso(now), "started_at": now, "end_at": _iso(now + WINDOW_S),
              "marks": marks, "server_pid": unit_state(host, SERVER_UNIT)["pid"]}
     _write_json(d / "state.json", state)
-    host.backups.mkdir(parents=True, exist_ok=True)
-    if window.kind == "flag":
-        shutil.copy2(host.runtime, host.backups / f"runtime-overrides.{ts}.env")
-        _replace_text(host.runtime, flag_on(host.runtime.read_text(encoding="utf-8"), window.key))
-    else:
-        host.swap_env.write_text(swap_env_text(host.home), encoding="utf-8")
-        host.swap_env.chmod(0o600)
+    _write_json(d / "counts.json", counts)
+
+    # The watchers come first, and each must exist before anything changes: a window never runs unwatched.
     run = ["systemd-run", "--user", "--quiet"]
     py = [host.py, "-I", copy]
     end = datetime.fromtimestamp(now + WINDOW_S, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    host.sh([*run, f"--unit=noema-{window.name}-tegra", "--collect", "-p", f"RuntimeMaxSec={WINDOW_S + 7200}",
-             "tegrastats", "--interval", "10000", "--logfile", d / "tegrastats"])
-    host.sh([*run, f"--unit=noema-{window.name}-read", "-p", "MemoryMax=400M", "-p", "Nice=10",
-             "--on-active=1h", "--on-unit-active=1h", *py, "read", window.name])
-    host.sh([*run, f"--unit=noema-{window.name}-end", f"--on-calendar={end}", *py, "end", window.name])
+    watchers = [
+        ("the sampler", [*run, f"--unit=noema-{window.name}-tegra", "--collect", "-p", f"RuntimeMaxSec={WINDOW_S + 7200}",
+                         "tegrastats", "--interval", "10000", "--logfile", d / "tegrastats"]),
+        ("the reader", [*run, f"--unit=noema-{window.name}-read", "-p", "MemoryMax=400M", "-p", "Nice=10",
+                        "--on-active=1h", "--on-unit-active=1h", *py, "read", window.name]),
+        ("the end", [*run, f"--unit=noema-{window.name}-end", f"--on-calendar={end}", *py, "end", window.name]),
+    ]
+    for what, argv in watchers:
+        rc = host.sh(argv).returncode
+        if rc != 0:
+            _stop_window_units(host, window)
+            return _start_failed(host, window, what, rc)
+
+    host.backups.mkdir(parents=True, exist_ok=True)
     if window.kind == "flag":
+        backup = host.backups / f"runtime-overrides.{ts}.env"
+        shutil.copy2(host.runtime, backup)
+        _replace_text(host.runtime, flag_on(host.runtime.read_text(encoding="utf-8"), window.key))
         log = d / "roll.log"
-        host.sh([*run, f"--unit=noema-{window.name}-roll", "--collect", "-p", f"StandardOutput=append:{log}",
-                 "-p", f"StandardError=append:{log}", "bash", "-c", f"cd {host.src} && exec deploy/rolling-restart.sh --apply"])
+        rc = host.sh([*run, f"--unit=noema-{window.name}-roll", "--collect", "-p", f"StandardOutput=append:{log}",
+                      "-p", f"StandardError=append:{log}", "bash", "-c",
+                      f"cd {host.src} && exec deploy/rolling-restart.sh --apply"]).returncode
+        if rc != 0:  # no process took the flag: put the file back as it was
+            _replace_text(host.runtime, backup.read_text(encoding="utf-8"))
+            _stop_window_units(host, window)
+            return _start_failed(host, window, "the roll", rc)
         print(f"started {window.name} at {state['started']}; the roll runs as noema-{window.name}-roll, log {log}")
     else:
+        host.swap_env.write_text(swap_env_text(host.home), encoding="utf-8")
+        host.swap_env.chmod(0o600)
         host.sh(["systemctl", "--user", "restart", SERVER_UNIT], timeout=300)
         waited = 0
         while not host.healthy() and waited < HEALTH_S:
@@ -542,7 +627,7 @@ def _rollback_unit(host: Host, window: Window, reason: str) -> None:
 
 
 def cmd_read(host: Host, window: Window, *, final: bool = False, dry: bool = False) -> dict[str, Any]:
-    rec = reading(host, window, final=final)
+    rec = reading(host, window, final=final, persist=not dry)
     if dry:
         print(json.dumps(rec, sort_keys=True))
         return rec
@@ -558,53 +643,69 @@ def cmd_end(host: Host, window: Window) -> int:
     host.sh(["systemctl", "--user", "stop", f"noema-{window.name}-read.timer"])
     rec = cmd_read(host, window, final=True)
     host.sh(["systemctl", "--user", "stop", f"noema-{window.name}-tegra.service"])
-    _write_json(host.dir(window) / "end.json", {"ts": _iso(host.now()), "stop": rec["stop"],
-                                                "change": "rolling_back" if rec["stop"] else "stays_on"})
+    rollback = rec.get("rollback")
+    change = ("stays_on" if not rec["stop"] and not rollback else
+              "rolled_back" if rollback in ROLLED_BACK else
+              "rollback_gave_up" if rollback == "gave_up" else "rolling_back")
+    _write_json(host.dir(window) / "end.json", {"ts": _iso(host.now()), "stop": rec["stop"], "change": change})
     return 0
 
 
+def _flag_still_on(host: Host, window: Window) -> int:
+    """How many resident processes still carry the flag line in their environment."""
+    return sum(1 for unit in RESIDENTS if env_has(host, unit_state(host, unit)["pid"], f"{window.key}=1"))
+
+
 def cmd_rollback(host: Host, window: Window, reason: str) -> int:
-    """Turn the change off and roll (D-140). Safe to run again: a change already off is left alone."""
+    """Turn the change off and roll (D-140). It judges by the running processes as well as the file, so a roll that
+    stopped partway is resumed on the next try. Every attempt is kept; the watchers stop only once it is all off."""
     d = host.dir(window)
-    result: dict[str, Any] = {"ts_start": _iso(host.now()), "reason": reason}
-    for unit in ("read.timer", "end.timer", "tegra.service"):
-        host.sh(["systemctl", "--user", "stop", f"noema-{window.name}-{unit}"])
+    d.mkdir(parents=True, exist_ok=True)
+    prior = (_read_json(d / "rollback.json") or {}).get("attempts") or []
+    attempt: dict[str, Any] = {"attempt": len(prior) + 1, "ts_start": _iso(host.now()), "reason": reason}
     ts = _stamp(host.now())
     if window.kind == "flag":
         new, changed = flag_off(host.runtime.read_text(encoding="utf-8"), window.key)
-        if not changed:
-            result["result"] = "already_off"
+        if not changed and not _flag_still_on(host, window):
+            attempt["result"] = "already_off"
         else:
             waited = 0
             while _roll_running(host) and waited < 1800:
                 host.sleep(30)
                 waited += 30
-            host.backups.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(host.runtime, host.backups / f"runtime-overrides.{ts}.env")
-            _replace_text(host.runtime, new)
+            if changed:
+                host.backups.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(host.runtime, host.backups / f"runtime-overrides.{ts}.env")
+                _replace_text(host.runtime, new)
             done = host.sh(["bash", "-c", f"cd {host.src} && exec deploy/rolling-restart.sh --apply"], timeout=3600)
             out = (done.stdout or "") + (done.stderr or "")
-            (d / "rollback-roll.log").write_text(out, encoding="utf-8")
-            result.update(result="flag_off", roll_exit=done.returncode, took_a_turn=out.count("took a turn"),
-                          roll_done="[rolling-restart] done" in out)
+            (d / f"rollback-roll.{attempt['attempt']}.log").write_text(out, encoding="utf-8")
+            still = _flag_still_on(host, window)
+            rolled = "[rolling-restart] done" in out
+            attempt.update(result="flag_off" if rolled and not still else "incomplete", roll_exit=done.returncode,
+                           took_a_turn=out.count("took a turn"), roll_done=rolled, still_on=still)
     else:
-        if not host.swap_env.exists():
-            result["result"] = "already_off"
+        serving = served_model(host, unit_state(host, SERVER_UNIT)["pid"]) == SWAP_GGUF
+        if not host.swap_env.exists() and not serving:
+            attempt["result"] = "already_off"
         else:
-            host.swap_env.rename(host.swap_env.with_name(f"{host.swap_env.name}.rolledback.{ts}"))
+            if host.swap_env.exists():
+                host.swap_env.rename(host.swap_env.with_name(f"{host.swap_env.name}.rolledback.{ts}"))
             host.sh(["systemctl", "--user", "restart", SERVER_UNIT], timeout=300)
             waited = 0
             while not host.healthy() and waited < HEALTH_S:
                 host.sleep(5)
                 waited += 5
-            server = unit_state(host, SERVER_UNIT)
-            result.update(result="server_back", server_healthy=host.healthy(),
-                          model=served_model(host, server["pid"]))
-    result["ts_end"] = _iso(host.now())
-    d.mkdir(parents=True, exist_ok=True)
-    _write_json(d / "rollback.json", result)
-    print(json.dumps(result, sort_keys=True))
-    return 0
+            model = served_model(host, unit_state(host, SERVER_UNIT)["pid"])
+            healthy = host.healthy()
+            attempt.update(result="server_back" if healthy and model != SWAP_GGUF else "incomplete",
+                           server_healthy=healthy, model=model)
+    attempt["ts_end"] = _iso(host.now())
+    _write_json(d / "rollback.json", {"attempts": [*prior, attempt], "last": attempt})
+    if attempt["result"] in ROLLED_BACK:
+        _stop_window_units(host, window)
+    print(json.dumps(attempt, sort_keys=True))
+    return 0 if attempt["result"] in ROLLED_BACK else 1
 
 
 def cmd_summary(host: Host, window: Window) -> dict[str, Any]:
@@ -626,6 +727,7 @@ def cmd_summary(host: Host, window: Window) -> dict[str, Any]:
         for u in (r.get("units") or {}).values():
             shapes.update(u.get("tracebacks") or {})
         rows.append({"ts": r.get("ts"), "final": r.get("final"), "stop": r.get("stop"), "roll": r.get("roll"),
+                     "rollback": r.get("rollback"),
                      "since_change_s": r.get("since_change_s"), "turn": (since.get("turn") or {}).get("states"),
                      "measure": since.get(window.measure_class) if window.measure_class else None,
                      "mem_available_mib": r.get("mem_available_mib"),
@@ -637,7 +739,8 @@ def cmd_summary(host: Host, window: Window) -> dict[str, Any]:
            "served_model": state.get("served_model"), "readings": len(readings),
            "stops": [r["stop"] for r in rows if r["stop"]], "per_reading": rows,
            "last": readings[-1] if readings else None,
-           "rollback": _read_json(d / "rollback.json"), "end": _read_json(d / "end.json")}
+           "rollback": _read_json(d / "rollback.json"), "end": _read_json(d / "end.json"),
+           "start_failed": _read_json(d / "start-failed.json")}
     print(json.dumps(out, indent=1, sort_keys=True))
     return out
 

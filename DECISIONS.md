@@ -1738,5 +1738,10 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
     - the archivist's re-inspect rule.
 
     Then one page compares them, and the owner picks, together with closing #393, #402 and #405.
-- **Tested.** 32 tests. A read-only run on the Orin: both pre-checks refused while #337's reader runs, and a dry reading took the served model from the server's command line.
+- **Tested.** 43 tests. They include three fixes from #621's automated review:
+  - The watchers are made before any change, and a failure changes nothing.
+  - A rollback judges by the running processes as well as the file, so a roll that stopped partway is resumed, up to 3 attempts in all.
+  - Log counts follow rotations through a cursor.
+
+  A read-only run on the Orin: both pre-checks refused while #337's reader runs, and a dry reading took the served model from the server's command line.
 - **Where.** NEXT.md, "The chain from here"; V1-FLAG-WINDOWS.md, "Windows that mind themselves" and "The finalist swap".
