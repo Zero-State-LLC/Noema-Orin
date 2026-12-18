@@ -1633,3 +1633,21 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Measured, no change.** `-fa on` beats `-fa off` slightly, and the resident's `-fa auto` with a `q8_0` V cache most likely resolves to on. `jetson_clocks` raised decode 19% for 17% more power and the same energy per useful outcome; it stays a measurement.
 - **The bundle.** `bakeoff-winner`, `nsight-profile` and `stall-measures` are `OBSERVED`. `memory-power-budget` stays `PENDING` until the swap window, which runs the finalist with the residents.
 - **Next, in V1-FLAG-WINDOWS.md's order.** #337's native run, then flag 2, with D-169 deployed in a gap before flag 2.
+
+## D-173: Flag 1's T-6 replay ran under a memory cap, and every T-6 replay runs that way (2026-12-18)
+
+- **What ran (`OBSERVED`).** D-171 left flag 1's T-6 replay owed.
+  - It ran on the Orin on 2026-12-18 from 05:26:28Z, as the transient unit `noema-t6-replay-flag1` with `MemoryMax=1200M` and `MemorySwapMax=0`.
+  - It took under 2.5 minutes and exited 0 with its report ([receipt](docs/evidence/V1-FLAG-1-T6-REPLAY-2026-12-18.md)).
+  - `MemAvailable` was 3.17 GB before and 3.25 GB after.
+- **Why it fits now.** #610 streams the fleet's retained turns instead of holding them all, which was D-171's cause. Since D-157 the minds also hold only 52 to 76 MB each.
+- **Results (`INFERRED`).**
+  - JSON schema validity: 6,941 of 6,941 held-out turns.
+  - Agreement with the accepted action for `repeat-previous`: 1,618 of 6,667 (0.243).
+  - GoalProposal validity and speech citation survival: `NOT_COMPUTABLE` while flags 3 and 4 are off.
+  - The rubric's observed subset is 0.495, over 60% of the weight.
+- **The decision.** Every later flag's T-6 replay runs the same way: a transient user unit with `MemoryMax=1200M`, `MemorySwapMax=0`, low CPU and IO weight, and `RuntimeMaxSec=5400`.
+  - Over the cap, the kernel kills the replay in its own cgroup. The worst outcome is a missing report, never the live units' memory.
+  - The command is in [V1-FLAG-WINDOWS.md](docs/handoff/V1-FLAG-WINDOWS.md) step 5.
+  - Until `main` at `701c516` or later is deployed, the replay needs a checkout of `main` through `PYTHONPATH`, as this run had.
+- **Not decided here.** Why the quartermaster (17.5%) and the surveyor (7.0%) are refused more often than the other roles (under 1% each).

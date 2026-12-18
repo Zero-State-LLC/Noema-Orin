@@ -1,0 +1,363 @@
+{
+  "schema_version": 1,
+  "flag": 1,
+  "issue": 393,
+  "decision": "D-173",
+  "verdict": "RAN",
+  "labels": {
+    "replay": "INFERRED",
+    "counts": "TELEMETRY",
+    "run": "OBSERVED"
+  },
+  "window": "every turn the residents' D-078 logs retain on 2026-12-18, not only flag 1's 24 h",
+  "run": {
+    "unit": "noema-t6-replay-flag1 (transient user unit, collected)",
+    "started": "2026-12-18T05:26:28Z",
+    "ended_by": "2026-12-18T05:28:59Z",
+    "limits": {
+      "MemoryMax": "1200M",
+      "MemorySwapMax": "0",
+      "CPUWeight": 10,
+      "IOWeight": 10,
+      "RuntimeMaxSec": 5400
+    },
+    "code": "main at 7e988dd (harness copy ~/noema-bakeoff/harness-7e988dd via PYTHONPATH), which has the streaming loader (#610); the installed package was dfe1ba6",
+    "command": "benchmark_inference_backends.py --mode offline-replay --minds-root ~/noema-players --policy repeat-previous --heldout-pct 20 --split-salt d078-heldout-v1",
+    "exit": "0 (report written, stderr empty)",
+    "cpu_s": 106.6,
+    "report_bytes": 6024,
+    "mem_available_kb": {
+      "before": 3166276,
+      "after": 3251632
+    },
+    "peak_memory": "not kept (the unit was collected); at or under the 1,200 MiB cap, since a cgroup OOM kill would have left no report",
+    "label": "OBSERVED"
+  },
+  "report": {
+    "claim_label": "INFERRED",
+    "evidence_scope": "OFFLINE_REPLAY_D078",
+    "hardware": {
+      "energy": {
+        "reason": "fewer than two INA3221 power samples",
+        "status": "NOT_COMPUTABLE"
+      },
+      "label": "NOT_COMPUTABLE",
+      "load": null,
+      "peak_ram": {
+        "reason": "no memory samples",
+        "status": "NOT_COMPUTABLE"
+      },
+      "stall": {
+        "reason": "no stall samples",
+        "status": "NOT_COMPUTABLE"
+      }
+    },
+    "mode": "offline-replay",
+    "replay": {
+      "by_role": {
+        "archivist": {
+          "blocked": {
+            "reason": "blocked turns are not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "expired": {
+            "reason": "expiry is not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "model_decided_share": {
+            "denominator": 2266,
+            "numerator": 0,
+            "status": "OBSERVED",
+            "value": 0.0
+          },
+          "outcomes": {
+            "accepted": 2241,
+            "refused": 16,
+            "unknown": 9,
+            "world_refused": 0
+          },
+          "sessions": 85,
+          "turns": 2266,
+          "window": "all logged turns"
+        },
+        "custodian": {
+          "blocked": {
+            "reason": "blocked turns are not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "expired": {
+            "reason": "expiry is not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "model_decided_share": {
+            "denominator": 9580,
+            "numerator": 69,
+            "status": "OBSERVED",
+            "value": 0.0072
+          },
+          "outcomes": {
+            "accepted": 9501,
+            "refused": 60,
+            "unknown": 18,
+            "world_refused": 1
+          },
+          "sessions": 161,
+          "turns": 9580,
+          "window": "all logged turns"
+        },
+        "founder": {
+          "blocked": {
+            "reason": "blocked turns are not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "expired": {
+            "reason": "expiry is not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "model_decided_share": {
+            "denominator": 5544,
+            "numerator": 439,
+            "status": "OBSERVED",
+            "value": 0.0792
+          },
+          "outcomes": {
+            "accepted": 5527,
+            "refused": 7,
+            "unknown": 9,
+            "world_refused": 1
+          },
+          "sessions": 204,
+          "turns": 5544,
+          "window": "all logged turns"
+        },
+        "quartermaster": {
+          "blocked": {
+            "reason": "blocked turns are not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "expired": {
+            "reason": "expiry is not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "model_decided_share": {
+            "denominator": 4480,
+            "numerator": 14,
+            "status": "OBSERVED",
+            "value": 0.0031
+          },
+          "outcomes": {
+            "accepted": 3685,
+            "refused": 786,
+            "unknown": 8,
+            "world_refused": 1
+          },
+          "sessions": 185,
+          "turns": 4480,
+          "window": "all logged turns"
+        },
+        "speaker": {
+          "blocked": {
+            "reason": "blocked turns are not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "expired": {
+            "reason": "expiry is not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "model_decided_share": {
+            "denominator": 7251,
+            "numerator": 0,
+            "status": "OBSERVED",
+            "value": 0.0
+          },
+          "outcomes": {
+            "accepted": 7216,
+            "refused": 10,
+            "unknown": 12,
+            "world_refused": 13
+          },
+          "sessions": 267,
+          "turns": 7251,
+          "window": "all logged turns"
+        },
+        "surveyor": {
+          "blocked": {
+            "reason": "blocked turns are not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "expired": {
+            "reason": "expiry is not in the D-078 log",
+            "status": "NOT_COMPUTABLE"
+          },
+          "model_decided_share": {
+            "denominator": 5150,
+            "numerator": 745,
+            "status": "OBSERVED",
+            "value": 0.1447
+          },
+          "outcomes": {
+            "accepted": 4781,
+            "refused": 358,
+            "unknown": 10,
+            "world_refused": 1
+          },
+          "sessions": 196,
+          "turns": 5150,
+          "window": "all logged turns"
+        }
+      },
+      "claim_label": "INFERRED",
+      "kind": "offline_replay",
+      "metrics": {
+        "agreement_with_accepted": {
+          "denominator": 6667,
+          "numerator": 1618,
+          "status": "OBSERVED",
+          "value": 0.2427
+        },
+        "goal_proposal_validity": {
+          "accepted": 0,
+          "denominator": 0,
+          "label": "TELEMETRY",
+          "members": 0,
+          "no_answer": 0,
+          "numerator": 0,
+          "reason": "no_model_answers",
+          "rejected": {},
+          "status": "NOT_COMPUTABLE",
+          "value": null,
+          "window": "rows each bounded private log still holds"
+        },
+        "json_schema_validity": {
+          "denominator": 6941,
+          "numerator": 6941,
+          "status": "OBSERVED",
+          "value": 1.0
+        },
+        "speech_citation_survival": {
+          "denominator": 0,
+          "drafts": 0,
+          "drafts_used": 0,
+          "drops": {},
+          "label": "TELEMETRY",
+          "members": 0,
+          "numerator": 0,
+          "reason": "no_drafted_sentences",
+          "status": "NOT_COMPUTABLE",
+          "value": null,
+          "window": "rows each bounded private log still holds"
+        }
+      },
+      "policy": "repeat-previous",
+      "schema_version": 1,
+      "source_label": "TELEMETRY",
+      "split": {
+        "heldout_pct": 20,
+        "method": "sha256(salt:session)[:8] mod 100 < heldout_pct",
+        "salt": "d078-heldout-v1",
+        "sessions_heldout": 220,
+        "sessions_total": 1098,
+        "turns_heldout": 6941,
+        "unit": "session"
+      }
+    },
+    "schema_version": 1,
+    "useful_outcomes": {
+      "archivist": {
+        "journal": {
+          "count": 9,
+          "denominator": 256,
+          "numerator": 9,
+          "source": "canonical_receipts",
+          "status": "OBSERVED"
+        },
+        "per_closed_session": {
+          "reason": "canonical receipts carry no session id",
+          "status": "NOT_COMPUTABLE"
+        }
+      },
+      "custodian": {
+        "journal": {
+          "count": 8,
+          "denominator": 256,
+          "numerator": 8,
+          "source": "canonical_receipts",
+          "status": "OBSERVED"
+        },
+        "per_closed_session": {
+          "reason": "canonical receipts carry no session id",
+          "status": "NOT_COMPUTABLE"
+        }
+      },
+      "founder": {
+        "journal": {
+          "count": 2,
+          "denominator": 256,
+          "numerator": 2,
+          "source": "canonical_receipts",
+          "status": "OBSERVED"
+        },
+        "per_closed_session": {
+          "reason": "canonical receipts carry no session id",
+          "status": "NOT_COMPUTABLE"
+        }
+      },
+      "quartermaster": {
+        "journal": {
+          "count": 0,
+          "denominator": 256,
+          "numerator": 0,
+          "source": "canonical_receipts",
+          "status": "OBSERVED"
+        },
+        "per_closed_session": {
+          "reason": "canonical receipts carry no session id",
+          "status": "NOT_COMPUTABLE"
+        }
+      },
+      "speaker": {
+        "journal": {
+          "count": 0,
+          "denominator": 256,
+          "numerator": 0,
+          "source": "canonical_receipts",
+          "status": "OBSERVED"
+        },
+        "per_closed_session": {
+          "reason": "canonical receipts carry no session id",
+          "status": "NOT_COMPUTABLE"
+        }
+      },
+      "surveyor": {
+        "journal": {
+          "count": 21,
+          "denominator": 256,
+          "numerator": 21,
+          "source": "canonical_receipts",
+          "status": "OBSERVED"
+        },
+        "per_closed_session": {
+          "reason": "canonical receipts carry no session id",
+          "status": "NOT_COMPUTABLE"
+        }
+      }
+    },
+    "v1_rubric": {
+      "dimension_scores": {
+        "goal_proposal_validity": "NOT_COMPUTABLE",
+        "json_schema_validity": 1.0,
+        "offline_replay_agreement": 0.2427,
+        "peak_ram_headroom": "NOT_COMPUTABLE"
+      },
+      "observed_weight_fraction": 0.6,
+      "weighted_score_full": "NOT_COMPUTABLE",
+      "weighted_score_observed_subset": 0.4951,
+      "weights": {
+        "goal_proposal_validity": 0.2,
+        "json_schema_validity": 0.2,
+        "offline_replay_agreement": 0.4,
+        "peak_ram_headroom": 0.2
+      }
+    }
+  }
+}
