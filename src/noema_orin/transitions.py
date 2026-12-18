@@ -12,7 +12,7 @@ A refused row also keeps the world's refusal message, bounded, for diagnosis fro
 Boundaries:
 - Off unless `NOEMA_TRANSITION_LOG=1`. Merging this code captures nothing.
 - Telemetry, not evidence (AGENTS.md): every row is labelled TELEMETRY and nothing here is a claim.
-- Controller-local (ADR-0002): files live in the member's private `mind/` directory, mode 0600. They
+- Controller-local (Noema-Specs ADR-0002): files live in the member's private `mind/` directory, mode 0600. They
   are never placed on the NOEMA wire, in model context, or in the cloud memory sync.
 - Bounded disk: the live file rotates into gzip segments and the oldest segments are pruned.
 """

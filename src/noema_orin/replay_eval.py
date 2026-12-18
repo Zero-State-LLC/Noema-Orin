@@ -177,13 +177,16 @@ POLICIES: dict[str, Policy] = {"wait": _wait, "repeat-previous": _repeat_previou
 # --------------------------------------------------------------------------- loading
 
 
-def load_fleet(minds_root: Path, *, roles: Mapping[str, str]) -> dict[str, dict[str, Any]]:
-    """{member: {role, turns}} from `<minds_root>/<member>/mind/`; a missing mind has no turns."""
+def load_fleet(minds_root: Path, *, roles: Mapping[str, str], stream: bool = False) -> dict[str, dict[str, Any]]:
+    """Load roles and turns from each member's mind. Missing minds yield no turns.
+
+    By default, turns are reusable lists. With `stream`, each member's turns are read once on demand.
+    """
     fleet: dict[str, dict[str, Any]] = {}
     for member, role in roles.items():
         mind = Path(minds_root) / member / "mind"
-        turns = list(iter_session_turns(mind)) if mind.is_dir() else []
-        fleet[member] = {"role": role, "turns": turns}
+        turns = iter_session_turns(mind) if mind.is_dir() else iter(())
+        fleet[member] = {"role": role, "turns": turns if stream else list(turns)}
     return fleet
 
 

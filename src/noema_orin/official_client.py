@@ -1,7 +1,7 @@
 """Official-client compatibility boundaries and credential-free loopback proof.
 
 The strict identity helper qualifies candidate SDK source without enabling the
-resident CLI. The loopback proof remains non-production and pinned to 0.3.2.
+resident CLI. The loopback proof uses the qualified client in CI.
 Neither interface authorizes live activation or grants world authority.
 """
 from __future__ import annotations
