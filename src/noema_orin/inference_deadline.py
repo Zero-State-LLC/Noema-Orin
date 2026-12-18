@@ -28,6 +28,16 @@ _WORKER_ENV = frozenset({
 })
 
 
+def _valid_timeout(timeout):
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        return False
+    try:
+        return math.isfinite(timeout) and timeout > 0
+    except OverflowError:
+        # Integers can exceed the range of the monotonic clock's floats.
+        return False
+
+
 def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
     """Exec a fresh inference-only interpreter. Safe from threaded parents.
 
@@ -36,8 +46,7 @@ def run_request(request: dict, *, timeout, stop=None, host_lock_fd=None):
     """
     started = time.monotonic()
     from .inference_worker import encode_bounded, validate_request
-    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout) or timeout <= 0):
+    if not _valid_timeout(timeout):
         raise DeadlineError('inference_deadline_invalid')
     if sys.platform not in ('linux', 'darwin'):
         raise DeadlineError('inference_deadline_unsupported')
@@ -66,8 +75,7 @@ def run_llama_call(request: dict, *, timeout, on_spawn=None):
     started = time.monotonic()
     from .inference_call_worker import valid_result, validate_call
     from .inference_worker import encode_bounded
-    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout) or timeout <= 0):
+    if not _valid_timeout(timeout):
         raise DeadlineError('inference_deadline_invalid')
     if sys.platform not in ('linux', 'darwin'):
         raise DeadlineError('inference_deadline_unsupported')
@@ -262,8 +270,7 @@ def run_bounded(callable, *, timeout, stop=None):
     stalls cannot be given a strict mathematical bound by a user-space process.
     """
     started = time.monotonic()
-    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout) or timeout <= 0):
+    if not _valid_timeout(timeout):
         raise DeadlineError('inference_deadline_invalid')
     if (sys.platform not in ('linux', 'darwin') or not hasattr(os, 'fork')
             or threading.current_thread() is not threading.main_thread()

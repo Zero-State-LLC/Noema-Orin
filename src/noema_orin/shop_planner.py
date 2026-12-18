@@ -82,17 +82,18 @@ def count_unequipped_broken_tools(canonical: dict[str, Any]) -> int:
     return broken
 
 
-# Material requirements for fleet crafting recipes (RFC-0139 / RFC-0141 §2.2).
+# Legacy material fallback for the supported fleet recipes, pinned to
+# Noema acfac76f workers/noema/src/items-catalog.0.1.json (blob 59f0c63c).
 CRAFT_RECIPE_COSTS: dict[str, dict[str, int]] = {
-    "power_cell": {"SILICA_CELL": 2},
-    "arc_welder": {"FERROUS_ORE": 3, "SILICA_CELL": 1},
-    "plasma_cutter": {"FERROUS_ORE": 3, "SILICA_CELL": 1},
+    "power_cell": {"SILICA_CELL": 1, "SALVAGE_COMPOSITE": 1},
+    "arc_welder": {"FERROUS_ORE": 2, "SILICA_CELL": 1},
+    "plasma_cutter": {"FERROUS_ORE": 2, "SALVAGE_COMPOSITE": 2},
     "chrono_lens": {"SILICA_CELL": 2, "SALVAGE_COMPOSITE": 1},
     "signal_transceiver": {"SILICA_CELL": 2, "FERROUS_ORE": 1},
     "cargo_rig": {"FERROUS_ORE": 2, "SALVAGE_COMPOSITE": 2},
-    "aegis_baffle": {"FERROUS_ORE": 2, "SALVAGE_COMPOSITE": 2},
-    "cipher_spike": {"SILICA_CELL": 2, "SALVAGE_COMPOSITE": 2},
-    "arc_lance": {"FERROUS_ORE": 3, "SILICA_CELL": 2},
+    "aegis_baffle": {"FERROUS_ORE": 2, "SILICA_CELL": 2},
+    "cipher_spike": {"SILICA_CELL": 3},
+    "arc_lance": {"FERROUS_ORE": 2, "SILICA_CELL": 2},
 }
 
 
@@ -101,6 +102,27 @@ def _can_craft_recipe(recipe_id: str, by_mat: dict[str, int]) -> bool:
     if not req:
         return False
     return all(by_mat.get(mat, 0) >= amt for mat, amt in req.items())
+
+
+def _is_craft_offer(row: dict[str, Any]) -> bool:
+    return (row.get("action"), row.get("verb"), row.get("operation")) == ("CRAFT", "COMMIT", "CRAFT")
+
+
+def _available_craft_offer(recipe_id: str, menu: list[Any]) -> dict[str, Any] | None:
+    matching = [row for row in menu if isinstance(row, dict) and row.get("recipe_id") == recipe_id
+                and "CRAFT" in (row.get("action"), row.get("operation"))]
+    if len(matching) == 1 and _is_craft_offer(matching[0]) and matching[0].get("available") is True:
+        return matching[0]
+    return None
+
+
+def _has_craft_quote(row: dict[str, Any]) -> bool:
+    cost = row.get("requires")
+    return (
+        isinstance(cost, dict)
+        and {"energy", "compute"} <= cost.keys() <= {"energy", "compute", "attention", "storage", "influence"}
+        and all(type(amount) is int and 0 < amount <= 2**53 - 1 for amount in cost.values())
+    )
 
 
 def plan_equipment_step(
@@ -121,7 +143,14 @@ def plan_equipment_step(
     repair_floor = max(10, min(50, int(knobs.get("tool_repair_floor", 25))))
     energy_floor = max(1, min(5, int(knobs.get("energy_reserve_floor", 2))))
     loadout = ROLE_LOADOUTS.get(role, ())
-    inv = [it for it in (canonical.get("inventory") or []) if isinstance(it, dict)]
+    inv = []
+    for item in canonical.get("inventory") or []:
+        if not isinstance(item, dict):
+            continue
+        wire_archetype = item.get("archetype_id")
+        if not item.get("archetype") and isinstance(wire_archetype, str) and wire_archetype:
+            item = {**item, "archetype": wire_archetype}
+        inv.append(item)
     eq = canonical.get("equipment") if isinstance(canonical.get("equipment"), dict) else {}
     res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
     loc = canonical.get("location") or {}
@@ -210,18 +239,31 @@ def plan_equipment_step(
                     return _proposal("CONTRACT_FULFILL", target_id=cid, arguments={"contract_id": cid})
 
     # 5. Custodian fabricates self loadout, power_cells, open CRAFT_ITEM contracts, or missing cohort loadouts.
-    if "CRAFT" in allowed_actions and role == "custodian" and energy >= 3 and compute >= 2 and _room_has_ready_infra(canonical, "workshop", min_condition=50):
-        lots = canonical.get("material_lots") or []
-        by_mat: dict[str, int] = {}
-        for lot in lots:
-            if isinstance(lot, dict) and lot.get("material"):
-                by_mat[str(lot["material"]).upper()] = by_mat.get(str(lot["material"]).upper(), 0) + int(lot.get("amount") or 0)
+    menu = canonical.get("affordances")
+    if "CRAFT" in allowed_actions and role == "custodian":
+        legacy_budget_ok = energy >= 3 and compute >= 2
+        if menu is None and not legacy_budget_ok:
+            return None
+
+        def can_craft(recipe_id: str) -> bool:
+            if isinstance(menu, list):
+                offer = _available_craft_offer(recipe_id, menu)
+                if offer is None:
+                    return False
+                if "requires" in offer:
+                    return recipe_id in CRAFT_RECIPE_COSTS and _has_craft_quote(offer)
+            elif menu is not None:
+                return False
+            # Current quotes already reflect the Worker's permitted station for each recipe.
+            return (legacy_budget_ok and _room_has_ready_infra(canonical, "workshop", min_condition=50)
+                    and _can_craft_recipe(recipe_id, _material_lot_totals(canonical)))
+
         carried_arches = {str(it.get("archetype") or "") for it in inv}
-        if "arc_welder" not in carried_arches and _can_craft_recipe("arc_welder", by_mat):
+        if "arc_welder" not in carried_arches and can_craft("arc_welder"):
             return _proposal("CRAFT", arguments={"recipe_id": "arc_welder"})
         battery_target = max(0, min(3, int(knobs.get("battery_reserve_target", 1))))
         cells_held = sum(1 for it in inv if it.get("archetype") == "power_cell")
-        if cells_held < battery_target and _can_craft_recipe("power_cell", by_mat):
+        if cells_held < battery_target and can_craft("power_cell"):
             return _proposal("CRAFT", arguments={"recipe_id": "power_cell"})
         # Open CRAFT_ITEM contract targets (RFC-0144 §4)
         for c in canonical.get("open_contracts") or []:
@@ -232,7 +274,7 @@ def plan_equipment_step(
                 it.get("archetype") == arch and not it.get("equipped_slot") and int(it.get("condition") or 0) >= 80
                 for it in inv
             )
-            if arch and not has_spare and _can_craft_recipe(arch, by_mat):
+            if arch and not has_spare and can_craft(arch):
                 return _proposal("CRAFT", arguments={"recipe_id": arch})
         # Fleet-aware crafting from shared/map.db observed_equipment() & observed_listings()
         if world_map is not None:
@@ -242,7 +284,7 @@ def plan_equipment_step(
                     it.get("archetype") == needed_arch and not it.get("equipped_slot") and int(it.get("condition") or 0) >= 80
                     for it in inv
                 )
-                if not has_spare and _can_craft_recipe(needed_arch, by_mat):
+                if not has_spare and can_craft(needed_arch):
                     return _proposal("CRAFT", arguments={"recipe_id": needed_arch})
 
     return None
@@ -366,9 +408,18 @@ def _material_lot_totals(canonical: dict[str, Any]) -> dict[str, int]:
 
 
 def craft_option_has_materials(opt: dict[str, Any], canonical: dict[str, Any]) -> bool:
-    """Verify regional material lots cover an advertised CRAFT recipe when lots are observed (#355 P04)."""
+    """Use an available Worker craft quote or check observed lots for legacy offers."""
     raw = opt.get("raw") if isinstance(opt.get("raw"), dict) else {}
     recipe_id = str(raw.get("recipe_id") or (opt.get("arguments") or {}).get("recipe_id") or "").strip()
+    if recipe_id and _is_craft_offer(raw) and raw.get("recipe_id") == recipe_id:
+        menu = canonical.get("affordances")
+        current = _available_craft_offer(recipe_id, menu) if isinstance(menu, list) else raw
+        if raw.get("available") is not True or current is None or current != raw:
+            return False
+        if "requires" in raw:
+            return _has_craft_quote(raw) and _has_craft_quote(current)
+    elif "requires" in raw:
+        return False
     lots = canonical.get("material_lots")
     if not recipe_id or recipe_id not in CRAFT_RECIPE_COSTS or not isinstance(lots, list):
         return True

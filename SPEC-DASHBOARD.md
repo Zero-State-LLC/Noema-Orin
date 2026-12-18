@@ -33,7 +33,7 @@ Deliver a native, pure-Python stdlib HTTP + SSE dashboard daemon (`python3 -m no
 
 - Manual in-world `ActionProposal` injection or bypassing `ClientPolicy` / `DENY_ALWAYS` / `_hidden_verbs()`.
 - Viewing, editing, or minting controller tokens or Admin JWTs.
-- Enabling or toggling `offline-spark` (`G-001`) or coupling private cognition (`ADR-0002`) to public `/watch`.
+- Enabling or toggling `offline-spark` (`G-001`) or coupling private cognition (`Noema-Specs ADR-0002`) to public `/watch`.
 
 ## v1 amendment: the operator hub (`D-128`)
 

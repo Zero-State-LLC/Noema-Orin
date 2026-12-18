@@ -157,6 +157,27 @@ def _feasibility(c: dict, options: Any, verbs: tuple[str, ...], target: str) -> 
     return sorted(reasons)[0], {}
 
 
+def ordinary_material_free_repair(options: Any, target: str) -> bool:
+    """Recognize the current Worker quote for ordinary personal repair without cargo."""
+    if not isinstance(options, list) or len(options) > MAX_ROWS:
+        return False
+    offers = [o for o in _rows(options) if o.get("target_id") == target
+              and o.get("action") in ("REPAIR", "RESTORE", "REMEDIATE")]
+    if len(offers) != 1 or offers[0].get("action") != "REPAIR" or offers[0].get("available") is False:
+        return False
+    raw = offers[0].get("raw")
+    if not isinstance(raw, dict) or raw.get("available") is not True or any(
+        raw.get(k) != value for k, value in (("action", "REPAIR"), ("verb", "COMMIT"),
+                                            ("operation", "REPAIR"), ("target_id", target))
+    ):
+        return False
+    if any(key in raw for key in ("acting_for", "office_id", "extent", "item_id", "emergency_scope_id")):
+        return False
+    costs = raw.get("requires")
+    return (isinstance(costs, dict) and costs.keys() == {"energy", "compute"}
+            and _number(costs["energy"]) == 3 and _number(costs["compute"]) == 2)
+
+
 def propose_projects(canonical: dict, role: str, traits: dict | None = None, *, options: list | None = None) -> list[dict]:
     """Return up to six stable local intentions with existing goal-kind metadata.
 
@@ -230,7 +251,8 @@ def propose_projects(canonical: dict, role: str, traits: dict | None = None, *, 
         if kind == "REPAIR_INFRA" and not blocked:
             resources = c.get("resources") if isinstance(c.get("resources"), dict) else {}
             free_storage = _number(resources.get("storage"))
-            if free_storage is None or free_storage >= STORAGE_CAPACITY:
+            if (free_storage is None or
+                    (free_storage >= STORAGE_CAPACITY and not ordinary_material_free_repair(options, target))):
                 blocked = "INSUFFICIENT_MATERIAL_EVIDENCE"
         seq = assessment["sequence"]
         if seq is None:
