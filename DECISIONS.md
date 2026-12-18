@@ -1666,5 +1666,5 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The reader starts the end early on D-142's stop rules (`used_pct` at 90 or more, or a confirmed stuck hold) and on a restart loop (`NRestarts` 2 or more in any unit). Tracebacks are counted, not acted on: some are network drops (D-159's check).
   - The scripts are in [n337-native-run-2026-12-18/](docs/evidence/n337-native-run-2026-12-18/).
 - **Why it ends itself.** D-142 caps the run at 24 h, and the session that starts it may not be there at the end. The owner approved the end restart in advance.
-- **Not automatic.** The receipt, the ADVERSARY pass and #337's closure, which needs Danny's explicit yes (D-124). The next session reads the result after the end and writes the receipt. A scheduled task for that was blocked by the session's permission mode.
-- **If the Orin reboots during the run,** the transient timers are lost and receipts stay on. The close reading finds it, and an attended session ends the run.
+- **Not automatic.** The receipt, the ADVERSARY pass and #337's closure, which needs Danny's explicit yes (D-124). The scheduled task `n337-native-run-close` on the Mac reads the result at 07:00Z on 2026-12-19 and opens the receipt PR without merging it. It changes nothing on the Orin. The session's permission mode first blocked it; the owner then approved it ("Approve the scheduled task").
+- **If the Orin reboots during the run,** the transient timers are lost and receipts stay on. The close task reports it, and an attended session ends the run.
