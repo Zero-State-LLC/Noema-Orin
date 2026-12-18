@@ -1691,4 +1691,3 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The next observation showed the change in 636 of the 744 refused harvests and repairs: stock below the amount, or condition 100. A refusal takes nothing, so someone else acted between the observation and the action (`INFERRED`).
 - **So** this is the mechanism the #355 soak recorded: a decision uses the previous command's observation, at least one cooldown old. These two roles act on the most contested things.
 - **Decided: no change now.** A refusal costs one turn and no energy or stock, and both roles spend over half their turns on WAIT. The candidate fix stays as recorded: observe again before HARVEST, REPAIR and SUPPLY. It changes behaviour and load, and for the surveyor it would change what the model sees.
-
