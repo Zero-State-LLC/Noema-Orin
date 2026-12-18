@@ -1680,3 +1680,14 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Added: the cause of each target rejection,** counted in the goal replay (`target_detail`), with `prompt_version` in its report. The next replay says why, not only that.
 - **Next, before flag 3:** a goal replay of prompt version 2 on a model, on a candidate slot, since the replay refuses the residents' server (R10). That needs a short window like T-9's, which stops the fleet. It waits until #337's native run has ended and its receipt is written. Flag 3 also needs a deploy that carries this change.
 - **Not changed:** the validator still accepts any observed world ID for `REPAIR_INFRA`, players and contracts included. Pinning narrows nothing there; it is open before flag 3.
+
+## D-176: The quartermaster's and surveyor's refusals are lost races on a stale observation; nothing changes now (2026-12-18)
+
+- **Question.** Flag 1's T-6 replay found the world refusing the quartermaster 17.5% of the time and the surveyor 7.0%, against under 1% for the other roles, with the cause open.
+- **Found** (`TELEMETRY` counts on the Orin, D-136's reading; [evidence](docs/evidence/REFUSALS-QM-SURVEYOR-2026-12-18.md)):
+  - The quartermaster: 380 treasury HARVESTs refused "Not enough stock available." (57% of its harvests), and 376 SUPPLYs refused "They are not here to receive supplies.", all chosen by its planner.
+  - The surveyor: 310 pack HARVESTs refused "Not enough stock available." (309 chosen by the model), and 54 REPAIRs refused "That is not repairable here.".
+  - Every refused action was offered as available and matched its observation: the stock covered the amount, the entity was repairable, the recipient was an offered target.
+  - The next observation showed the change in 636 of the 744 refused harvests and repairs: stock below the amount, or condition 100. A refusal takes nothing, so someone else acted between the observation and the action (`INFERRED`).
+- **So** this is the mechanism the #355 soak recorded: a decision uses the previous command's observation, at least one cooldown old. These two roles act on the most contested things.
+- **Decided: no change now.** A refusal costs one turn and no energy or stock, and both roles spend over half their turns on WAIT. The candidate fix stays as recorded: observe again before HARVEST, REPAIR and SUPPLY. It changes behaviour and load, and for the surveyor it would change what the model sees.
