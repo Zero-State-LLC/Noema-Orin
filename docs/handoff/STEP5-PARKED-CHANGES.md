@@ -31,7 +31,10 @@ The fleet's energy of 0 to 6 limits all three.
   - the `soak_outcomes report` since the last mark, read every 3 h at most so each count stays `EXACT`;
   - the refusal counts by role, verb and message, within the window;
   - m04's INSPECT count, distinct targets per cycle and repeats, within the window.
-- **A window-bounded reader is needed first.** D-176's [count.py](../evidence/refusals-2026-12-18/count.py) streams every retained turn, with no start or end. So its counts span earlier windows and other flag settings, and are not per-window evidence. Each transition row carries its write time (`ts`, `transitions.py`), but `iter_session_turns` drops it. Before step 5, add a reader that keeps only rows whose `ts` falls between a window's start and end, as its receipt gives them. Until it exists, the refusal and INSPECT cells stay empty.
+- **Keep each window separate.** D-176's [count.py](../evidence/refusals-2026-12-18/count.py) includes every retained turn. Leave the refusal and INSPECT cells empty until a reader can establish the window and its coverage.
+  - Use the UTC start and end in the receipt. Include decisions with `start <= ts < end` so a turn on a shared boundary counts once. Record both bounds and the active flags.
+  - In [transitions.py](../../src/noema_orin/transitions.py), the decision row carries `ts`. The separate outcome row has no timestamp. Join outcomes to the selected decisions by member, session and turn. The current `iter_session_turns` drops the decision time and refusal message.
+  - Use the same selected decisions for each numerator and denominator. Count missing or conflicting outcomes as unknown. If rotation or a gap prevents a complete comparison, leave that figure unavailable. Publish only aggregates and sanitized message templates.
 - **Labels.** Each figure keeps the label its report gives. Counts from different windows are not added together unless each window's flags are named beside them.
 
 ## Not measured, and why
