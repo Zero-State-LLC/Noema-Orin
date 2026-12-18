@@ -29,8 +29,9 @@ The fleet's energy of 0 to 6 limits all three.
 - **At check-in A, after the deploy's watch.** Run `soak_outcomes mark` ([CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md), step 3) so that per-role useful outcomes can be counted under D-179 from the deploy on. It writes a mark file on the Orin and changes nothing else. Keep the marks chained, as in the soak.
 - **With each window's receipt:**
   - the `soak_outcomes report` since the last mark, read every 3 h at most so each count stays `EXACT`;
-  - the refusal counts by role, verb and message ([count.py](../evidence/refusals-2026-12-18/count.py));
-  - m04's INSPECT count, distinct targets per cycle and repeats.
+  - the refusal counts by role, verb and message, within the window;
+  - m04's INSPECT count, distinct targets per cycle and repeats, within the window.
+- **A window-bounded reader is needed first.** D-176's [count.py](../evidence/refusals-2026-12-18/count.py) streams every retained turn, with no start or end. So its counts span earlier windows and other flag settings, and are not per-window evidence. Each transition row carries its write time (`ts`, `transitions.py`), but `iter_session_turns` drops it. Before step 5, add a reader that keeps only rows whose `ts` falls between a window's start and end, as its receipt gives them. Until it exists, the refusal and INSPECT cells stay empty.
 - **Labels.** Each figure keeps the label its report gives. Counts from different windows are not added together unless each window's flags are named beside them.
 
 ## Not measured, and why
