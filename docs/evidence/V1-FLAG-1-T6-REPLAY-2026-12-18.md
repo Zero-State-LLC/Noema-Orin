@@ -35,7 +35,7 @@
 | archivist | 85 | 2,266 | 2,241 | 16 (0.7%) | 0 | 9 | 0 (0.0%) |
 
 - **34,271 turns in all.**
-- **Refusals stand out for the quartermaster** (17.5%) **and the surveyor** (7.0%). Every other role is under 1%. This replay does not say why.
+- **Refusals stand out for the quartermaster** (17.5%) **and the surveyor** (7.0%). Every other role is under 1%. This replay does not say why; D-176 since does: they lose races on a stale observation ([evidence](REFUSALS-QM-SURVEYOR-2026-12-18.md)).
 - **Model-decided** is the share of turns where the model, not a rule, chose the action. It is highest for the surveyor (14.5%) and the founder (7.9%), and 0 for the speaker and the archivist.
 
 **Useful outcomes** (`OBSERVED`, from each member's last 256 canonical receipts): surveyor 21, archivist 9, custodian 8, founder 2, quartermaster 0, speaker 0.
