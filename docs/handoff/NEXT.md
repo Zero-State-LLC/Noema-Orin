@@ -16,6 +16,33 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 | 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | **Flag 1's window is closed and it stays on (D-171);** [receipt](../evidence/V1-FLAG-1-2026-12-13.md). Its T-6 replay ran on 2026-12-18 (D-173, [receipt](../evidence/V1-FLAG-1-T6-REPLAY-2026-12-18.md)). Flags 2 to 4 follow #337's native run; the T-9 window ran on 2026-12-18 (D-172) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
 | 5. Qualification inputs, then the bundle | The T-9 bake-off batch, right after flag 1's window and before #337's native run (D-153). T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows. **T-9 ran 2026-12-18 (D-172, [receipt](../evidence/T9-BAKEOFF-2026-12-18.md)): Qwen3-1.7B is the finalist.** #337's native run is next | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
+**The chain from here (D-178, agreed 2026-12-18).** The owner settled it in a grilling: "Yes, all five", "Yes, all four", "Yes, all three", "Yes, all four", "Yes, record it". A check-in is the owner's next message after the event before it. Each step below runs on this approval without asking again. If the session's permission mode blocks a restart or a new scheduled task, ask once, quoting the approval.
+1. **Check-in A, once #337's receipt PR exists** (from 07:00Z on 2026-12-19).
+   - Merge the receipt PR once every check passes. If its title says "ACTION NEEDED", stop and report instead.
+   - Run one ADVERSARY pass by a fresh-context subagent, then ask the owner one question: close #337 (D-124).
+   - Deploy `main`, so D-175 and D-177 go live: one rolling restart, then a 30-minute watch.
+   - If every unit took a turn on a new PID, with 0 restarts and only network-drop Tracebacks, start flag 2 (`$W start flag2 --apply`, [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md)). Then create its Mac close task for +24.5 h. Otherwise stop and report.
+2. **Check-in B, after flag 2's receipt PR.**
+   - Merge it once every check passes.
+   - Run the goal re-measure whether flag 2 stayed on or not: refresh the T-9 harness to `main`, then `$T9 start --runs base-fa-on --apply`.
+   - If it clears the bar and flag 2 stayed on, start flag 3 in the same check-in. Below the bar, fix the cause in source and ask before flag 3.
+3. **Check-in C, after flag 3's receipt.** If flag 3 stayed on, start flag 4.
+4. **Check-in D, after flag 4's receipt, if flag 4 stayed on.**
+   - Run the finalist's goal check: `$T9 start --runs qwen3-1.7b --apply`.
+   - If it clears the same bar, start the swap in the same check-in (`$W start swap --apply`), with a 30-minute watch.
+   - Below the bar there is no swap: `memory-power-budget` closes on flag 4's window.
+5. **After the last window's receipt.**
+   - Open the T-12 bundle PR.
+   - Write one page comparing the three parked changes.
+   - Ask the owner one question: whether to close #393, #402 and #405, and which parked change to build.
+- **The bar.** The archivist and the custodian each have 8 or more of their 15 held-out goal cases valid. No target is rejected as `id_not_offered` or `id_not_a_world_id`.
+- **Any rollback stops the chain.** The next live step goes back to the owner with its cause, though the re-measure still runs.
+- **Each window minds itself:** an hourly reader, unattended rollback and the end at +24 h ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md), "Windows that mind themselves").
+- **Parked until step 5,** none built before the owner picks:
+  - the quartermaster's credit options ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md));
+  - re-observing before contested verbs (D-176);
+  - the archivist's re-inspect rule.
+
 **Steps 1 to 3: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
 - the pre-checks;
 - turning CW-3 on in both override files;
@@ -37,8 +64,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 **The T-9 window ran on 2026-12-18 (D-172, [receipt](../evidence/T9-BAKEOFF-2026-12-18.md)).** One detached job from 04:44:25Z to 05:17:20Z, by [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md), with the harness from `main` at `7e988dd`. The residents were stopped for 33 minutes. The window closed itself with the clocks restored, and every resident took a turn after it.
 - **Qwen3-1.7B is the finalist (`INFERRED`).** It ties Qwen2.5-3B on GoalProposal validity (60 of 90 each), decodes 52% faster and kept 501 MiB more free RAM. Qwen3-4B-Instruct-2507 ties on validity but is 20% slower with 715 MiB less. Nothing is swapped now: the swap is its own window after flag 4 (D-153).
 - **Before flag 3: the archivist's and custodian's goal targets (D-175).** T-9 found them rejected under every model. Counts on the Orin then showed every case of both roles has a valid observed target, and no fact names any world ID. So the request was at fault. Prompt version 2 pins the target slots to grounded world IDs and says which slot each target kind fills and that the observation must be cited. The validator is unchanged. ([evidence](../evidence/GOAL-TARGET-GROUNDING-2026-12-18.md))
-  - **Next:** a goal replay of prompt version 2 on a model, on a candidate slot (the replay refuses :8081). That is a short window like T-9's, which stops the fleet, so it needs the owner's yes. Refresh the harness to `main`, then `$T9 start --runs base-fa-on --apply` ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md), "A subset of the runs"): 40 min at most. It waits until #337's native run has ended and its receipt is written. The report's `target_detail` names the cause of any target rejection left.
-  - **Then flag 3** needs a deploy that carries D-175 and D-177.
+  - **Next: the goal re-measure,** at check-in B of the chain above (D-178 approves it). It is a goal replay on a candidate slot, because the replay refuses :8081: `$T9 start --runs base-fa-on --apply` with the harness refreshed to `main` ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md), "A subset of the runs"). It takes 40 min at most, with the fleet stopped. The report's `target_detail` names the cause of any target rejection left.
+  - **Flag 3** needs the deploy at check-in A, which carries D-175 and D-177, and the re-measure to clear the bar.
   - **Done in source (D-177): a repair goal targets only what it can repair.** The validator accepted any observed world ID for `REPAIR_INFRA`. Counts on the Orin found the custodian's slot at 9 to 101 IDs (players, orgs, offices, contracts), of which 0 to 2 were offered REPAIR, RESTORE or REMEDIATE. Only those now validate, and only those are pinned (prompt version 3). Cases captured before it keep the old rule and get version 2's request, so the replay above still measures D-175. ([evidence](../evidence/REPAIR-GOAL-TARGETS-2026-12-18.md))
 - **Memory.** llama-server restarted with an empty prompt cache, so MemAvailable (3.21 GB at 05:22Z) will fall back to about 2.2 GB over about 15 hours ([ORIN-MEMORY-2026-12-11.md](../evidence/ORIN-MEMORY-2026-12-11.md)).
 - **The bundle.** `bakeoff-winner`, `nsight-profile` and `stall-measures` are `OBSERVED`; `memory-power-budget` waits for the swap window.
