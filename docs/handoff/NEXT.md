@@ -38,6 +38,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **The bar.** The archivist and the custodian each have 8 or more of their 15 held-out goal cases valid. No target is rejected as `id_not_offered` or `id_not_a_world_id`.
 - **Any rollback stops the chain.** The next live step goes back to the owner with its cause, though the re-measure still runs.
 - **Each window minds itself:** an hourly reader, unattended rollback and the end at +24 h ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md), "Windows that mind themselves").
+- **Staged for check-in A (2026-12-18, 09:00Z).**
+  - `main` at `cdd4643` (#621) changes `src/` only in `goal_planner.py` and `goal_replay.py` (D-175, D-177), and deletes no file.
+  - Its wheel, built offline on the Mac, is on the Orin at `~/backups/wheel-cdd4643/`: sha256 `24f732a7…bf1ba682`, package digest `ffe8dfc1…3cad1bd1`.
+  - The installed digest is still `06188142…73535aa5`, `7665f66`'s. Its wheel at `~/backups/wheel-931847b/` is the rollback.
+  - The deploy follows [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md) 2a to 2c, as the [`7665f66` receipt](../evidence/DEPLOY-7665f66-2026-12-18.md) did. Its source sync brings `scripts/v1_window.py` to `~/noema-orin-src`, where `$W` runs it. If `main` moves first, rebuild.
 - **Parked until step 5,** none built before the owner picks:
   - the quartermaster's credit options ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md));
   - re-observing before contested verbs (D-176);
@@ -81,6 +86,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **Started cleanly.** The roll reached `done` at 06:28:11Z with 7 `took a turn`. All 7 processes carry both receipt lines and flag 1, with `NRestarts` 0 and no Traceback.
 - **Reading 0 (06:29:06Z).** One receipt, `FAILED`, with none held and `used_pct` 0.001. It matches the one `survival` call in the 15-minute window, which missed its deadline (`INFERRED` from the counts). The counts had not moved at 06:33Z.
 - **Receipts match chat calls one for one (07:08:46Z).** Since the roll finished at 06:28:15Z, 12 chat calls have ended: 11 `DONE` and 1 `DEADLINE_MISSED`. The store holds 13 receipts: 11 `COMPLETED` and 2 `FAILED`, the 13th being reading 0's. None is held, and `used_pct` is 0.013. Only m01 and m06 made chat calls in that time. **Correction:** reading 0's `DONE` `turn` call did not show a gap in receipts. It ran before its unit restarted with receipts on (`INFERRED`), because that 15-minute window spanned the roll.
+- **Reading 3 (08:20:40Z).** 34 receipts: 31 `COMPLETED`, 3 `FAILED`, none held, `used_pct` 0.034. Every unit has `NRestarts` 0 and no Traceback since the marks, and the reader found no stop.
 - **The scripts** are in [n337-native-run-2026-12-18/](../evidence/n337-native-run-2026-12-18/), byte for byte as they run.
 - **After the end (from about 06:15Z on 2026-12-19):** the scheduled task `n337-native-run-close` on the Mac reads the result at 07:00Z on 2026-12-19, read-only and aggregates only. The sources are `end.log`, `readings.jsonl`, `receipts-summary`, each unit's state and each environment's count of receipt lines. It writes the receipt by the runbook and opens the PR without merging it. The owner approved it: "Approve the scheduled task". Then one ADVERSARY pass, and #337 closes only on Danny's explicit yes (D-124).
 - **If the Orin reboots during the run,** its transient timers are gone and receipts stay on. The close task finds it and titles its PR "ACTION NEEDED", and an attended session ends the run by [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md).
