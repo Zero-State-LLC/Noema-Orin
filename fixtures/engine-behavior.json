@@ -1,0 +1,129 @@
+{
+  "cases": {
+    "low_energy": {
+      "after": {
+        "SOUND": 2
+      },
+      "command": "REFINE",
+      "error": "BUDGET_EXCEEDED",
+      "holdings": null,
+      "menu": false,
+      "offered": false,
+      "ok": false,
+      "unchanged": true
+    },
+    "missing_entity": {
+      "after": {
+        "REFINED": 2,
+        "SOUND": 2
+      },
+      "command": "INSPECT",
+      "error": "INSPECT_FAILED",
+      "holdings": [
+        "equipment",
+        "inventory",
+        "lot_lines",
+        "material_lots"
+      ],
+      "ok": false,
+      "unchanged": true
+    },
+    "missing_exit": {
+      "after": {
+        "SOUND": 2
+      },
+      "command": "MOVE",
+      "error": "MOVE_REJECTED",
+      "holdings": [],
+      "ok": false,
+      "unchanged": true
+    },
+    "mixed": {
+      "after": {
+        "REFINED": 2,
+        "SOUND": 1
+      },
+      "command": "REFINE",
+      "error": "BUDGET_EXCEEDED",
+      "holdings": null,
+      "menu": false,
+      "offered": false,
+      "ok": false,
+      "unchanged": true
+    },
+    "no_compute": {
+      "after": {
+        "SOUND": 2
+      },
+      "command": "REFINE",
+      "error": "BUDGET_EXCEEDED",
+      "holdings": null,
+      "menu": false,
+      "offered": false,
+      "ok": false,
+      "unchanged": true
+    },
+    "preserve": {
+      "after": {
+        "REFINED": 4
+      },
+      "command": "REFINE",
+      "error": null,
+      "holdings": null,
+      "menu": true,
+      "offered": true,
+      "ok": true,
+      "unchanged": false
+    },
+    "refined_only": {
+      "after": {
+        "REFINED": 2
+      },
+      "command": "REFINE",
+      "error": "BUDGET_EXCEEDED",
+      "holdings": null,
+      "menu": false,
+      "offered": false,
+      "ok": false,
+      "unchanged": true
+    },
+    "sound_pair": {
+      "after": {
+        "REFINED": 1
+      },
+      "command": "REFINE",
+      "error": null,
+      "holdings": null,
+      "menu": true,
+      "offered": true,
+      "ok": true,
+      "unchanged": false
+    },
+    "trim": {
+      "after": {
+        "SOUND": 2
+      },
+      "command": "REFINE",
+      "error": "BUDGET_EXCEEDED",
+      "holdings": null,
+      "menu": false,
+      "offered": false,
+      "ok": false,
+      "unchanged": true
+    },
+    "worn": {
+      "after": {
+        "WORN": 2
+      },
+      "command": "REFINE",
+      "error": "BUDGET_EXCEEDED",
+      "holdings": null,
+      "menu": false,
+      "offered": false,
+      "ok": false,
+      "unchanged": true
+    }
+  },
+  "engine": "acfac76f5070f826e7ff382357aa92141df45321",
+  "sha256": "10b967cc6bbc7ef7c1abf5ed14fd0fdc94811e3f2794b7cfea621243c7a1841c"
+}
