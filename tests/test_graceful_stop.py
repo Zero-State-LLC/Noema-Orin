@@ -199,6 +199,64 @@ class PacedPlayTests(unittest.TestCase):
         paced.settle(incident)
         self.assertEqual((incident.stop_reason, len(incident)), (StopReason.WORLD_INCIDENT, 1))
 
+    def test_capacity_stop_leaves_only_the_real_rejected_command_in_the_report(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        from noema_client.types import ActionProposal, CommandResult, StopReason
+
+        from noema_orin.orin_adapter import OrinAdapter
+        from noema_orin.outcome_memory import MAX_PENDING, OutcomeJournal
+        from noema_orin.telemetry import rejection_summary
+
+        class RejectWaitGateway(OkGateway):
+            def send_command(self, command, arguments=None, **kwargs):
+                if command != "WAIT":
+                    return super().send_command(command, arguments, **kwargs)
+                self.commands.append(command)
+                return CommandResult(
+                    ok=False, error={"code": "FIXTURE_REFUSED"}, observation=_ok_result().observation,
+                    settled=True, http_status=409, failure=None, idempotency_key="k",
+                    request_id="r", world_status="ACTIVE",
+                )
+
+        with tempfile.TemporaryDirectory() as d:
+            client = _client(d)
+            gateway = client._gateway = RejectWaitGateway()
+            inner = OrinAdapter(base_url="http://127.0.0.1:1", model="fixture", brief="fixture")
+            journal = inner.outcome_journal = OutcomeJournal(Path(d))
+            journal.begin_session()
+            proposal = ActionProposal(action="WAIT")
+            for _ in range(MAX_PENDING - 1):
+                journal.note({"sequence": 1}, proposal)
+            paced = PacedAdapter(inner, threading.Event())
+            with patch.object(inner, "_menu", return_value=[]), \
+                    patch.object(inner, "_plan", return_value=proposal) as plan, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                report = paced.settle(client.play(max_actions=3, cooldown=0, adapter=paced, enter=False))
+
+        self.assertEqual(report.stop_reason, StopReason.NO_PROPOSAL)
+        self.assertEqual((report.attempted, report.succeeded, report.rejected), (1, 0, 1))
+        self.assertEqual(gateway.commands.count("WAIT"), 1)
+        plan.assert_called_once()
+        self.assertEqual(len(journal.rows), MAX_PENDING)
+        self.assertEqual(len(report), 1)
+        self.assertEqual(rejection_summary(report)["by_verb_code"], {"WAIT:FIXTURE_REFUSED": 1})
+
+    def test_other_adapter_abstention_retains_the_sdk_report(self):
+        from noema_client.types import StopReason
+
+        inner = Inner(lambda: None)
+        inner.last_playbook_state = "OUTCOME_JOURNAL_CAPACITY"
+        paced = PacedAdapter(inner, threading.Event())
+        with tempfile.TemporaryDirectory() as d:
+            client = _client(d)
+            report = paced.settle(client.play(max_actions=3, cooldown=0, adapter=paced, enter=False))
+        self.assertEqual(report.stop_reason, StopReason.NO_PROPOSAL)
+        self.assertEqual((report.attempted, report.succeeded, report.rejected, len(report)), (1, 0, 1, 1))
+        self.assertEqual(client._gateway.commands, ["OBSERVE"])
+
 
 @unittest.skipUnless(_HAS_CLIENT, "needs noema-client")
 class SigtermEndsTheSessionInMain(unittest.TestCase):

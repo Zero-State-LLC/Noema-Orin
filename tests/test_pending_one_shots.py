@@ -148,15 +148,17 @@ class PendingOneShotTests(unittest.TestCase):
             self.canonical, "org.fixture", self.adapter.memory, options, pending=self.journal.is_pending))
         self.assertEqual(self.facts(), [])
 
-    def test_full_journal_blocks_untracked_one_shot_but_not_repeatable_work(self):
+    def test_full_journal_stops_both_one_shot_and_repeatable_proposals(self):
         from noema_orin.outcome_memory import MAX_PENDING
 
         for _ in range(MAX_PENDING):
             self.journal.note(self.canonical, ActionProposal(action="WAIT"))
         proposal = ActionProposal(action="COMMEMORATE", target_id="scar.new", arguments={"scar_id": "scar.new"})
         self.assertTrue(self.pending(proposal))
-        self.assertEqual(self.decide(proposal).action, "WAIT")
-        self.assertFalse(self.pending(ActionProposal(action="HARVEST", target_id="entity.vault")))
+        self.assertIsNone(self.decide(proposal))
+        repeatable = ActionProposal(action="HARVEST", target_id="entity.vault")
+        self.assertFalse(self.pending(repeatable))
+        self.assertIsNone(self.decide(repeatable))
         self.assertEqual(self.facts(), [])
 
     def test_rejected_receipt_makes_one_shot_reeligible(self):

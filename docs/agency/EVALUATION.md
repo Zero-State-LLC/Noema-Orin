@@ -201,6 +201,20 @@ python3 scripts/benchmark_inference_backends.py --mode goal-replay --minds-root 
   - The open cycle 24670 waits on m04.
   - All 6 accepted RECHARGEs and all 20 accepted HARVESTs in the window came after 16:30Z, once the clock moved.
 
+## Goal-bound settled outcome accounting (T-14, #595; D-170; Spec #594)
+
+This read-only evaluator checks how much canonical outcome evidence is bound to each accepted planner goal. It complements T-9 validity replay; it does not measure model quality or a causal effect. It only reads local copies of resident mind records and returns aggregates.
+
+```bash
+PYTHONPATH=src python3 scripts/evaluate-goal-outcomes.py \
+  --minds-root /path/to/copied-minds \
+  --roles m01=founder,m02=quartermaster,m03=custodian,m04=archivist,m05=speaker,m06=surveyor
+```
+
+- **Exact identity only.** The same-session path joins accepted `goal_proposals.jsonl` `step_id` to `outcome-journal.json` rows with `goal_bound=true` and exact `goal_id`, then matches the exact receipt ID to `canonical_receipts`. After restart, a completed retained `agenda.json` `receipt_steps` entry may establish `step_id` → `evidence.evidence_id` → canonical receipt. No match by goal kind, target, time or nearby sequence is permitted. Missing or evicted history remains unknown.
+- **Settlement.** Only an accepted journal row joined to a canonical receipt counts as settled. A restart-retained evidence ID whose canonical receipt has been evicted is `unknown` and counted in `missing_canonical_receipts`; it is not called unsettled. Canonical `useful=true` requires a recognized kind. Refused, unknown, malformed, duplicate, mismatched, unsettled or right-censored records never count as useful.
+- **Denominators.** `useful_rate` is goals with at least one useful settled receipt / goals with at least one settled receipt. `useful_coverage` is goals with a useful receipt / accepted proposals; proposals without any exact receipt remain right-censored in `no_settled_receipt` and `unmatched_goals`, not silently dropped. Zero-denominator rates are `NOT_COMPUTABLE`.
+- **Input completeness and privacy.** `input_files_expected`, `input_files_present`, `missing_input_files` and `missing_mind_dirs` distinguish absent logs from valid empty logs. The evaluator refuses symlinked roots/mind paths and oversized inputs. It reports counts by validated role and goal kind only; no resident names, target IDs, rooms, prompts, facts or memories. The output is `INFERRED`, scope `OFFLINE_GOAL_OUTCOMES`, and `causal_effect.status=NOT_COMPUTABLE`. A linked receipt is evidence recorded under a goal identity, not evidence the proposal caused an outcome or outperformed deterministic refresh. Current planner activation and live usefulness remain owner-gated and NOT_COMPUTABLE.
 
 ## Skill-transfer protocol
 

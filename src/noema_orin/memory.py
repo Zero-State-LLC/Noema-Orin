@@ -7,6 +7,7 @@ contradicted facts are marked stale, never argued with.
 
 import os
 import sqlite3
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from .scope import PersistenceScope, require_scope
@@ -137,12 +138,12 @@ class Memory(_Closable):
                         (int(fact_id), str(getattr(self.embedder, "model_name", "trt")), len(vec), pack_f16(vec)),
                     )
 
-    def mark_stale(self, *, kind: str, room: str | None, keep: set[str]) -> None:
-        """Current observation wins: room facts of this kind not seen now become stale."""
+    def mark_stale(self, *, kind: str, room: str | None, keep: set[str], sequence: int) -> None:
+        """Current observation wins; sequence also versions the stale transition for incremental backup."""
         with self.db:
             for (fid, text) in self.db.execute("SELECT id, text FROM facts WHERE kind=? AND room IS ? AND stale=0", (kind, room)).fetchall():
                 if text not in keep:
-                    self.db.execute("UPDATE facts SET stale=1 WHERE id=?", (fid,))
+                    self.db.execute("UPDATE facts SET stale=1, sequence=? WHERE id=?", (sequence, fid))
 
     def recall(self, query: str, limit: int = 5) -> list[dict]:
         terms = [t for t in "".join(c if c.isalnum() else " " for c in query).split() if len(t) > 2][:12]
@@ -703,6 +704,32 @@ class WorldMap(_Closable):
         Explicit scopes isolate independently configured Controller work. The
         default scope retains historical cohort-table/dashboard compatibility.
         """
+        return self._claim_target(thread_owns_transaction=False, target_id=target_id, member=member,
+                                  action=action, current_seq=current_seq, ttl=ttl, scope=scope)
+
+    @contextmanager
+    def tentative_claim(self, target_id: str, member: str, action: str, current_seq: int, *, scope: str = ""):
+        """Keep a proposed lease only after the caller's durable admission succeeds."""
+        if self.db.in_transaction:
+            raise RuntimeError("tentative claim requires an idle WorldMap connection")
+        self.db.execute("BEGIN IMMEDIATE")
+        keep = False
+
+        def retain():
+            nonlocal keep
+            keep = True
+
+        try:
+            acquired = self._claim_target(thread_owns_transaction=True, target_id=target_id, member=member,
+                                          action=action, current_seq=current_seq, ttl=8, scope=scope)
+            yield acquired, retain
+            if keep:
+                self.db.commit()
+        finally:
+            if self.db.in_transaction:
+                self.db.rollback()
+
+    def _claim_target(self, *, thread_owns_transaction, target_id, member, action, current_seq, ttl, scope):
         tid = str(target_id or "").strip()
         mem = str(member or "").strip()
         if not tid or not mem:
@@ -716,7 +743,7 @@ class WorldMap(_Closable):
         values = (namespace, tid, mem, str(action or "").upper(), now_seq, exp_seq) if namespace else (
             tid, mem, str(action or "").upper(), now_seq, exp_seq
         )
-        with self.db:
+        with (nullcontext() if thread_owns_transaction else self.db):
             cursor = self.db.execute(
                 f"INSERT INTO {table}({columns}target_id, member, action, claimed_seq, expires_seq) "
                 f"VALUES ({','.join('?' for _ in values)}) ON CONFLICT({keys}) DO UPDATE SET "
