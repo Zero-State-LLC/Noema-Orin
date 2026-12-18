@@ -1,6 +1,6 @@
 # Next work — v1 work order and CW-3 rollout
 
-Updated 2026-12-12. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
+Updated 2026-12-18. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
 ## Next phase: the plan from the board (2026-12-09)
 
@@ -13,8 +13,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 | 1. Finish CW-3 | **Done (D-150).** The rule ran its 24 h and stays on; [after receipt](../evidence/CYCLE-WAIT-AFTER-2026-12-10.md) | #425, #422 | 2026-12-09 20:40Z (scheduled before reading) | Pre-authorized; attended only | The after receipt and a D-NNN are merged, and #425 is closed |
 | 2. Deploy `main`, then client 0.3.7 | **Done (D-152), 2026-12-11.** `main` at `f32200e` (package `b7b4ce40…`), flags off, then 0.3.7 on m01, then on the rest; [receipt](../evidence/DEPLOY-f32200e-2026-12-11.md) | #426, #437 | When the after receipt merges: the window ends 2026-12-10T23:33Z, so about 2026-12-11 00:15Z | Pre-authorized; attended only | A deploy receipt shows all eight units on the new commit and 0.3.7, with no tracebacks |
 | 3. Baseline soak | A 24 h multi-role `useful_outcomes` soak, observation only. It is also step 4's baseline | #355 | **Closed 2026-12-12T03:57:33Z** after 7 readings in `~/backups/soak-355-r2/` ([SOAK-355-2026-12-12.md](../evidence/SOAK-355-2026-12-12.md)). Five roles `AT_LEAST_ONE`; the quartermaster `ZERO` over 7 `EXACT` windows, with an observed cause. Step 3 is done, and the report is merged (#511). The first soak (01:09–03:46Z) closed with every role ZERO and EXACT | None: observation only | The soak report shows every role at 1 or more, or each zero explained by an observed cause. Counted per role with `soak_outcomes` (D-145) |
-| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | **Flag 1's window is closed and it stays on (D-171);** [receipt](../evidence/V1-FLAG-1-2026-12-13.md). Its T-6 replay is still owed. Flags 2 to 4 follow the T-9 window and #337's native run (D-153) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
-| 5. Qualification inputs, then the bundle | The T-9 bake-off batch, right after flag 1's window and before #337's native run (D-153). T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
+| 4. v1 flags, one at a time | The scheduler first, with `NOEMA_SCHED_TURN_DEADLINE_S=5`. Then local reflection, then the goal planner, then grounded speech. Each gets a 24 h window and a T-6 replay | #393 | **Flag 1's window is closed and it stays on (D-171);** [receipt](../evidence/V1-FLAG-1-2026-12-13.md). Its T-6 replay is still owed. Flags 2 to 4 follow #337's native run; the T-9 window ran on 2026-12-18 (D-172) | Approved (D-140): one flag at a time, rollback is the flag to `0` and one rolling restart | Each flag has its receipt, and its rates are no longer `NOT_COMPUTABLE` |
+| 5. Qualification inputs, then the bundle | The T-9 bake-off batch, right after flag 1's window and before #337's native run (D-153). T-13, once D-125's pause on #337 is lifted. Then T-12 assembles the v1 bundle | #402, #411, #337, #405 | Between step-4 windows. **T-9 ran 2026-12-18 (D-172, [receipt](../evidence/T9-BAKEOFF-2026-12-18.md)): Qwen3-1.7B is the finalist.** #337's native run is next | Approved (D-140): the two named T-9 downloads and one window, the D-125 lift for #337/D-124 only, #337's closure after its native run, and the finalist swap. #310's canary still waits on its own open items | `V1-HARDWARE-QUALIFICATION.md` has no `PENDING` item: each is `OBSERVED` or `NOT_COMPUTABLE` with a cause |
 
 **Steps 1 to 3: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
 - the pre-checks;
@@ -34,7 +34,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **m04.** It still INSPECTs (78% of its turns) but no longer holds the clock. #436's fix (#426) ships with step 2.
 - **Rollback.** Runbook 1e stays available at any time.
 
-**T-9's two downloads are done (2026-12-10, 23:41–23:55Z).** Both files are in `~/models/cand/` on the Orin and match their pinned sizes and sha256 (receipt on #402). Nothing has loaded them. **The window is ready to run right after flag 1's (D-168):** `scripts/t9_window.py` runs the whole batch as one detached job that always gives the residents back, within 2 h. An attended session starts it by [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md). The harness is on the Orin since 10:20Z on 2026-12-12 (`~/noema-bakeoff/harness-85e2b9d`), and its read-only `check` says `ready`; `selftest` waits for flag 1's window to end.
+**The T-9 window ran on 2026-12-18 (D-172, [receipt](../evidence/T9-BAKEOFF-2026-12-18.md)).** One detached job from 04:44:25Z to 05:17:20Z, by [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md), with the harness from `main` at `7e988dd`. The residents were stopped for 33 minutes. The window closed itself with the clocks restored, and every resident took a turn after it.
+- **Qwen3-1.7B is the finalist (`INFERRED`).** It ties Qwen2.5-3B on GoalProposal validity (60 of 90 each), decodes 52% faster and kept 501 MiB more free RAM. Qwen3-4B-Instruct-2507 ties on validity but is 20% slower with 715 MiB less. Nothing is swapped now: the swap is its own window after flag 4 (D-153).
+- **Open before flag 3: the archivist's and custodian's goal proposals are never grounded.** They scored 0 or 1 of 15 under every model, each rejection a target the cited observation or fact does not name. The cause is in the cases, the prompt or the grounding rule, not the model. Look at it read-only, with counts only, before flag 3 turns the planner on.
+- **Memory.** llama-server restarted with an empty prompt cache, so MemAvailable (3.21 GB at 05:22Z) will fall back to about 2.2 GB over about 15 hours ([ORIN-MEMORY-2026-12-11.md](../evidence/ORIN-MEMORY-2026-12-11.md)).
+- **The bundle.** `bakeoff-winner`, `nsight-profile` and `stall-measures` are `OBSERVED`; `memory-power-budget` waits for the swap window.
 
 **Step 2 is done (D-152, 2026-12-11).** `main` at `f32200e` and client 0.3.7 run on all seven Controllers, flags off and CW-3's rule on.
 - **The checks.** 0 Tracebacks and 0 restarts after the deploy roll. m01 took 16 turns in 16 minutes on 0.3.7 before the rest rolled.
@@ -162,7 +166,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
       - **The closing reading was late,** at +37.5 h (2026-12-13T18:15Z). Over its last 24 h, `turn` missed 0 of 239, `survival` missed 8 of 162 (all m01's), and Jain's index was 0.9996.
       - **Open: 20 of 39 keepalive drops have no Wi-Fi event near them.** All fell between 12:15Z and 19:07Z on 2026-12-12. They are not from the scheduler's code.
       - **Open: the T-6 replay.** It used up the Orin's memory and was stopped. `load_fleet` in `replay_eval.py` must stop holding the whole fleet's logs before anyone runs it there again.
-      - **Next:** the T-9 window, which an attended session starts.
+      - **Next:** #337's native run. The T-9 window ran on 2026-12-18 (D-172).
     - **Readings.** Scheduled tasks on the Mac took +6 h at 10:46Z (a comment on #393) and the closing reading. Stop rules: [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#flag-1-the-scheduler-with-a-5-s-turn-deadline). Each reading is saved on the Orin in `~/backups/flag1-readings/`, by `reading.sh` there (counts and aggregates only).
     - **Admission was not reading the units (D-169).** SPEC R4 wants each unit's cgroup memory; the scheduler passed none. Flag 1 is not affected, because admission never holds its two classes. The fix is in source and **must be deployed before flag 2**, in a gap between windows.
       - **Read at 16:23Z.** 135 chat calls and none held. Swap-in was at most 8.2 pages/s against AMBER's 64. No resident's unit has hit its memory limit since the roll. llama-server's `high` count is 840 and steady: **read it again at +24 h**, because any rise happened inside the window.
@@ -180,7 +184,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
       - **maint-patrol** is `cloud_first`, so its turns reach the local queue only as a fallback.
       - **m06's earlier model turns** ran in its old process, before the roll restarted it, because the flag's log marks precede the roll.
     - **Few model turns.** Most turns come from planners, so the window's `turn` sample will be small.
-- **The order after flag 1.** T-9, then #337's native run, then flag 2.
+- **The order after flag 1.** T-9 (done 2026-12-18, D-172), then #337's native run, then flag 2.
 - **The owner's router.** The owner pins its 5 GHz channel before flag 1.
 - **Unchanged or deferred.** The embed server's log stays in the journal. T-11's live export waits until after flag 4.
 - **Done.** The stalled receipt session is archived, and Noema#1160 has its follow-up.
@@ -255,7 +259,7 @@ How the merges were checked:
 
 **T-9 gate (#402), one owner approval for a batch:** every bake-off run disrupts residents. The box receipt (#391) shows MemAvailable at about 1,902 MiB with six residents and the kiosk, against the 1,536 MiB admission floor: roughly 370 MiB spare. The smallest candidate, Qwen3-1.7B Q4_K_M, is about 1.1 GB of weights alone (`INFERRED` from published file sizes), so no candidate server fits beside the residents.
 
-**The approved batch (D-140) is ready to run: [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md).** One attended window, 1 to 2 h with residents paused, in a gap between step-4 flag windows.
+**The approved batch (D-140) ran on 2026-12-18 (D-172, [receipt](../evidence/T9-BAKEOFF-2026-12-18.md)), by [T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md).** One attended window, 1 to 2 h with residents paused, in a gap between step-4 flag windows.
 - **The two downloads are pinned by commit, size and SHA-256.** Both come from unsloth, Apache-2.0:
   - `Qwen3-4B-Instruct-2507-Q4_K_M.gguf`, 2,497,281,120 bytes;
   - `Qwen3-1.7B-Q4_K_M.gguf`, 1,107,409,472 bytes.
