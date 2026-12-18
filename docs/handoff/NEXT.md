@@ -20,7 +20,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 1. **Check-in A, once #337's receipt PR exists** (from 07:00Z on 2026-12-19).
    - Merge the receipt PR once every check passes. If its title says "ACTION NEEDED", stop and report instead.
    - Run one ADVERSARY pass by a fresh-context subagent, then ask the owner one question: close #337 (D-124).
-   - Deploy `main`, so D-175 and D-177 go live: one rolling restart, then a 30-minute watch.
+   - Deploy `main`, so D-175, D-177 and D-179 go live: one rolling restart, then a 30-minute watch.
+   - After a clean watch, run `soak_outcomes mark` ([CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md), step 3) into `~/backups/step5-marks/mark-0.json`. It writes a file and changes nothing else. Step 5 counts each role's useful outcomes under D-179 from it ([STEP5-PARKED-CHANGES.md](STEP5-PARKED-CHANGES.md)).
    - If every unit took a turn on a new PID, with 0 restarts and only network-drop Tracebacks, start flag 2 (`$W start flag2 --apply`, [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md)). Then create its Mac close task for +24.5 h. Otherwise stop and report.
 2. **Check-in B, after flag 2's receipt PR.**
    - Merge it once every check passes.
@@ -38,12 +39,11 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **The bar.** The archivist and the custodian each have 8 or more of their 15 held-out goal cases valid. No target is rejected as `id_not_offered` or `id_not_a_world_id`.
 - **Any rollback stops the chain.** The next live step goes back to the owner with its cause, though the re-measure still runs.
 - **Each window minds itself:** an hourly reader, unattended rollback and the end at +24 h ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md), "Windows that mind themselves").
-- **Staged for check-in A (2026-12-18, 09:00Z).**
-  - `main` at `cdd4643` (#621) changes `src/` only in `goal_planner.py` and `goal_replay.py` (D-175, D-177), and deletes no file.
-  - Its wheel, built offline on the Mac, is on the Orin at `~/backups/wheel-cdd4643/`: sha256 `24f732a7…bf1ba682`, package digest `ffe8dfc1…3cad1bd1`.
+- **Staged for check-in A (2026-12-18, 10:47Z).**
+  - `main` at `d83c461` (#624) changes `src/` only in `goal_planner.py` and `goal_replay.py` (D-175, D-177), and in `outcome_memory.py` and `typed_memory_writers.py` (D-179). The source sync would change 44 files and delete none (dry run, 10:47Z).
+  - Its wheel, built offline on the Mac, is on the Orin at `~/backups/wheel-d83c461/`: sha256 `9c9bcbcd…ff945725`, package digest `cb82f0ec…c78e353e`, which matches the source tree. `~/backups/wheel-cdd4643/` is superseded.
   - The installed digest is still `06188142…73535aa5`, `7665f66`'s. Its wheel at `~/backups/wheel-931847b/` is the rollback.
   - The deploy follows [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md) 2a to 2c, as the [`7665f66` receipt](../evidence/DEPLOY-7665f66-2026-12-18.md) did. Its source sync brings `scripts/v1_window.py` to `~/noema-orin-src`, where `$W` runs it. If `main` moves first, rebuild.
-  - **D-179 moves `main` past `cdd4643`** (`outcome_memory.py` and `typed_memory_writers.py`). The wheel is rebuilt and re-staged after it merges; the lines above then name the new commit and digests.
 - **Parked until step 5,** none built before the owner picks:
   - the quartermaster's credit options ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md));
     - **Its isolation test, offline half, ran 2026-12-18** ([note](../evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md)). Given one affordable offer, the ordinary policy takes it, and a settled fulfilment counts once.
@@ -51,6 +51,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
     - The joined SDK and Worker run needs #4's isolated attach.
   - re-observing before contested verbs (D-176);
   - the archivist's re-inspect rule.
+
+  One page lays them side by side, with what each window must collect: [STEP5-PARKED-CHANGES.md](STEP5-PARKED-CHANGES.md).
 
 **Steps 1 to 3: the exact commands are in [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md).** That covers:
 - the pre-checks;
@@ -267,7 +269,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
    - #337 closes after its native run.
    - The T-9 finalist swap is approved.
 
-   #310's canary is authorized, but it waits on its own open items.
+   #310's canary is not covered by D-140; it waits on its own open items (see the bundle's `310-canary` row).
 
 **No spare board (owner, 2026-12-09).** #336's PSI kernel, #330's PSI-first plan, #310's "target pressure is unqualified" and the bundle's `336-psi` row all assumed one.
 - **Decided (D-144):** "Yes, replace PSI", to [NO-SPARE-BOARD-BRIEF.md](NO-SPARE-BOARD-BRIEF.md). The sampler `noema_orin.stall_measures` is built ([STALL-MEASURES.md](../agency/STALL-MEASURES.md)). It reaches the Orin with step 2's deploy. #336 is closed as not planned, #330 is re-scoped, and #310 is updated.
