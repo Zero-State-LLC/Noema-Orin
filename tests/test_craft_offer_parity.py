@@ -30,6 +30,25 @@ def args(proposal):
 
 
 class CraftOfferParityTest(unittest.TestCase):
+    def test_wire_archetype_id_counts_existing_power_cell(self):
+        c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1), affordances=[offer("power_cell")])
+        c["inventory"].append({"archetype_id": "power_cell", "item_id": "item.cell",
+                               "condition": 100})
+        self.assertIsNone(plan_equipment_step("custodian", c, allowed_actions={"CRAFT"}))
+
+    def test_wire_archetype_id_prevents_duplicate_tool(self):
+        c = context(lots(SILICA_CELL=1, FERROUS_ORE=2), carrying_welder=False,
+                    affordances=[offer("arc_welder")])
+        c["inventory"].append({"archetype_id": "arc_welder", "item_id": "item.welder",
+                               "condition": 100, "equipped_slot": "TOOL_SLOT"})
+        self.assertIsNone(plan_equipment_step("custodian", c, allowed_actions={"CRAFT"}))
+
+    def test_existing_archetype_takes_precedence_over_wire_alias(self):
+        c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1), affordances=[offer("power_cell")])
+        c["inventory"].append({"archetype": "power_cell", "archetype_id": "arc_welder",
+                               "item_id": "item.cell", "condition": 100})
+        self.assertIsNone(plan_equipment_step("custodian", c, allowed_actions={"CRAFT"}))
+
     def test_required_legacy_lots_match_current_catalogue(self):
         material = lots(SILICA_CELL=2)
         self.assertIsNone(plan_equipment_step("custodian", context(material), allowed_actions={"CRAFT"}))
