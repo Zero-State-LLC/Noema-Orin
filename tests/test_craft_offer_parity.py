@@ -30,6 +30,26 @@ def args(proposal):
 
 
 class CraftOfferParityTest(unittest.TestCase):
+    def test_generator_only_uses_current_quoted_recipe(self):
+        c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1), affordances=[offer("power_cell")])
+        c["location"]["entities"] = [{"infra_type": "generator", "condition": 100}]
+        c["resources"] = {"energy": 4, "compute": 1}
+        proposal = plan_equipment_step("custodian", c, allowed_actions={"CRAFT"})
+        self.assertIsNotNone(proposal)
+        self.assertEqual(args(proposal), {"recipe_id": "power_cell"})
+        self.assertIsNone(plan_equipment_step("custodian", c, allowed_actions=set()))
+
+    def test_generator_only_requires_an_exact_current_quote(self):
+        c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1))
+        c["location"]["entities"] = [{"infra_type": "generator", "condition": 100}]
+        valid = offer("power_cell")
+        unquoted = {k: v for k, v in valid.items() if k != "requires"}
+        for menu in (None, [unquoted], [], [offer("power_cell", available=False)], [valid, valid],
+                     [{**valid, "verb": "BUILD"}], [{**valid, "requires": {"energy": 4}}]):
+            with self.subTest(menu=menu):
+                self.assertIsNone(plan_equipment_step("custodian", {**c, "affordances": menu},
+                                                      allowed_actions={"CRAFT"}))
+
     def test_wire_archetype_id_counts_existing_power_cell(self):
         c = context(lots(SILICA_CELL=1, SALVAGE_COMPOSITE=1), affordances=[offer("power_cell")])
         c["inventory"].append({"archetype_id": "power_cell", "item_id": "item.cell",
