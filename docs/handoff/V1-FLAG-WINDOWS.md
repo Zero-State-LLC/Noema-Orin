@@ -180,6 +180,8 @@ while read -r u off; do f=$L/$u.log
 
 ## #337's native run (D-142), after flag 1's receipt
 
+**Started 2026-12-18 06:20:36Z (D-174), after `main`'s deploy.** It ends itself by 2026-12-19 06:05:36Z: an hourly reader and an end unit on the Orin apply this section's readings, stop rules and end. Their scripts are in [n337-native-run-2026-12-18/](../evidence/n337-native-run-2026-12-18/).
+
 - **What it does.** Provision the store once, then turn receipts on in both files. Then roll as above.
   ```bash
   ~/noema-players/.venv/bin/python -m noema_orin.inference_scheduler init-receipts --root ~/noema-players
@@ -212,7 +214,7 @@ while read -r u off; do f=$L/$u.log
   grep -v maint $M | while read -r u off; do tail -c +$((off+1)) $L/$u.log; done | grep -o '"reflection_route": "[a-z_]*"' | sort | uniq -c
   ```
   Also the `reflection` class in the summary.
-- **Before this flag: deploy D-169,** in a gap between windows. Reflection is the first class that admission can hold, and without D-169 the scheduler cannot see llama-server reach its memory limit.
+- **Before this flag: deploy D-169,** in a gap between windows. **Done 2026-12-18** ([receipt](../evidence/DEPLOY-7665f66-2026-12-18.md)). Reflection is the first class that admission can hold, and without D-169 the scheduler cannot see llama-server reach its memory limit.
 - **Measure admission too (bundle row `336-substitute-admission`).** Count the reflections that admission held. This prints each finished `reflection` state and reason:
   ```bash
   ~/noema-players/.venv/bin/python - <<'PY'
