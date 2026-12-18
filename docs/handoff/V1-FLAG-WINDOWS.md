@@ -11,7 +11,7 @@ This page is the exact procedure. Flag 1 has been on since 2026-12-12T04:44Z (D-
 - **One change at a time.** Each flag gets its own 24 h window. No window overlaps another, and nothing else changes during one.
 - **Order:**
   1. flag 1, the scheduler;
-  2. the T-9 window ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md));
+  2. the T-9 window ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md)): done 2026-12-18 (D-172, [receipt](../evidence/T9-BAKEOFF-2026-12-18.md));
   3. #337's native run, so its 24 h run unbroken (D-153 swapped these two; neither depends on the other);
   4. flag 2, local reflection;
   5. flag 3, the goal planner;

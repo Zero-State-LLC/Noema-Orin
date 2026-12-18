@@ -2,7 +2,7 @@
   "schema_version": 1,
   "evidence_class": "PHYSICAL_HARDWARE_QUALIFICATION",
   "bundle_status": "DRAFT",
-  "as_of": "2026-12-09",
+  "as_of": "2026-12-18",
   "work_order": "docs/handoff/V1-ARCHITECTURE-WORK-ORDER.md#6-closing-out-v1-the-physical_hardware_qualification-bundle",
   "spec": "docs/agency/v1/SPEC.md (R13)",
   "issue": 405,
@@ -24,14 +24,16 @@
       "id": "stall-measures",
       "issue": 336,
       "closes_when": "Named stall measures (D-144) qualified on the target against call latency; this replaces PSI, which stock R39.2.2 lacks and no spare board can qualify.",
-      "status": "PENDING",
+      "status": "OBSERVED",
       "evidence": [
         "docs/agency/STALL-MEASURES.md",
         "docs/handoff/NO-SPARE-BOARD-BRIEF.md",
         "docs/evidence/V1-FLAG-1-2026-12-13.md",
-        "docs/evidence/v1-flag-1-2026-12-13.json"
+        "docs/evidence/v1-flag-1-2026-12-13.json",
+        "docs/evidence/T9-BAKEOFF-2026-12-18.md",
+        "docs/evidence/t9-bakeoff-2026-12-18.json"
       ],
-      "next": "Flag 1's half is done (D-171): 401 chat calls measured, every Spearman at most 0.26. Still needed: the T-9 window (the sampler beside tegrastats). Each measure keeps its own name; none is PSI."
+      "observed": "Flag 1's half (D-171): 401 chat calls measured, every Spearman at most 0.26. The T-9 half (D-172): the sampler ran beside tegrastats in 5 of 6 runs; run-queue wait stayed under 0.25 and direct reclaim was rare while models loaded and served. The nsys run has no samples. Each measure keeps its own name; none is PSI."
     },
     {
       "id": "336-substitute-admission",
@@ -89,20 +91,27 @@
       "id": "bakeoff-winner",
       "issue": 402,
       "closes_when": "A bake-off winner receipt.",
-      "status": "PENDING",
+      "status": "OBSERVED",
       "evidence": [
-        "docs/agency/EVALUATION.md"
+        "docs/agency/EVALUATION.md",
+        "docs/evidence/T9-BAKEOFF-2026-12-18.md",
+        "docs/evidence/t9-bakeoff-2026-12-18.json"
       ],
-      "next": "Approved (D-140, step 4). Ready to run: docs/handoff/T9-BAKEOFF-WINDOW.md pins the two Q4_K_M downloads (unsloth, by commit, size and SHA-256) and lists every command for one 1 to 2 h window with residents paused, in a gap between flag windows. The harness, including --mode goal-replay (D-138), is merged."
+      "next": "The finalist swap (D-140) is its own 24 h window after flag 4, with all four flags on (D-153); rollback to Qwen2.5-3B.",
+      "observed": "T-9 window 2026-12-18 (D-172): Qwen3-1.7B is the finalist. It ties Qwen2.5-3B on GoalProposal validity (60/90 each), decodes 52% faster (23.50 against 15.49 tok/s) and kept 501 MiB more free RAM. Qwen3-4B-Instruct-2507 ties on validity (61/90) but is 20% slower with 715 MiB less, so it is not a finalist."
     },
     {
       "id": "nsight-profile",
       "issue": 402,
       "closes_when": "An Nsight Systems profile.",
-      "status": "PENDING",
-      "evidence": [],
-      "observed": "nsys is installed on the Orin: /opt/nvidia/nsight-systems holds 2025.6.3, 2026.3.1 and 2026.5.1, and `nsys --version` reports 2026.5.1 (OBSERVED 2026-12-09).",
-      "next": "Approved (D-140, step 4). Its command is written in docs/handoff/T9-BAKEOFF-WINDOW.md, step 5: one nsys profile of the current model with the resident flags, ended by --duration, inside the T-9 window. Only the nsys stats CSVs leave the Orin."
+      "status": "OBSERVED",
+      "evidence": [
+        "docs/evidence/T9-BAKEOFF-2026-12-18.md",
+        "docs/evidence/t9-bakeoff-2026-12-18.json",
+        "docs/evidence/t9-bakeoff-2026-12-18/base-nsys_cuda_gpu_kern_sum.csv",
+        "docs/evidence/t9-bakeoff-2026-12-18/base-nsys_cuda_api_sum.csv"
+      ],
+      "observed": "One 300 s nsys 2026.5.1 profile of Qwen2.5-3B with the resident flags, in the T-9 window (2026-12-18): 2.55 s of GPU kernel time, Q4_K matrix kernels 70.9% and Q6_K 16.8%, flash attention 2.6%; cudaStreamSynchronize 86.2% of CUDA API time."
     },
     {
       "id": "memory-power-budget",
@@ -111,9 +120,11 @@
       "status": "PENDING",
       "evidence": [
         "docs/evidence/BOX-VERIFICATION-2026-12-08.md",
-        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"
+        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md",
+        "docs/evidence/T9-BAKEOFF-2026-12-18.md",
+        "docs/evidence/t9-bakeoff-2026-12-18.json"
       ],
-      "next": "Approved (D-140, step 6): the finalist moves onto the resident server in its own window, with rollback to Qwen2.5-3B. The cited receipts hold today's baseline only: MemAvailable about 1,902 MiB against the 1,536 MiB floor, MAXN_SUPER, VDD_IN 8.76 W."
+      "next": "The finalist swap window (D-140, D-153) runs Qwen3-1.7B on the resident server with all six residents: that is the budget. The T-9 window (2026-12-18) gives each model's min free RAM and peak VDD_IN with the residents stopped: Qwen2.5-3B 2,321 MiB and 20.3 W, Qwen3-1.7B 2,822 MiB and 20.4 W, Qwen3-4B 1,606 MiB and 20.1 W, each with its goal replay."
     },
     {
       "id": "scheduler-fairness",

@@ -1623,3 +1623,13 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **The T-6 replay has no result.** It took 9.5 GB of RAM and swap on the residents' board, and the reading task stopped it after 11.7 minutes. No unit restarted or missed a deadline. The replay must not run on the Orin again until its loader stops holding the whole fleet's logs in memory.
 - **The bundle.** `scheduler-fairness` is `OBSERVED`. `stall-measures` stays `PENDING` until the T-9 window, and `336-substitute-admission` until flag 2.
 - **Next, in V1-FLAG-WINDOWS.md's order.** The T-9 window ([T9-BAKEOFF-WINDOW.md](docs/handoff/T9-BAKEOFF-WINDOW.md)), which an attended session starts. Then #337's native run, then flag 2, with D-169 deployed before it.
+
+## D-172: The T-9 window ran; Qwen3-1.7B is the finalist, and nothing is swapped now (2026-12-18)
+
+- **The window.** It ran as D-140 approved and T9-BAKEOFF-WINDOW.md wrote: one detached job, 2026-12-18T04:44:25Z to 05:17:20Z, with the residents stopped for 33 minutes. It closed itself with the clocks restored and every unit back, and every resident took a turn after it. Evidence: [T9-BAKEOFF-2026-12-18.md](docs/evidence/T9-BAKEOFF-2026-12-18.md).
+- **The finalist, by the runbook's rule (`INFERRED`).** Qwen3-1.7B ties Qwen2.5-3B on GoalProposal validity, 60 of 90 cases each. It decodes 52% faster (23.50 against 15.49 tok/s) and kept 501 MiB more free RAM. Qwen3-4B-Instruct-2507 ties too (61 of 90), but decodes 20% slower and kept 715 MiB less, so it is not a finalist.
+- **What happens next for the model.** Nothing now. The swap is approved (D-140) and is its own 24 h window after flag 4, with all four flags on (D-153). Its rollback is Qwen2.5-3B.
+- **Found: two roles' goal proposals are never grounded.** The archivist and custodian scored 0 or 1 of 15 under every model, every rejection a target the cited observation or fact does not name. The same for every model, so the cause is in the cases, the prompt or the rule. It needs a look before flag 3 turns the planner on.
+- **Measured, no change.** `-fa on` beats `-fa off` slightly, and the resident's `-fa auto` with a `q8_0` V cache most likely resolves to on. `jetson_clocks` raised decode 19% for 17% more power and the same energy per useful outcome; it stays a measurement.
+- **The bundle.** `bakeoff-winner`, `nsight-profile` and `stall-measures` are `OBSERVED`. `memory-power-budget` stays `PENDING` until the swap window, which runs the finalist with the residents.
+- **Next, in V1-FLAG-WINDOWS.md's order.** #337's native run, then flag 2, with D-169 deployed in a gap before flag 2.

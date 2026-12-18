@@ -5,7 +5,7 @@ The owner approved this batch on 2026-12-09 (D-140, step 4): "Yes, approve all s
 - **How long.** 2 h at most, with residents paused.
 - **Abort rule.** If any step fails, or 2 h pass, the window closes itself.
 
-The downloads are done (2026-12-10). The window itself has not run yet.
+The downloads are done (2026-12-10). **The window ran on 2026-12-18, 04:44:25Z to 05:17:20Z** ([receipt](../evidence/T9-BAKEOFF-2026-12-18.md), D-172). Qwen3-1.7B is the finalist.
 
 ## One detached job owns the window (D-168)
 
