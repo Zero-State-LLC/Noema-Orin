@@ -1,7 +1,7 @@
 # v1 hardware qualification bundle (T-12, #405)
 
 - **Bundle status:** `DRAFT`
-- **As of:** 2026-12-18, after D-172. This is the skeleton, with today's statuses; it is not the bundle. It becomes the bundle when no item is `PENDING`.
+- **As of:** 2026-12-18, after D-180. This is the skeleton, with today's statuses; it is not the bundle. It becomes the bundle when no item is `PENDING`.
 - **Evidence class:** `PHYSICAL_HARDWARE_QUALIFICATION` (ADR-015).
 - **Receipt:** [v1-hardware-qualification.json](v1-hardware-qualification.json). `tests/test_t12_qualification_bundle.py` keeps this table and the receipt in step.
 - **Requirement:** v1 SPEC R13 and [work order §6](../handoff/V1-ARCHITECTURE-WORK-ORDER.md).
@@ -26,7 +26,7 @@
 | `337-receipts` | #337 | A native run on the #333 single-hold fixture, with durable `COMPLETED` receipts and one ADVERSARY pass, plus Danny's explicit yes (D-124) | `PENDING` | **Approved** (D-140, steps 1 and 6). T-13 is done in source (D-141), behind `NOEMA_SCHED_RECEIPTS`, which is off. The native run's limit is approved (D-142): 100,000 rows, no pruning, 24 h at most, after the scheduler flag. #337 closes after that run and one ADVERSARY pass. **Running since 2026-12-18 06:20:36Z (D-174);** it ends itself by 2026-12-19 06:05:36Z. **Evidence so far.** [2026-12-06 §3](PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md) holds the non-resident harness checks only |
 | `194-stage1-and-packet` | #194 | The Stage 1 report (D-121) and the Stage 2 decision packet | `OBSERVED` | [Stage 1 report](CONSEQUENCE-STAGE1-2026-12-08.md) and [Stage 2 packet](CONSEQUENCE-STAGE2-PACKET-2026-12-08.md), both with the D-137 correction. They keep their own labels |
 | `194-stage2-decision` | #194 | The Stage 2 decision | `OBSERVED` | **Decided** (D-140): the owner took the [packet](CONSEQUENCE-STAGE2-PACKET-2026-12-08.md)'s recommendation, no veto now. Training on the stripped export (R12) stays undecided |
-| `310-canary` | #310 | One bounded single-resident canary (m03 recommended), with at least 3 eligible closed sessions reviewed | `PENDING` | **Not approved.** D-140 lists it under "Not covered". **What is done:** all five of #310's source items are in `main` (the deadline, host-wide admission, the composed observation, the manifest validator and private telemetry), but the live command still refuses with exit 4 (`players.py`), as #310 asks. **What is open:** an independent re-run of #339 and #340's lab results, which does not exist ([single-hold proof](../agency/rollout/native-cpu-review/SINGLE-HOLD-PROOF.md)); the cancellation-contract review, for which no document exists yet; and an inactive canary manifest, of which there is only the validator (`rollout_manifest.py`). Then the owner's approval for the canary itself (2026-12-18 audit) |
+| `310-canary` | #310 | One bounded single-resident canary (m03 recommended), with at least 3 eligible closed sessions reviewed | `OWNER_GATED` | **Owner-gated (D-180).** The gate is the owner's approval of the canary itself. Before it can be asked: an independent re-run of #339 and #340 (none exists, [single-hold proof](../agency/rollout/native-cpu-review/SINGLE-HOLD-PROOF.md)), the cancellation-contract review (no document yet), an inactive canary manifest pinned to the installed client (only the validator, `rollout_manifest.py`, exists), and the real preflight on the Orin. All five of #310's source items are in `main`, and the live command still refuses with exit 4 (`players.py`), as #310 asks. #310 stays open |
 | `bakeoff-winner` | #402 | A bake-off winner receipt | `OBSERVED` | **Qwen3-1.7B is the finalist (D-172, [T-9 receipt](T9-BAKEOFF-2026-12-18.md)).** The window ran on 2026-12-18 from 04:44:25Z to 05:17:20Z, by [T9-BAKEOFF-WINDOW.md](../handoff/T9-BAKEOFF-WINDOW.md). It ties Qwen2.5-3B on GoalProposal validity (60 of 90 each), decodes 52% faster and kept 501 MiB more free RAM. Qwen3-4B-Instruct-2507 ties on validity (61 of 90) but is 20% slower with 715 MiB less. The goal replay is `INFERRED` (D-138; [EVALUATION.md](../agency/EVALUATION.md)). **Next.** The swap is its own 24 h window after flag 4 (D-140, D-153) |
 | `nsight-profile` | #402 | An Nsight Systems profile | `OBSERVED` | **One 300 s profile** of Qwen2.5-3B with the resident flags, with `nsys` 2026.5.1, in the T-9 window on 2026-12-18 ([T-9 receipt](T9-BAKEOFF-2026-12-18.md); [CSVs](t9-bakeoff-2026-12-18/)). Q4_K matrix kernels took 70.9% of 2.55 s of GPU kernel time and Q6_K 16.8%; `cudaStreamSynchronize` took 86.2% of CUDA API time. Only the `nsys stats` CSVs left the Orin |
 | `memory-power-budget` | #402 | A memory and power budget receipt | `PENDING` | **Approved** (D-140, step 6). The finalist, Qwen3-1.7B (D-172), moves onto the resident server in its own window with all six residents, with rollback to Qwen2.5-3B. That window is the budget. **Per model, residents stopped (T-9, 2026-12-18).** Min free RAM and peak VDD_IN with each goal replay: Qwen2.5-3B 2,321 MiB and 20.3 W, Qwen3-1.7B 2,822 MiB and 20.4 W, Qwen3-4B 1,606 MiB and 20.1 W ([T-9 receipt](T9-BAKEOFF-2026-12-18.md)). **Baseline.** MemAvailable about 1,902 MiB against the 1,536 MiB floor, with MAXN_SUPER ([2026-12-08](BOX-VERIFICATION-2026-12-08.md)); VDD_IN 8.76 W ([2026-12-06](PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md)) |
@@ -34,15 +34,15 @@
 
 ## Today's count
 
-- **Four `PENDING`.** Three were approved by the owner on 2026-12-09 (D-140) and wait for their turn in NEXT.md's order: `337-receipts` at #337's native run, `336-substitute-admission` at flag 2, and `memory-power-budget` at the finalist swap. #310's canary is not approved (D-140, "Not covered") and waits on its own open items; the owner decides at step 5 whether it is worked toward or the row becomes `OWNER_GATED`.
+- **Three `PENDING`,** approved by the owner on 2026-12-09 (D-140). Each waits for its turn in NEXT.md's order: `337-receipts` at #337's native run, `336-substitute-admission` at flag 2, and `memory-power-budget` at the finalist swap.
 - **No `NOT_COMPUTABLE`.** PSI's row was replaced by `stall-measures` (D-144).
 - **Seven `OBSERVED`:** the #355 soak (2026-12-12), the #194 reports, #194's Stage 2 decision, scheduler fairness (2026-12-13), and the stall measures, the bake-off winner and the Nsight profile (2026-12-18).
-- **No `OWNER_GATED`.**
+- **One `OWNER_GATED`:** `310-canary` (D-180). The bundle completes without a live canary and does not claim one.
 
 ## The owner's asks
 
 All seven asks were answered on 2026-12-09: "Yes, approve all seven" (D-140). What stays open is evidence, not approval:
 
-- **#310's prerequisites.**
+- **#310's canary. Decided (D-180):** "Mark it OWNER_GATED". It is not in D-178's chain and waits for a separate owner approval, after its own open items.
 - **PSI without a spare board. Decided (D-144):** "Yes, replace PSI". The row is now `stall-measures`, qualified on the target.
 - **The receipts themselves.** Each arrives in NEXT.md's order: the soak, then the flags one at a time, then T-9 in a gap, then the finalist swap.
