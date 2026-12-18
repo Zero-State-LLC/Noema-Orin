@@ -1610,3 +1610,16 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Claim boundary.** Exact linked canonical useful receipts are observed records under that goal identity, not proof the goal caused the outcome or improved on deterministic refresh. Offline report is `INFERRED`, causal effect is `NOT_COMPUTABLE`. A live/crossover canary, flag activation, Orin attach, model call, runtime behavior change, deployment and production action are not authorized by this decision.
 - **Implementation boundary.** No changes to GoalPlanner prompts/validation, agenda selection, world actions, receipt classification, canonical contracts, resident identity or runtime flags. Preserve existing T-9/T-7/T-6 behavior. Any missing identity invariant must remain NOT_COMPUTABLE and become a separately reviewed contract proposal.
 - **Source.** Noema generation objective, T-9 #402, Spec #594, T-14 #595; current Orin main `c8e66070d279b8312450bc0a7699542cfef633c5`.
+
+## D-171: Flag 1's 24 h window: no rollback rule fired, and the scheduler stays on (2026-12-13)
+
+- **The verdict.** Flag 1 stays on (D-140). Evidence: [V1-FLAG-1-2026-12-13.md](docs/evidence/V1-FLAG-1-2026-12-13.md).
+- **The closing reading was late:** +37.5 h (2026-12-13T18:15Z), not +24 h. Nothing else changed on the units in between.
+- **What it rests on (`TELEMETRY`).**
+  - Over the last 24 h, `turn` finished 239 calls and missed 0. `survival` finished 162 and missed 8 (0.049), all m01's, under that class's default 2 s deadline.
+  - Jain's index is 0.9996 over 5 members, under light load.
+  - Every unit is active with `NRestarts` 0. No Traceback has a scheduler frame, and no reading found a call running.
+- **The drops.** There were 39 keepalive drops (1011). 19 match a Wi-Fi event and 20 do not, and their cause is not known. They are not from the flag's code path, so the stop rule does not apply. The soak logged 46 in 24 h with the flag off.
+- **The T-6 replay has no result.** It took 9.5 GB of RAM and swap on the residents' board, and the reading task stopped it after 11.7 minutes. No unit restarted or missed a deadline. The replay must not run on the Orin again until its loader stops holding the whole fleet's logs in memory.
+- **The bundle.** `scheduler-fairness` is `OBSERVED`. `stall-measures` stays `PENDING` until the T-9 window, and `336-substitute-admission` until flag 2.
+- **Next, in V1-FLAG-WINDOWS.md's order.** The T-9 window ([T9-BAKEOFF-WINDOW.md](docs/handoff/T9-BAKEOFF-WINDOW.md)), which an attended session starts. Then #337's native run, then flag 2, with D-169 deployed before it.
