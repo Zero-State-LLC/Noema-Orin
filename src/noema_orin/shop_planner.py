@@ -143,7 +143,14 @@ def plan_equipment_step(
     repair_floor = max(10, min(50, int(knobs.get("tool_repair_floor", 25))))
     energy_floor = max(1, min(5, int(knobs.get("energy_reserve_floor", 2))))
     loadout = ROLE_LOADOUTS.get(role, ())
-    inv = [it for it in (canonical.get("inventory") or []) if isinstance(it, dict)]
+    inv = []
+    for item in canonical.get("inventory") or []:
+        if not isinstance(item, dict):
+            continue
+        wire_archetype = item.get("archetype_id")
+        if not item.get("archetype") and isinstance(wire_archetype, str) and wire_archetype:
+            item = {**item, "archetype": wire_archetype}
+        inv.append(item)
     eq = canonical.get("equipment") if isinstance(canonical.get("equipment"), dict) else {}
     res = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
     loc = canonical.get("location") or {}
