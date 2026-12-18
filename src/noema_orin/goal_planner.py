@@ -50,7 +50,9 @@ from .reason_codes import MEANINGS, REASON_CODES
 
 FLAG = "NOEMA_GOAL_PLANNER"
 CATALOG_VERSION = 1
-PROMPT_VERSION = 2  # 2: target slots pinned to grounded world IDs, slot and observation-cite guidance (D-175)
+PROMPT_VERSION = 3  # 2: target slots pinned to grounded world IDs, slot and observation-cite guidance (D-175)
+# 3: an entity slot holds only targets its goal's verbs are offered for, and an entity goal with no target leaves
+#    the goal menu (D-177). A case captured before D-177 records no offered targets and gets version 2's request.
 GOAL_TOKENS = 400  # the R3 `goal` class cap
 MAX_FACTS = 12
 FACT_MAX_AGE_SEQS = 160  # four step TTLs: older facts no longer ground a new goal
@@ -66,7 +68,7 @@ BOUNDARY_LOG_MAX_BYTES = 1024 * 1024
 CASE_VERSION = 1
 TARGET_FAILURES = (
     "no_target", "room_goal_target_in_id", "entity_goal_target_in_room", "entity_room_missing",
-    "id_not_a_world_id", "id_observed_not_cited", "id_in_uncited_fact", "id_not_offered",
+    "id_not_a_world_id", "id_observed_not_cited", "id_in_uncited_fact", "id_not_offered", "id_no_goal_affordance",
     "room_not_a_world_id", "room_observed_not_cited", "room_in_uncited_fact", "room_not_offered", "other",
 )
 RULES = ("shape", "unknown_goal", "role_not_allowed", "missing_target", "unknown_target", "unknown_step",
@@ -76,6 +78,9 @@ RULES = ("shape", "unknown_goal", "role_not_allowed", "missing_target", "unknown
 GOAL_TARGETS = {"REPAIR_INFRA": "entity", "INSPECT_SCAR": "room"}
 FIXED_ROOMS = {"CRAFT_FOR_FLEET": "room.civic-exchange", "POST_CONTRACT": "room.civic-exchange",
                "HERALD_DIGEST": "room.civic-exchange"}
+# D-177: an entity goal's observed target must be one an affordance with one of these verbs is offered for. They are
+# the verbs refresh() (via shared_work) and propose_projects bind the goal through: never a contract, a player or a room.
+TARGET_VERBS = {"REPAIR_INFRA": frozenset({"REPAIR", "RESTORE", "REMEDIATE"})}
 
 # Playbook state IDs, the steps a proposal may name. A test keeps these equal to the playbook sources.
 COMMON_STEPS = (
@@ -170,6 +175,24 @@ def observed_ids(canonical: Mapping | None) -> set[str]:
     return {i for i in ids if isinstance(i, str) and i}
 
 
+def offered_targets(canonical: Mapping | None, goals: Iterable[str]) -> dict[str, list[str]] | None:
+    """For each entity goal, the IDs the observation offers one of its `TARGET_VERBS` for, available or not (D-177).
+
+    None when the observation carries no affordances, so it cannot say. The engine offers REPAIR on exactly the
+    entities it would repair.
+    """
+    affordances = (canonical or {}).get("affordances")
+    if not isinstance(affordances, list):
+        return None
+    out = {}
+    for goal in goals:
+        verbs = TARGET_VERBS.get(goal, frozenset())
+        out[goal] = sorted({a["target_id"] for a in affordances
+                            if isinstance(a, dict) and str(a.get("action") or "").upper() in verbs
+                            and isinstance(a.get("target_id"), str) and a["target_id"]})
+    return out
+
+
 def goal_schema(goal_ids: Iterable[str], step_ids: Iterable[str], cite_ids: Iterable[str], *,
                 target_ids: Iterable[str] | None = None, target_rooms: Iterable[str] | None = None) -> dict:
     """The response_format. Goals, steps, cites and reason codes are pinned enums, so local decoding can't invent one.
@@ -223,8 +246,12 @@ def validate(
     agenda_steps: Iterable[AgendaStep] = (),
     is_pending: Callable[[str, str | None], bool] | None = None,
     default_rooms: Mapping[str, str] | None = None,
+    goal_targets: Mapping[str, Iterable[str]] | None = None,
 ) -> tuple[GoalProposal | None, str | None]:
-    """Return (proposal, None) or (None, the first rule it breaks). Rules are checked in `RULES`-like order."""
+    """Return (proposal, None) or (None, the first rule it breaks). Rules are checked in `RULES`-like order.
+
+    `goal_targets` is what `offered_targets` read from the observation; when None, it is read from `canonical`.
+    """
     # Extra keys are ignored and never kept, as for T-4 turn choices (cloud_first replies are free text).
     if (not isinstance(raw, dict) or not raw or not isinstance(raw.get("goal_id"), str)
             or not _strs(raw.get("steps"), MAX_STEPS) or not _strs(raw.get("cites"), MAX_CITES)
@@ -268,6 +295,9 @@ def validate(
             return None, "missing_target"
         if not grounded(want_id) or (want_room is not None and (not isinstance(want_room, str) or not grounded(want_room))):
             return None, "unknown_target"
+        offered = goal_targets if goal_targets is not None else offered_targets(canonical, [goal])
+        if offered is not None and want_id in observed_ids(canonical) and want_id not in set(offered.get(goal) or ()):
+            return None, "unknown_target"  # observed, but nothing that completes this goal is offered for it (D-177)
         room_now = ((canonical or {}).get("location") or {}).get("room_id")
         target_id = want_id
         target_room = want_room or (room_now if want_id in here else None)
@@ -350,6 +380,7 @@ def boundary_case(adapter: Any, canonical: Mapping, manager: Any, *, role: str, 
              if isinstance(f.seq, int) and seq - f.seq <= FACT_MAX_AGE_SEQS]
     loc = (canonical or {}).get("location") or {}
     ids = sorted(observed_ids(canonical))
+    offered = offered_targets(canonical, [goal for goal, spec in sorted(cat.items()) if spec.target == "entity"])
     held: list[list[str]] = []
     check = _journal_check(getattr(adapter, "outcome_journal", None), canonical, cat) if pending else None
     if check is not None:
@@ -366,7 +397,8 @@ def boundary_case(adapter: Any, canonical: Mapping, manager: Any, *, role: str, 
         "session": session if isinstance(session, str) else None,
         "facts": [{"id": f.id, "seq": f.seq, "text": f.text} for f in facts],
         "observation": {"id": observation_cite(canonical), "room": loc.get("room_id"), "ids": ids,
-                        "resources": _plain((canonical or {}).get("resources") or {})},
+                        "resources": _plain((canonical or {}).get("resources") or {}),
+                        **({} if offered is None else {"goal_targets": offered})},
         "agenda": [{"goal_id": s.goal_kind, "room": s.target_room, "target": s.target_id, "status": s.status}
                    for s in manager.steps if s.status in _UNFINISHED],
         "outcomes": [{"goal_id": s.goal_kind, "status": s.status, "reason": s.blocked_reason}
@@ -397,27 +429,37 @@ def planner_prompt(case: Mapping[str, Any]) -> tuple[str, str, dict]:
                         "resources": obs.get("resources") or {}},
         "steps": list(steps),
     }, sort_keys=True, default=str)
-    pin = {}
+    pin, goals = {}, list(cat)
     if any(spec.target for spec in cat.values()):
         ids, rooms = target_candidates(case)
         pin = {"target_ids": ids, "target_rooms": rooms}
-    return SYSTEM, user, goal_schema(list(cat), steps, cite_ids, **pin)
+        if not ids:  # no entity goal can validate without a target (D-177)
+            goals = [goal for goal in goals if cat[goal].target != "entity"] or goals
+    return SYSTEM, user, goal_schema(goals, steps, cite_ids, **pin)
 
 
 def target_candidates(case: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     """(entity IDs, room IDs) a target could be grounded in: world IDs the observation or an offered fact names.
 
     Pinning the target slots to these only stops a model inventing an ID. The validator still decides, and an
-    observed target still needs the observation's cite.
+    observed target still needs the observation's cite. When the case records what each entity goal is offered
+    (D-177), an observed entity ID is a candidate only if one of them is offered it.
     """
     obs = case.get("observation") or {}
-    found = {v for v in obs.get("ids") or [] if isinstance(v, str)}
+    observed = {v for v in obs.get("ids") or [] if isinstance(v, str)}
+    found = set(observed)
     if isinstance(obs.get("room"), str):
         found.add(obs["room"])
     for fact in case.get("facts") or []:
         found |= grounding_candidates(str(fact.get("text") or ""))
     world = sorted(v for v in found if _WORLD_ID.fullmatch(v) and not v.endswith("."))  # no sentence full stop
-    return [v for v in world if not v.startswith("room.")], [v for v in world if v.startswith("room.")]
+    ids, rooms = [v for v in world if not v.startswith("room.")], [v for v in world if v.startswith("room.")]
+    offered = obs.get("goal_targets")
+    if isinstance(offered, dict):
+        goals = [goal for goal, spec in catalog(str(case.get("role"))).items() if spec.target == "entity"]
+        work = {t for goal in goals for t in offered.get(goal) or () if isinstance(t, str)}
+        ids = [v for v in ids if v in work or v not in observed]
+    return ids, rooms
 
 
 def validate_case(raw: object, case: Mapping[str, Any]) -> tuple[GoalProposal | None, str | None]:
@@ -432,9 +474,11 @@ def validate_case(raw: object, case: Mapping[str, Any]) -> tuple[GoalProposal | 
     agenda = [types.SimpleNamespace(status=s.get("status"), goal_kind=s.get("goal_id"), target_room=s.get("room"),
                                     target_id=s.get("target")) for s in case.get("agenda") or []]
     held = {(g, t) for g, t in case.get("pending") or []}
+    offered = obs.get("goal_targets")
     return validate(raw, role=case["role"], facts=facts, current_seq=int(case["seq"]), canonical=canonical,
                     agenda_steps=agenda, is_pending=lambda goal, target: (goal, target) in held,
-                    default_rooms=case.get("default_rooms") or {})
+                    default_rooms=case.get("default_rooms") or {},
+                    goal_targets=offered if isinstance(offered, dict) else None)
 
 
 def target_failure(raw: object, case: Mapping[str, Any]) -> str | None:
@@ -477,9 +521,13 @@ def target_failure(raw: object, case: Mapping[str, Any]) -> str | None:
         return "entity_goal_target_in_room" if room_at is not None else "no_target"
     if id_at != "ok":
         return f"id_{id_at}"
-    if room_at is None:
-        return "entity_room_missing"
-    return "other" if room_at == "ok" else f"room_{room_at}"
+    if room_at not in (None, "ok"):
+        return f"room_{room_at}"
+    offered = obs.get("goal_targets")
+    if (isinstance(offered, dict) and target.get("id") in set(obs.get("ids") or [])
+            and target.get("id") not in set(offered.get(raw.get("goal_id")) or ())):
+        return "id_no_goal_affordance"
+    return "entity_room_missing" if room_at is None else "other"
 
 
 def _append_bounded(path: Path, row: dict, max_bytes: int) -> None:

@@ -167,6 +167,9 @@ def evaluate_goal_replay(
         if over := found - sum(map(len, eligible.values())):
             skipped["max_cases"] = over
     scored = sum(map(len, eligible.values()))
+    # Cases captured before D-177 record no offered targets: they keep the old rule and get version 2's request.
+    with_targets = sum(isinstance((case.get("observation") or {}).get("goal_targets"), dict)
+                       for rows in eligible.values() for case, _prompt in rows)
     for case, (system, user, fmt) in (row for rows in eligible.values() for row in rows):
         role = by_role.setdefault(case["role"], _tally())
         started = clock()
@@ -201,7 +204,8 @@ def evaluate_goal_replay(
         "catalog_version": CATALOG_VERSION,
         "prompt_version": PROMPT_VERSION,
         "split": split_descriptor(salt=salt, heldout_pct=heldout_pct),
-        "cases": {"loaded": loaded, "scored": scored, "skipped": dict(sorted(skipped.items())), **limit},
+        "cases": {"loaded": loaded, "scored": scored, "scored_with_goal_targets": with_targets,
+                  "skipped": dict(sorted(skipped.items())), **limit},
         "goal_proposal_validity": _rate_of(total),
         "by_role": {r: _rate_of(t) for r, t in sorted(by_role.items())},
         "latency_s": {"n": len(latencies), "p50": _quantile(latencies, 0.5), "p95": _quantile(latencies, 0.95)},
