@@ -111,6 +111,34 @@ class TradeCreditTests(unittest.TestCase):
         self.assertEqual(_score("TRADE", OTHER, before, own, phase="propose"), DONE)
         self.assertEqual(_score("TRADE", OTHER, before, theirs, phase="propose"), NONE)
 
+    def test_naming_a_trade_cannot_override_the_observed_parties(self):
+        tid = "trade.0004"
+        outside = _trade(tid, proposer=OTHER, counterparty=THIRD)
+        before = _obs(1, trades=[outside])
+        settled = _obs(2, trades=[dict(outside, status="SETTLED")])
+        self.assertEqual(_score("TRADE", tid, before, settled, phase="propose"), NONE)
+        self.assertEqual(_score("TRADE", tid, before, _obs(2), phase="accept", trade_id=tid), NONE)
+        mine = _obs(1, trades=[_trade(tid, proposer=ME, counterparty=OTHER)])
+        self.assertEqual(_score("TRADE", tid, mine, _obs(2), phase="accept", trade_id=tid), NONE)
+
+    def test_settled_status_aliases_do_not_earn_the_same_trade_twice(self):
+        tid = "trade.0005"
+        before = _obs(1, trades=[_trade(tid, status="ACCEPTED")])
+        after = _obs(2, trades=[_trade(tid, status="SETTLED")])
+        self.assertEqual(_score("TRADE", tid, before, after), NONE)
+        self.assertEqual(_score("TRADE", tid, before, _obs(2), phase="accept", trade_id=tid), NONE)
+
+    def test_current_purchase_needs_an_identified_seller(self):
+        row = _listing("listing.a", 2)
+        del row["owner_id"]
+        self.assertEqual(_score("TRADE", "listing.a", _obs(1, listings=[row]), _obs(2),
+                                phase="fulfill", listing_id="listing.a"), NONE)
+
+    def test_a_new_post_with_a_matching_stall_still_needs_its_owner(self):
+        row = _listing("listing.a", 2, stall=MY_STALL)
+        del row["owner_id"]
+        self.assertEqual(_score("TRADE", MY_STALL, _obs(1), _obs(2, listings=[row]), phase="list"), NONE)
+
     def test_a_row_noted_before_phases_were_kept_binds_to_its_target(self):
         before = _obs(1, listings=[_listing("listing.a", 3), _listing("listing.b", 2, stall="entity.far")])
         own_stall = _obs(2, listings=[_listing("listing.a", 2), _listing("listing.b", 2, stall="entity.far")])

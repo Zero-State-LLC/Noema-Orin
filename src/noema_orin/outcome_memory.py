@@ -161,6 +161,10 @@ def _trade_completed(act: str, target: str | None, before: Mapping[str, Any], af
             continue
         if act == "SHOP_POST" or phase not in (None, "fulfill", "fulfil"):
             continue
+        # Phase-less journal entries predate owner attribution. Only the legacy
+        # target fallback may use those rows without an identified seller.
+        if phase is not None and (me is None or not isinstance(row.get("owner_id"), str) or not row["owner_id"]):
+            continue
         if lid == listing_ref and (fill_dropped or now is None):
             return True  # the listing it named: bought, or bought out
         if phase is None and target is not None and row.get("stall_id") == target and fill_dropped:
@@ -170,22 +174,27 @@ def _trade_completed(act: str, target: str | None, before: Mapping[str, Any], af
         for lid in sorted(new_l.keys() - old_l.keys()):
             row = new_l[lid]
             fills = _num(row.get("fills_remaining"))
-            mine = own(row) if row.get("owner_id") is not None else (target is not None and row.get("stall_id") == target)
+            mine = own(row) or (phase is None and row.get("owner_id") is None
+                                and target is not None and row.get("stall_id") == target)
             if mine and fills is not None and fills > 0:
                 return True
 
     old_t, new_t = _indexed(before.get("trades"), "trade_id"), _indexed(after.get("trades"), "trade_id")
     if not _kept_both(before, after, "trades"):
         old_t = new_t = {}
-    if phase == "accept" and trade_ref in old_t and trade_ref not in new_t:
-        return True  # the trade it accepted settled and closed
+    if phase == "accept" and isinstance(trade_ref, str) and trade_ref in old_t and trade_ref not in new_t:
+        previous = old_t[trade_ref]
+        if (me is not None and previous.get("counterparty_id") == me
+                and str(previous.get("status") or "").upper() not in _SETTLED_TRADE):
+            return True
     for tid in sorted(new_t):
         row = new_t[tid]
-        parties = {row.get("proposer_id"), row.get("counterparty_id")}
-        if not (tid == trade_ref or (me is not None and me in parties)):
+        parties = (row.get("proposer_id"), row.get("counterparty_id"))
+        legacy_target = phase is None and tid == trade_ref and parties == (None, None)
+        if not legacy_target and (me is None or me not in parties):
             continue
         st = str(row.get("status") or "").upper()
-        if st in _SETTLED_TRADE and (tid not in old_t or str(old_t[tid].get("status") or "").upper() != st):
+        if st in _SETTLED_TRADE and str(old_t.get(tid, {}).get("status") or "").upper() not in _SETTLED_TRADE:
             return True
     return False
 
