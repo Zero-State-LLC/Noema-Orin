@@ -1756,11 +1756,12 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Decided.** `trade_completed` counts only one of these, seen between the turn's two observations:
   - **A purchase.** The listing the proposal named, by its `listing_id`, lost a fill or sold out, and another Player owns it.
   - **A sale.** A listing the Player owns lost a fill. One of its own that leaves is not counted, since it may have been unlisted.
-  - **An accepted trade.** The trade the Player accepted, by its `trade_id`, settled and left.
-  - **A settled trade row.** A trade row with the Player as proposer or counterparty newly shows a settled status.
+  - **An accepted trade.** The trade the Player accepted, by its `trade_id`, settled and left. Before, the Player was its counterparty and it was not yet settled.
+  - **A settled trade row.** A trade row with the Player as proposer or counterparty newly shows a settled status. A row already settled that moves to another settled status (`ACCEPTED`, `SETTLED`, `COMPLETED`) is not counted again.
   - **A posting.** A new listing the Player owns, with fills left.
 
   A proposal alone, a rejection or cancellation, and goods arriving with no bound trade count nothing.
+  The parties come from the observation, never from the proposal: a purchase needs the listing's `owner_id`, and naming a trade does not make the Player a party to it. Only rows noted before this change bind by target.
 - **How.**
   - The journal now keeps a TRADE-family proposal's `phase`, `listing_id` and `trade_id`, identifiers only.
   - Its snapshot keeps a listing's `owner_id`, a trade's `proposer_id` and `counterparty_id`, and a lot's `amount` and `grade`.
