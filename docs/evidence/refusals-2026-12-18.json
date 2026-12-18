@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-18",
+  "deciding_observation": {
+    "harvest_kind": {
+      "quartermaster": "treasury (acting_for)",
+      "surveyor": "pack"
+    },
+    "harvest_refused_with_stock_covering_amount": {
+      "quartermaster": 380,
+      "surveyor": 310
+    },
+    "repair_refused_with_target_repairable": {
+      "surveyor": 54
+    },
+    "supply_recipient_offered_as_target": {
+      "quartermaster": "all 796"
+    }
+  },
+  "decision": "D-176",
+  "labels": {
+    "cause": "INFERRED",
+    "counts": "TELEMETRY"
+  },
+  "next_observation": {
+    "quartermaster_harvest_refused": {
+      "no_next_obs": 36,
+      "stock_below_amount": 309,
+      "stock_covers_amount": 35
+    },
+    "surveyor_harvest_refused": {
+      "no_next_obs": 23,
+      "stock_below_amount": 276,
+      "stock_covers_amount": 11
+    },
+    "surveyor_repair_refused": {
+      "condition_100": 51,
+      "no_next_obs": 3
+    }
+  },
+  "not_measured": [
+    "who took the stock or did the repair",
+    "observation age when the action landed",
+    "the 46 refused harvests whose next observation still covered the amount"
+  ],
+  "ran": {
+    "cap": "MemoryMax=1200M MemorySwapMax=0 CPUWeight=10 IOWeight=10 Nice=19",
+    "end": "2026-12-18T07:33:17Z",
+    "mem_available_kb_before": 2915628,
+    "native_run_337": "on",
+    "start": "2026-12-18T07:27:05Z"
+  },
+  "refused": {
+    "quartermaster": {
+      "HARVEST FORBIDDEN | Not enough stock available. | planner": 380,
+      "SUPPLY BUDGET_EXCEEDED | Not enough storage in the treasury. | planner": 7,
+      "SUPPLY FORBIDDEN | They are not here to receive supplies. | planner": 376
+    },
+    "surveyor": {
+      "HARVEST FORBIDDEN | Not enough stock available. | fallback": 1,
+      "HARVEST FORBIDDEN | Not enough stock available. | model": 309,
+      "REPAIR FORBIDDEN | That is not repairable here. | planner": 54
+    }
+  },
+  "schema_version": 1,
+  "turns": {
+    "quartermaster": 4451,
+    "surveyor": 5256
+  },
+  "verb_tries": {
+    "quartermaster": {
+      "HARVEST": 664,
+      "SUPPLY": 796,
+      "WAIT": 2544
+    },
+    "surveyor": {
+      "HARVEST": 761,
+      "REPAIR": 177,
+      "WAIT": 3284
+    }
+  }
+}

@@ -582,20 +582,43 @@
     "counters_risen_since_start": 0
   },
   "t6_replay": {
-    "status": "NOT_COMPUTABLE",
-    "cause": "Stopped by the reading task after 11.7 minutes: it exhausted the board's memory. load_fleet keeps every member's decoded turns in memory.",
-    "started": "2026-12-13T18:18:11Z",
-    "stopped": "2026-12-13T18:29:51Z",
-    "rss_kb_at_stop": 3524380,
-    "swap_kb_at_stop": 5958968,
-    "mem_available_kb_lowest_read": 134540,
-    "aggregates": null
+    "status": "RAN_2026-12-18",
+    "first_attempt": {
+      "status": "NOT_COMPUTABLE",
+      "cause": "Stopped by the reading task after 11.7 minutes: it exhausted the board's memory. load_fleet keeps every member's decoded turns in memory.",
+      "started": "2026-12-13T18:18:11Z",
+      "stopped": "2026-12-13T18:29:51Z",
+      "rss_kb_at_stop": 3524380,
+      "swap_kb_at_stop": 5958968,
+      "mem_available_kb_lowest_read": 134540,
+      "aggregates": null
+    },
+    "rerun": {
+      "decision": "D-173",
+      "receipt": [
+        "docs/evidence/V1-FLAG-1-T6-REPLAY-2026-12-18.md",
+        "docs/evidence/v1-flag-1-t6-replay-2026-12-18.json"
+      ],
+      "json_schema_validity": {
+        "denominator": 6941,
+        "numerator": 6941,
+        "status": "OBSERVED",
+        "value": 1.0
+      },
+      "agreement_with_accepted": {
+        "denominator": 6667,
+        "numerator": 1618,
+        "status": "OBSERVED",
+        "value": 0.2427
+      },
+      "goal_proposal_validity": "NOT_COMPUTABLE (no_model_answers)",
+      "speech_citation_survival": "NOT_COMPUTABLE (no_drafted_sentences)"
+    }
   },
   "not_measured": [
     "a reading at +24 h itself",
     "scheduler rows from 2026-12-12T10:46Z to 18:13Z (pruned after 24 h)",
     "queue behaviour under contention",
-    "the cause of the 20 unmatched drops",
-    "T-6 replay metrics"
+    "the cause of the 20 unmatched drops"
   ]
 }
