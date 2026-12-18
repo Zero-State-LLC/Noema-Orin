@@ -8,7 +8,7 @@ Complete the accepted `RFC-0138`, `RFC-0141`, and `RFC-0144` resident fleet capa
 
 All constitutional boundaries remain intact:
 - Controller acts strictly through `noema-client` `ActionProposal`s over `/v1/command`; never a world writer.
-- Private cognition (`persona.json`, `policy_knobs.json`, `agenda.json`, `memory.db`, `shared/map.db`) stays off-wire (`ADR-0002`).
+- Private cognition (`persona.json`, `policy_knobs.json`, `agenda.json`, `memory.db`, `shared/map.db`) stays off-wire (`Noema-Specs ADR-0002`).
 - `DENY_ALWAYS` and `_hidden_verbs()` (`SUPPLY`, `CONTRACT_POST`, `SANCTION`, `TRADE`) remain permanently enforced.
 - `G-001` (`offline-spark`) and `G-003` (`PSR-1`) remain blocked; `preflight.py` (`SPEC-T5A`) stays unchanged.
 

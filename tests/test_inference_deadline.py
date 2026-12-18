@@ -8,7 +8,7 @@ import unittest
 import urllib.request
 from unittest.mock import patch
 
-from noema_orin.inference_deadline import DeadlineError, run_bounded
+from noema_orin.inference_deadline import DeadlineError, run_bounded, run_llama_call, run_request
 
 
 class DeadlineTests(unittest.TestCase):
@@ -63,10 +63,20 @@ class DeadlineTests(unittest.TestCase):
             run_bounded(fail, timeout=1)
         self.assertNotIn('private', repr(caught.exception))
 
-    def test_invalid_and_oversized_result(self):
-        for timeout in (0, -1, float('nan'), float('inf'), True):
-            with self.assertRaises(DeadlineError):
-                run_bounded(lambda: None, timeout=timeout)
+    def test_invalid_deadlines_rejected_before_worker_launch(self):
+        methods = ((run_bounded, lambda: None), (run_request, {}), (run_llama_call, {}))
+        with patch('noema_orin.inference_deadline._exec_worker') as execute, \
+                patch('noema_orin.inference_deadline.socket.socketpair') as channel:
+            for method, argument in methods:
+                for timeout in (0, -1, float('nan'), float('inf'), True, '5', None, 10**400, -(10**400)):
+                    with self.subTest(method=method.__name__, timeout=timeout):
+                        with self.assertRaisesRegex(DeadlineError, '^inference_deadline_invalid$') as err:
+                            method(argument, timeout=timeout)
+                        self.assertIsNone(err.exception.__context__)
+            execute.assert_not_called()
+            channel.assert_not_called()
+
+    def test_oversized_result(self):
         with self.assertRaisesRegex(DeadlineError, '^inference_worker_failed$'):
             run_bounded(lambda: {'text': 'x' * 1100000}, timeout=1)
 

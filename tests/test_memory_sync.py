@@ -35,6 +35,20 @@ class SyncTests(unittest.TestCase):
             memory_sync.main(["--root", str(self.root)])
             self.assertEqual(calls, [])
 
+    def test_stale_transition_after_high_water_is_incrementally_synced(self):
+        first = memory_sync.collect(self.root, "m01", {})
+        self.assertEqual(len(first["facts"]), 1)
+        marks = memory_sync.advance({}, first)
+
+        with Memory(self.root / "m01" / "mind") as mem:
+            mem.mark_stale(kind="offer", room="room.civic", keep=set(), sequence=6)
+
+        changed = memory_sync.collect(self.root, "m01", marks)
+        self.assertEqual(len(changed["facts"]), 1)
+        self.assertEqual(changed["facts"][0]["stale"], 1)
+        self.assertEqual(changed["facts"][0]["sequence"], 6)
+        self.assertEqual(changed["facts"][0]["source_sequence"], 5)
+
     def test_failure_keeps_rows_for_retry(self):
         with mock.patch.dict("os.environ", {"MEMORY_SYNC_URL": "https://x", "MEMORY_SYNC_TOKEN": "t"}), \
                 mock.patch.object(memory_sync, "post", side_effect=OSError):
