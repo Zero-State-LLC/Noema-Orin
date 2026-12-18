@@ -7,7 +7,8 @@ killed). `close` restores the clocks and starts exactly the units `open` stopped
 
   check [--hash]     read-only: is everything ready? --hash also reads both candidate files (3.6 GB)
   selftest           a 2 s unit that stops nothing: proves ExecStopPost runs after a timeout, with sudo and systemctl
-  start [--apply]    check with hashes, then launch; without --apply it only prints the command
+  start [--apply] [--runs A,B]   check with hashes, then launch; without --apply it only prints the command.
+                     --runs does only the named runs, in the batch's order, under a limit sized to them (D-175)
   verify RUN_DIR     after the window: every resident took a fresh turn, and the clocks are dynamic again
   summary RUN_DIR    the aggregates that may leave the Orin (OPERATIONS.md section 4)
   run | close RUN_DIR   what the unit itself calls; `close` is safe to run by hand, and to run again
@@ -278,9 +279,25 @@ def run_one(run_dir: Path, run: Run, *, health_s: float = HEALTH_S) -> None:
     _say(f"{run.name}: done")
 
 
-def run_window(run_dir: Path, *, sh: Callable[..., Any] = _sh) -> None:
+def select_runs(names: str | None) -> tuple[Run, ...]:
+    """The runs to do, in the batch's order: all of `RUNS`, or those named, comma-separated (D-175)."""
+    wanted = [n.strip() for n in (names or "").split(",") if n.strip()]
+    if not wanted:
+        return RUNS
+    if unknown := sorted(set(wanted) - {r.name for r in RUNS}):
+        raise WindowError(f"unknown run: {', '.join(unknown)}")
+    return tuple(r for r in RUNS if r.name in wanted)
+
+
+def window_limit(runs: tuple[Run, ...]) -> int:
+    """RuntimeMaxSec for these runs: each one's worst case, one more OVERHEAD_S for open and close, at most WINDOW_S."""
+    worst = sum(OVERHEAD_S + (MAX_CASES * GOAL_TIMEOUT_S + 30 if r.goal else 0) for r in runs) + OVERHEAD_S
+    return min(WINDOW_S, worst)
+
+
+def run_window(run_dir: Path, *, sh: Callable[..., Any] = _sh, runs: tuple[Run, ...] = RUNS) -> None:
     open_window(run_dir, sh=sh)
-    for run in RUNS:
+    for run in runs:
         if run.max_clocks:
             _must(sh, ["sudo", "-n", "jetson_clocks"])
         run_one(run_dir, run)
@@ -292,10 +309,12 @@ def run_window(run_dir: Path, *, sh: Callable[..., Any] = _sh) -> None:
 # ---------------------------------------------------------------------------- launch
 
 
-def launch_command(run_dir: Path, *, unit: str = UNIT, limit_s: int = WINDOW_S, main: list[Any] | None = None,
-                   post: list[Any] | None = None) -> list[str]:
+def launch_command(run_dir: Path, *, unit: str = UNIT, limit_s: int | None = None, main: list[Any] | None = None,
+                   post: list[Any] | None = None, runs: tuple[Run, ...] = RUNS) -> list[str]:
     script = Path(__file__).resolve()
-    main = main or [PY, script, "run", run_dir]
+    subset = [] if tuple(runs) == RUNS else ["--runs", ",".join(r.name for r in runs)]
+    main = main or [PY, script, "run", run_dir, *subset]
+    limit_s = window_limit(tuple(runs)) if limit_s is None else limit_s
     post = post or [PY, script, "close", run_dir]
     log = run_dir / "window.log"
     return ["systemd-run", "--user", f"--unit={unit}", "--collect",
@@ -343,12 +362,12 @@ def check(*, hash_files: bool = False, sh: Callable[..., Any] = _sh) -> list[str
     return bad
 
 
-def start(*, apply: bool, base: Path = BASE_DIR, sh: Callable[..., Any] = _sh) -> int:
+def start(*, apply: bool, base: Path = BASE_DIR, sh: Callable[..., Any] = _sh, runs: tuple[Run, ...] = RUNS) -> int:
     problems = check(hash_files=apply)
     for p in problems:
         print("not ready:", p)
     run_dir = base / time.strftime("run-%Y%m%dT%H%M%SZ", time.gmtime())
-    argv = launch_command(run_dir)
+    argv = launch_command(run_dir, runs=runs)
     if not apply:
         print("dry run; with --apply this would run:\n" + shlex.join(argv))
         return 1 if problems else 0
@@ -459,9 +478,14 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check").add_argument("--hash", action="store_true")
     sub.add_parser("selftest")
-    sub.add_parser("start").add_argument("--apply", action="store_true")
+    start_p = sub.add_parser("start")
+    start_p.add_argument("--apply", action="store_true")
+    start_p.add_argument("--runs", default=None, help="comma-separated run names; default: the whole batch")
     for name in ("run", "close", "verify", "summary"):
-        sub.add_parser(name).add_argument("run_dir", type=Path)
+        one = sub.add_parser(name)
+        one.add_argument("run_dir", type=Path)
+        if name == "run":
+            one.add_argument("--runs", default=None)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "check":
@@ -471,9 +495,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "selftest":
             return selftest()
         if args.cmd == "start":
-            return start(apply=args.apply)
+            return start(apply=args.apply, runs=select_runs(args.runs))
         if args.cmd == "run":
-            run_window(args.run_dir)
+            run_window(args.run_dir, runs=select_runs(args.runs))
             return 0
         if args.cmd == "close":
             return close_window(args.run_dir)

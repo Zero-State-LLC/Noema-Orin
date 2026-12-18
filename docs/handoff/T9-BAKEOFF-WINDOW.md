@@ -74,6 +74,19 @@ $T9 verify ~/noema-bakeoff/run-<stamp>       # every resident took a turn since;
 $T9 close ~/noema-bakeoff/run-<stamp>        # only if verify names a unit that is not active
 ```
 
+## A subset of the runs (D-175)
+
+`--runs` does only the named runs, in the batch's order. The unit's `RuntimeMaxSec` is sized to them: each run's worst case, plus one more overhead for opening and closing, at most 2 h. The fleet is stopped only that long. Everything else is the same: the checks, `close` in `ExecStopPost`, `verify` and `summary`.
+
+```bash
+$T9 start --runs base-fa-on              # dry run: prints the unit, with its limit and --runs
+$T9 start --runs base-fa-on --apply
+```
+
+- **The re-measure of D-175** is `base-fa-on` alone: the resident model on port 8091, its live benchmark and 90 goal cases. It takes 40 min at most (2,380 s), with the fleet stopped. It needs the owner's yes, like any window that stops the fleet.
+- **Refresh the harness first** (step 1), so it carries prompt version 2. The goal report then gives `prompt_version: 2` and `target_detail`.
+- **`summary`** lists the runs that were not chosen as `did not run`.
+
 ## The runs, in order
 
 | Run | Model | Flags besides the common ones | Goal replay |
