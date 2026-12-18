@@ -26,7 +26,7 @@ class MemoryTests(unittest.TestCase):
     def test_current_observation_wins_and_stale_facts_are_not_recalled(self):
         m = Memory(self.root / "mind")
         m.remember("salvage cache stock 3", kind="stock", room="room.ruin-shelf", sequence=1)
-        m.mark_stale(kind="stock", room="room.ruin-shelf", keep={"salvage cache stock 0"})
+        m.mark_stale(kind="stock", room="room.ruin-shelf", keep={"salvage cache stock 0"}, sequence=2)
         self.assertEqual(m.recall("salvage cache"), [])
 
     def test_duplicate_fact_refreshes_instead_of_duplicating(self):
@@ -86,7 +86,7 @@ class CompactTests(unittest.TestCase):
             m.remember("Relay Quarter offers HARVEST", kind="offer", room="r", sequence=1)
             for i in range(5):
                 m.remember(f"old {i}", kind="offer", room="r2", sequence=i)
-            m.mark_stale(kind="offer", room="r2", keep=set())
+            m.mark_stale(kind="offer", room="r2", keep=set(), sequence=6)
             self.assertEqual(m.compact(keep_stale=2), 2 + 3)
             texts = {t for (t,) in m.db.execute("SELECT text FROM facts")}
             self.assertIn("Salvage Cache holds 12 materials available to harvest.", texts)

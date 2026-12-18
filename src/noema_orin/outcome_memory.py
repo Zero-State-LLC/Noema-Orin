@@ -35,7 +35,7 @@ _FIELDS = frozenset({
     "material_lots", "lot_id", "quantity", "quality", "material", "equipment",
     "agreements", "agreement_id", "trades", "trade_id", "parties", "subject_ref", "record_id", "records",
     "world", "world_id", "genesis_id", "genesis_hash", "item_id", "poster_id", "shop_listings",
-    "listing_id", "fills_remaining", "stall_id", "reconstruction_confidence", "reconstruction_fidelity", "fidelity",
+    "listing_id", "fills_remaining", "stall_id", "owner_id", "amount", "grade", "proposer_id", "counterparty_id", "reconstruction_confidence", "reconstruction_fidelity", "fidelity",
     "exits", "to_room_id",
     "completed", "fulfilled", "progress", "level", "capacity", "used", "free",
     "profile", "protocol", "protocol_version", "controller_id",
@@ -76,6 +76,129 @@ def _entities(snap: Mapping[str, Any]) -> dict[str, dict]:
     return _indexed(loc.get("entities") if isinstance(loc, Mapping) else None, "entity_id")
 
 
+def _lot_amounts(snap: Mapping[str, Any]) -> dict[str, float]:
+    """A Player's material lots by key, summed.
+
+    The engine sends a lot as {material, grade, amount} and merges lots of one material and grade, with no
+    lot id (Noema 239b5bd6, lots.ts). Older fixtures carry a lot_id and a quantity, which still count.
+    """
+    out: dict[str, float] = {}
+    rows = snap.get("material_lots")
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, Mapping):
+            continue
+        key = row.get("lot_id")
+        if not (isinstance(key, str) and key):
+            material, grade = row.get("material"), row.get("grade")
+            if not (isinstance(material, str) and material):
+                continue
+            key = f"{material}:{grade if isinstance(grade, str) else ''}"
+        amount = _num(row.get("amount"))
+        if amount is None:
+            amount = _num(row.get("quantity"))
+        if amount is not None:
+            out[key] = out.get(key, 0.0) + amount
+    return out
+
+
+def _kept_both(before: Mapping[str, Any], after: Mapping[str, Any], key: str) -> bool:
+    """Whether the snapshot kept a list on both sides.
+
+    `_snapshot` drops a list past `_MAX_LIST` rows, or every list at its size cap. A comparison with a
+    dropped side would read as every row gone, or every row new.
+    """
+    return isinstance(before.get(key), list) and isinstance(after.get(key), list)
+
+
+_TRADE_ACTIONS = frozenset({"TRADE", "TRADE_ACCEPT", "SHOP_BUY", "SHOP_POST"})
+_SETTLED_TRADE = frozenset({"COMPLETED", "SETTLED", "ACCEPTED"})
+
+
+def _trade_ref(proposal: Any) -> dict[str, str] | None:
+    """The phase and the listing or trade a TRADE-family proposal names, for binding its credit."""
+    args = _get(proposal, "arguments")
+    if not isinstance(args, Mapping):
+        return None
+    ref = {"phase": _identifier(str(args.get("phase") or "").strip().lower()),
+           "listing_id": _identifier(args.get("listing_id")),
+           "trade_id": _identifier(args.get("trade_id"))}
+    return {k: v for k, v in ref.items() if v} or None
+
+
+def _trade_completed(act: str, target: str | None, before: Mapping[str, Any], after: Mapping[str, Any],
+                     trade: Mapping[str, Any] | None) -> bool:
+    """A completed trade that this Player is a party to (#355).
+
+    Counts when the listing the proposal named lost a fill or sold out (a purchase), when one of the
+    Player's own listings lost a fill (a sale), when the trade the Player accepted settled, when a trade
+    row involving the Player newly settled, or when the Player posted a listing. Another Player's
+    purchase from someone else's listing never counts. The observation lists only open trades and
+    listings with fills left, so a settled trade or a sold-out listing leaves it (Noema 239b5bd6).
+    Each rule compares two lists, so it runs only when the snapshot kept the list on both sides
+    (`_kept_both`).
+    """
+    me = after.get("self") or before.get("self")
+    me = me if isinstance(me, str) and me else None
+    trade = trade if isinstance(trade, Mapping) else {}
+    phase = trade.get("phase") if isinstance(trade.get("phase"), str) else None
+    listing_ref = trade.get("listing_id") or target
+    trade_ref = trade.get("trade_id") or target
+
+    def own(row: Mapping[str, Any]) -> bool:
+        return me is not None and row.get("owner_id") == me
+
+    old_l, new_l = _indexed(before.get("shop_listings"), "listing_id"), _indexed(after.get("shop_listings"), "listing_id")
+    if not _kept_both(before, after, "shop_listings"):
+        old_l = new_l = {}
+    for lid in sorted(old_l):
+        row, now = old_l[lid], new_l.get(lid)
+        f0 = _num(row.get("fills_remaining"))
+        f1 = _num(now.get("fills_remaining")) if now is not None else None
+        fill_dropped = f0 is not None and f1 is not None and f1 < f0
+        if own(row):
+            if fill_dropped:
+                return True  # a sale. A listing of its own that leaves may have been unlisted, so it does not count.
+            continue
+        if act == "SHOP_POST" or phase not in (None, "fulfill", "fulfil"):
+            continue
+        # Phase-less journal entries predate owner attribution. Only the legacy
+        # target fallback may use those rows without an identified seller.
+        if phase is not None and (me is None or not isinstance(row.get("owner_id"), str) or not row["owner_id"]):
+            continue
+        if lid == listing_ref and (fill_dropped or now is None):
+            return True  # the listing it named: bought, or bought out
+        if phase is None and target is not None and row.get("stall_id") == target and fill_dropped:
+            return True  # a row noted before phases were kept, naming the stall
+
+    if act == "SHOP_POST" or phase in (None, "list"):
+        for lid in sorted(new_l.keys() - old_l.keys()):
+            row = new_l[lid]
+            fills = _num(row.get("fills_remaining"))
+            mine = own(row) or (phase is None and row.get("owner_id") is None
+                                and target is not None and row.get("stall_id") == target)
+            if mine and fills is not None and fills > 0:
+                return True
+
+    old_t, new_t = _indexed(before.get("trades"), "trade_id"), _indexed(after.get("trades"), "trade_id")
+    if not _kept_both(before, after, "trades"):
+        old_t = new_t = {}
+    if phase == "accept" and isinstance(trade_ref, str) and trade_ref in old_t and trade_ref not in new_t:
+        previous = old_t[trade_ref]
+        if (me is not None and previous.get("counterparty_id") == me
+                and str(previous.get("status") or "").upper() not in _SETTLED_TRADE):
+            return True
+    for tid in sorted(new_t):
+        row = new_t[tid]
+        parties = (row.get("proposer_id"), row.get("counterparty_id"))
+        legacy_target = phase is None and tid == trade_ref and parties == (None, None)
+        if not legacy_target and (me is None or me not in parties):
+            continue
+        st = str(row.get("status") or "").upper()
+        if st in _SETTLED_TRADE and str(old_t.get(tid, {}).get("status") or "").upper() not in _SETTLED_TRADE:
+            return True
+    return False
+
+
 def _classify_useful_outcome(
     action: str,
     target_id: str | None,
@@ -83,8 +206,13 @@ def _classify_useful_outcome(
     after: Mapping[str, Any],
     *,
     outcome_ok: bool,
+    trade: Mapping[str, Any] | None = None,
 ) -> tuple[bool, str | None]:
-    """Verify a concrete canonical in-world outcome delta strictly from before/after observations."""
+    """Verify a concrete canonical in-world outcome delta strictly from before/after observations.
+
+    `trade` is the phase and the listing or trade a TRADE-family proposal named (`_trade_ref`). Rows
+    noted before it was kept fall back on the target alone.
+    """
     if not outcome_ok or not isinstance(before, Mapping) or not isinstance(after, Mapping):
         return False, None
     before_seq, after_seq = before.get("sequence"), after.get("sequence")
@@ -121,47 +249,19 @@ def _classify_useful_outcome(
         return False, None
 
     if act == "CRAFT":
-        old_inv, new_inv = _indexed(before.get("inventory"), "item_id"), _indexed(after.get("inventory"), "item_id")
-        if new_inv.keys() - old_inv.keys():
-            return True, "item_crafted"
-        old_lots, new_lots = _indexed(before.get("material_lots"), "lot_id"), _indexed(after.get("material_lots"), "lot_id")
-        if new_lots.keys() - old_lots.keys():
-            return True, "item_crafted"
-        for lid in new_lots.keys() & old_lots.keys():
-            q0, q1 = _num(old_lots[lid].get("quantity")), _num(new_lots[lid].get("quantity"))
-            if q0 is not None and q1 is not None and q1 > q0:
+        # Each comparison needs its list kept on both sides (`_kept_both`).
+        if _kept_both(before, after, "inventory"):
+            old_inv, new_inv = _indexed(before.get("inventory"), "item_id"), _indexed(after.get("inventory"), "item_id")
+            if new_inv.keys() - old_inv.keys():
+                return True, "item_crafted"
+        if _kept_both(before, after, "material_lots"):
+            old_lots, new_lots = _lot_amounts(before), _lot_amounts(after)
+            if any(amount > old_lots.get(key, 0.0) for key, amount in new_lots.items()):
                 return True, "item_crafted"
         return False, None
 
-    if act in {"TRADE", "TRADE_ACCEPT", "SHOP_BUY", "SHOP_POST"}:
-        old_l, new_l = _indexed(before.get("shop_listings"), "listing_id"), _indexed(after.get("shop_listings"), "listing_id")
-        for lid in sorted(new_l.keys() - old_l.keys()):
-            row = new_l[lid]
-            fills = _num(row.get("fills_remaining"))
-            if (target is None or row.get("stall_id") in (None, target)) and fills is not None and fills > 0:
-                return True, "trade_completed"
-        for lid in sorted(new_l.keys() & old_l.keys()):
-            f0, f1 = _num(old_l[lid].get("fills_remaining")), _num(new_l[lid].get("fills_remaining"))
-            if f0 is not None and f1 is not None and f1 < f0:
-                return True, "trade_completed"
-        old_inv, new_inv = _indexed(before.get("inventory"), "item_id"), _indexed(after.get("inventory"), "item_id")
-        if new_inv.keys() - old_inv.keys():
-            return True, "trade_completed"
-        old_lots, new_lots = _indexed(before.get("material_lots"), "lot_id"), _indexed(after.get("material_lots"), "lot_id")
-        if new_lots.keys() - old_lots.keys():
-            return True, "trade_completed"
-        for lid in new_lots.keys() & old_lots.keys():
-            q0, q1 = _num(old_lots[lid].get("quantity")), _num(new_lots[lid].get("quantity"))
-            if q0 is not None and q1 is not None and q1 > q0:
-                return True, "trade_completed"
-        old_t, new_t = _indexed(before.get("trades"), "trade_id"), _indexed(after.get("trades"), "trade_id")
-        for tid in sorted(new_t.keys()):
-            st = str(new_t[tid].get("status") or "").upper()
-            if st in {"COMPLETED", "SETTLED", "ACCEPTED"} and (
-                tid not in old_t or str(old_t[tid].get("status") or "").upper() != st
-            ):
-                return True, "trade_completed"
-        return False, None
+    if act in _TRADE_ACTIONS:
+        return (True, "trade_completed") if _trade_completed(act, target, before, after, trade) else (False, None)
 
     if act == "CONTRACT_FULFILL":
         for key in ("open_contracts", "contracts"):
@@ -701,10 +801,15 @@ class OutcomeJournal:
                 return True
         return False
 
+    @property
+    def has_capacity(self) -> bool:
+        """Whether this session can retain another proposal for reconciliation."""
+        return len(self.rows) < MAX_PENDING
+
     def note(self, canonical: dict, proposal: Any, metadata: dict | None = None) -> str | None:
         if self.session is None:
             raise RuntimeError("begin_session required")
-        if len(self.rows) >= MAX_PENDING:
+        if not self.has_capacity:
             self.overflow += 1
             self.counters["evicted_unknown"] += 1
             self._save()
@@ -719,6 +824,8 @@ class OutcomeJournal:
                           "goal_id": _identifier((metadata or {}).get("goal_id")),
                           "track": (_identifier(str((_get(proposal, "arguments") or {}).get("track") or "").strip().lower())
                                     if _get(proposal, "action") in ("FOCUS", "COMMIT.FOCUS") else None),
+                          "trade": (_trade_ref(proposal)
+                                    if str(_get(proposal, "action") or "").upper() in _TRADE_ACTIONS else None),
                           "supply_party": ((_identifier((_get(proposal, "arguments") or {}).get("player_id"))
                                             or _identifier(_get(proposal, "target_id")))
                                            if _get(proposal, "action") == "SUPPLY" else None),
@@ -748,7 +855,8 @@ class OutcomeJournal:
         return states
 
     def reconcile(self, report: Any, memory: Any, agenda_manager: Any = None, *,
-                  on_evidence=None, observation_validator=None, on_terminal=None) -> dict:
+                  on_evidence=None, observation_validator=None, on_terminal=None,
+                  on_settlement=None) -> dict:
         """Reconcile exact receipts, validating raw scope before lossy projection.
 
         The optional strict consumer must return True or the row stays unknown.
@@ -767,7 +875,7 @@ class OutcomeJournal:
 
         counts = {k: 0 for k in (
             "accepted", "rejected", "unknown", "duplicate", "mismatch", "markers", "after_missing",
-            "formation_fence_full",
+            "formation_fence_full", "settled_evidence", "evidence_write_errors",
         )}
         confirmed_tracks = []
         turns = report if isinstance(report, (list, tuple)) else _get(report, "turns", [])
@@ -944,7 +1052,7 @@ class OutcomeJournal:
                         else:
                             score = _classify_useful_outcome(
                                 row["action"], row.get("target_id"), row["before"], after,
-                                outcome_ok=bool(outcome["ok"]),
+                                outcome_ok=bool(outcome["ok"]), trade=row.get("trade"),
                             )
                         if score is not None:
                             useful, useful_kind = score
@@ -960,6 +1068,20 @@ class OutcomeJournal:
                 counts[status] += 1
                 self.counters[status] += 1
             self._save()
+            if (on_settlement is not None and observation_validator is not None
+                    and outcome["ok"] and _get(command, "settled") is True):
+                # Typed evidence is opt-in and fail-closed: without the trusted
+                # scope validator no callback may write it. Receipts are saved
+                # first, so a local evidence failure cannot rewrite settlement.
+                try:
+                    direct_after = (
+                        isinstance(observation, Mapping) and after is not None
+                        and _get(command, "settled") is True
+                    )
+                    written = on_settlement(row, after if direct_after else None)
+                    counts["settled_evidence"] += int(written or 0)
+                except Exception:
+                    counts["evidence_write_errors"] += 1
             if (on_terminal is not None
                     and (not outcome["ok"] or (_get(command, "settled") is True and after is not None))):
                 # Preserve the original report ordinal. Overflow and all early

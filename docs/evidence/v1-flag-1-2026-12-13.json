@@ -1,0 +1,624 @@
+{
+  "schema_version": 1,
+  "flag": 1,
+  "issue": 393,
+  "decision": "D-171",
+  "verdict": "NO_ROLLBACK_RULE_FIRED_FLAG_STAYS_ON",
+  "labels": {
+    "counts": "TELEMETRY",
+    "stall_measures": "INFERRED",
+    "unit_states_and_times": "OBSERVED",
+    "t6_replay": "NOT_COMPUTABLE"
+  },
+  "set": {
+    "keys": {
+      "NOEMA_INFERENCE_SCHEDULER": "1",
+      "NOEMA_SCHED_TURN_DEADLINE_S": "5"
+    },
+    "files": [
+      "runtime-overrides.env",
+      "maint-overrides.env"
+    ]
+  },
+  "window": {
+    "applied": "2026-12-12T04:37:46Z",
+    "start": "2026-12-12T04:44:36Z",
+    "end": "2026-12-13T04:44:36Z",
+    "closing_reading": "2026-12-13T18:15:18Z",
+    "closing_reading_late": true,
+    "deploy_before": "dfe1ba6"
+  },
+  "readings": [
+    {
+      "at": "2026-12-12T05:03:46Z",
+      "hours_since_roll": 0.3,
+      "window_s": 900,
+      "running": null,
+      "jain_overall": {
+        "value": 1.0,
+        "residents": 2
+      },
+      "classes": {
+        "turn": {
+          "states": {
+            "DONE": 2
+          },
+          "finished": 2,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": 14.1,
+          "jain": {
+            "value": 1.0,
+            "residents": 2
+          }
+        },
+        "survival": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "embed": {
+          "states": {
+            "DONE": 6944
+          },
+          "finished": 6944,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": null,
+          "jain": {
+            "value": 1.0,
+            "residents": 6
+          }
+        },
+        "goal": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "reflection": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "speech": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "batch": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        }
+      },
+      "mem_available_kb": 2280368
+    },
+    {
+      "at": "2026-12-12T05:45:23Z",
+      "hours_since_roll": 1.0,
+      "window_s": 900,
+      "running": null,
+      "jain_overall": {
+        "value": 1.0,
+        "residents": 1
+      },
+      "classes": {
+        "turn": {
+          "states": {
+            "DONE": 3
+          },
+          "finished": 3,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": 22.9,
+          "jain": {
+            "value": 1.0,
+            "residents": 1
+          }
+        },
+        "survival": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "embed": {
+          "states": {
+            "DONE": 7870
+          },
+          "finished": 7870,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": null,
+          "jain": {
+            "value": 1.0,
+            "residents": 6
+          }
+        },
+        "goal": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "reflection": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "speech": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "batch": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        }
+      },
+      "mem_available_kb": 2209856
+    },
+    {
+      "at": "2026-12-12T10:46:07Z",
+      "hours_since_roll": 6.0,
+      "window_s": 900,
+      "running": null,
+      "jain_overall": {
+        "value": 1.0,
+        "residents": 1
+      },
+      "classes": {
+        "turn": {
+          "states": {
+            "DONE": 4
+          },
+          "finished": 4,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": 105.8,
+          "jain": {
+            "value": 1.0,
+            "residents": 1
+          }
+        },
+        "survival": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "embed": {
+          "states": {
+            "DONE": 7225
+          },
+          "finished": 7225,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": null,
+          "jain": {
+            "value": 1.0,
+            "residents": 6
+          }
+        },
+        "goal": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "reflection": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "speech": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "batch": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        }
+      },
+      "mem_available_kb": 2155364
+    },
+    {
+      "at": "2026-12-13T18:15:18Z",
+      "hours_since_roll": 37.5,
+      "window_s": 900,
+      "running": null,
+      "jain_overall": {
+        "value": 0.9976,
+        "residents": 3
+      },
+      "classes": {
+        "turn": {
+          "states": {
+            "DONE": 3
+          },
+          "finished": 3,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": 392.1,
+          "jain": {
+            "value": 1.0,
+            "residents": 2
+          }
+        },
+        "survival": {
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 9
+          },
+          "finished": 10,
+          "deadline_missed": 1,
+          "missed_share": 0.1,
+          "p95_wait_ms": 400.8,
+          "jain": {
+            "value": 1.0,
+            "residents": 1
+          }
+        },
+        "embed": {
+          "states": {
+            "DONE": 7108
+          },
+          "finished": 7108,
+          "deadline_missed": 0,
+          "missed_share": 0.0,
+          "p95_wait_ms": null,
+          "jain": {
+            "value": 1.0,
+            "residents": 6
+          }
+        },
+        "goal": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "reflection": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "speech": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        },
+        "batch": {
+          "states": {},
+          "finished": 0,
+          "deadline_missed": 0,
+          "missed_share": "NOT_COMPUTABLE",
+          "p95_wait_ms": null,
+          "jain": "NOT_COMPUTABLE"
+        }
+      },
+      "mem_available_kb": 2183832
+    }
+  ],
+  "last_24h": {
+    "at": "2026-12-13T18:15:50Z",
+    "window_s": 86400,
+    "hours_inside_planned_window": 10.5,
+    "jain_overall": {
+      "value": 0.9996,
+      "residents": 5
+    },
+    "classes": {
+      "turn": {
+        "states": {
+          "DONE": 239
+        },
+        "finished": 239,
+        "deadline_missed": 0,
+        "missed_share": 0.0,
+        "p95_wait_ms": 495.1,
+        "jain": {
+          "value": 1.0,
+          "residents": 4
+        }
+      },
+      "survival": {
+        "states": {
+          "DEADLINE_MISSED": 8,
+          "DONE": 154
+        },
+        "finished": 162,
+        "deadline_missed": 8,
+        "missed_share": 0.049,
+        "p95_wait_ms": 374.2,
+        "jain": {
+          "value": 0.9993,
+          "residents": 2
+        }
+      },
+      "embed": {
+        "states": {
+          "DONE": 663046
+        },
+        "finished": 663046,
+        "deadline_missed": 0,
+        "missed_share": 0.0,
+        "p95_wait_ms": null,
+        "jain": {
+          "value": 1.0,
+          "residents": 6
+        }
+      }
+    },
+    "stall": {
+      "label": "INFERRED",
+      "turn": {
+        "measured": 239,
+        "runq_wait_share": {
+          "p50": 0.179,
+          "p95": 0.5099,
+          "spearman_total_latency": 0.1864,
+          "spearman_running_time": -0.0524
+        },
+        "max_disk_busy_share": {
+          "p50": 0.0177,
+          "p95": 0.0614,
+          "spearman_total_latency": 0.2527,
+          "spearman_running_time": 0.05
+        },
+        "allocstall_per_s": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "spearman_total_latency": 0.2585,
+          "spearman_running_time": 0.2258
+        },
+        "pgscan_direct_per_s": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "spearman_total_latency": 0.2315,
+          "spearman_running_time": 0.1929
+        },
+        "mean_runq_wait_share_by_outcome": {
+          "DONE": 0.2192,
+          "DEADLINE_MISSED": "NOT_COMPUTABLE"
+        }
+      },
+      "survival": {
+        "measured": 162,
+        "runq_wait_share": {
+          "p50": 0.1556,
+          "p95": 0.5256,
+          "spearman_total_latency": 0.2168,
+          "spearman_running_time": 0.1444
+        },
+        "max_disk_busy_share": {
+          "p50": 0.0187,
+          "p95": 0.053,
+          "spearman_total_latency": 0.1117,
+          "spearman_running_time": 0.1914
+        },
+        "allocstall_per_s": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "spearman_total_latency": -0.0268,
+          "spearman_running_time": -0.079
+        },
+        "pgscan_direct_per_s": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "spearman_total_latency": 0.0497,
+          "spearman_running_time": 0.068
+        },
+        "mean_runq_wait_share_by_outcome": {
+          "DONE": 0.2179,
+          "DEADLINE_MISSED": 0.1865
+        }
+      },
+      "embed": "NOT_COMPUTABLE",
+      "goal": "NOT_COMPUTABLE",
+      "reflection": "NOT_COMPUTABLE",
+      "speech": "NOT_COMPUTABLE",
+      "batch": "NOT_COMPUTABLE"
+    }
+  },
+  "stop_rules": {
+    "2026-12-12T05:03:46Z": {
+      "unit_down_or_restarted": "clear",
+      "traceback_scheduler_frame": "clear",
+      "running_over_60s_twice": "clear"
+    },
+    "2026-12-12T05:45:23Z": {
+      "unit_down_or_restarted": "clear",
+      "traceback_scheduler_frame": "clear",
+      "running_over_60s_twice": "clear",
+      "turn_missed_over_half": "clear"
+    },
+    "2026-12-12T10:46:07Z": {
+      "unit_down_or_restarted": "clear",
+      "traceback_scheduler_frame": "clear",
+      "running_over_60s_twice": "clear"
+    },
+    "2026-12-13T18:15:18Z": {
+      "unit_down_or_restarted": "clear",
+      "traceback_scheduler_frame": "clear",
+      "running_over_60s_twice": "clear"
+    }
+  },
+  "units_at_closing_reading": {
+    "m01": {
+      "active": true,
+      "nrestarts": 0,
+      "turns": 2068,
+      "transport_drops": 4,
+      "tracebacks_1011_keepalive": 3,
+      "tracebacks_other": 0,
+      "tracebacks_scheduler_frame": 0
+    },
+    "m02": {
+      "active": true,
+      "nrestarts": 0,
+      "turns": 2018,
+      "transport_drops": 7,
+      "tracebacks_1011_keepalive": 5,
+      "tracebacks_other": 0,
+      "tracebacks_scheduler_frame": 0
+    },
+    "m03": {
+      "active": true,
+      "nrestarts": 0,
+      "turns": 4833,
+      "transport_drops": 6,
+      "tracebacks_1011_keepalive": 8,
+      "tracebacks_other": 0,
+      "tracebacks_scheduler_frame": 0
+    },
+    "m04": {
+      "active": true,
+      "nrestarts": 0,
+      "turns": 2036,
+      "transport_drops": 8,
+      "tracebacks_1011_keepalive": 6,
+      "tracebacks_other": 0,
+      "tracebacks_scheduler_frame": 0
+    },
+    "m05": {
+      "active": true,
+      "nrestarts": 0,
+      "turns": 2053,
+      "transport_drops": 4,
+      "tracebacks_1011_keepalive": 8,
+      "tracebacks_other": 0,
+      "tracebacks_scheduler_frame": 0
+    },
+    "m06": {
+      "active": true,
+      "nrestarts": 0,
+      "turns": 2035,
+      "transport_drops": 7,
+      "tracebacks_1011_keepalive": 6,
+      "tracebacks_other": 0,
+      "tracebacks_scheduler_frame": 0
+    },
+    "maint-patrol": {
+      "active": true,
+      "nrestarts": 0,
+      "turns": 2077,
+      "transport_drops": 8,
+      "tracebacks_1011_keepalive": 3,
+      "tracebacks_other": 0,
+      "tracebacks_scheduler_frame": 0
+    }
+  },
+  "drops_1011": {
+    "total": 39,
+    "wifi_event_within_5_min_before_or_during": 19,
+    "no_wifi_event": 20,
+    "cause_of_unmatched": "NOT_KNOWN"
+  },
+  "admission_signals": {
+    "from": "2026-12-12T16:35:02Z",
+    "to": "2026-12-13T04:44:01Z",
+    "samples": 43560,
+    "levels": {
+      "GREEN": 43559,
+      "AMBER": 1,
+      "RED": 0
+    },
+    "longest_not_green_s": 1.0,
+    "mem_available_min_mib": 1931,
+    "swap_in_max_pages_per_s": 23.919,
+    "counters_risen_since_start": 0
+  },
+  "t6_replay": {
+    "status": "RAN_2026-12-18",
+    "first_attempt": {
+      "status": "NOT_COMPUTABLE",
+      "cause": "Stopped by the reading task after 11.7 minutes: it exhausted the board's memory. load_fleet keeps every member's decoded turns in memory.",
+      "started": "2026-12-13T18:18:11Z",
+      "stopped": "2026-12-13T18:29:51Z",
+      "rss_kb_at_stop": 3524380,
+      "swap_kb_at_stop": 5958968,
+      "mem_available_kb_lowest_read": 134540,
+      "aggregates": null
+    },
+    "rerun": {
+      "decision": "D-173",
+      "receipt": [
+        "docs/evidence/V1-FLAG-1-T6-REPLAY-2026-12-18.md",
+        "docs/evidence/v1-flag-1-t6-replay-2026-12-18.json"
+      ],
+      "json_schema_validity": {
+        "denominator": 6941,
+        "numerator": 6941,
+        "status": "OBSERVED",
+        "value": 1.0
+      },
+      "agreement_with_accepted": {
+        "denominator": 6667,
+        "numerator": 1618,
+        "status": "OBSERVED",
+        "value": 0.2427
+      },
+      "goal_proposal_validity": "NOT_COMPUTABLE (no_model_answers)",
+      "speech_citation_survival": "NOT_COMPUTABLE (no_drafted_sentences)"
+    }
+  },
+  "not_measured": [
+    "a reading at +24 h itself",
+    "scheduler rows from 2026-12-12T10:46Z to 18:13Z (pruned after 24 h)",
+    "queue behaviour under contention",
+    "the cause of the 20 unmatched drops"
+  ]
+}

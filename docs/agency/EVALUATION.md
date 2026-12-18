@@ -168,7 +168,7 @@ python3 scripts/benchmark_inference_backends.py --mode goal-replay --minds-root 
 - **Faithful replay** (tested): `planner_prompt(case)` is the live system text, user text and `response_format`, byte for byte, and `validate_case(raw, case)` gives the live validator's verdict.
 - **Split.** Only held-out sessions are scored, by the same `sha256(salt:session)` split as above, keyed by the transition log's session. Cases from another catalog version, or without a session, are skipped and counted.
 - **A limit.** `--max-cases N` gives each member an equal share of N, evenly spaced over its log. The report names the limit, and every candidate run over the same logs answers the same cases (D-168).
-- **Metric** (`INFERRED`). `goal_proposal_validity` is valid answers out of answers, with rejections counted by rule. A non-JSON reply, or a failed call, is `no_answer`, as `no_reply` and `error` are for the live planner. The report also gives the same per role, and the call latency p50 and p95.
+- **Metric** (`INFERRED`). `goal_proposal_validity` is valid answers out of answers, with rejections counted by rule. A non-JSON reply, or a failed call, is `no_answer`, as `no_reply` and `error` are for the live planner. The report also gives the same per role, and the call latency p50 and p95. Each `missing_target` or `unknown_target` rejection is also counted by cause in `target_detail` (D-175): for example `no_target`, `room_goal_target_in_id`, `id_observed_not_cited`, `id_not_offered` or `id_no_goal_affordance` (D-177: observed, but none of the goal's verbs offered for it). `cases.scored_with_goal_targets` counts the scored cases that record offered targets; the rest were captured before D-177 and keep the old rule. The report names the `prompt_version` it ran.
 - **Floor.** `first-untargeted` proposes the role's first goal that needs no target, citing the observation. Validity alone is cheap: a candidate has to beat this floor, and the grounded targets it proposes matter more than the rate.
 - **Reports are aggregates only.** No fact text, ID, target or prompt is in a report. The cases are private cognition (R8): read them on the box, never into model context (OPERATIONS.md §4).
 
@@ -200,3 +200,22 @@ python3 scripts/benchmark_inference_backends.py --mode goal-replay --minds-root 
   - Cycle 24665 was held for 130,288 s. m06 WAITed last, 130,221 s after it began.
   - The open cycle 24670 waits on m04.
   - All 6 accepted RECHARGEs and all 20 accepted HARVESTs in the window came after 16:30Z, once the clock moved.
+
+## Goal-bound settled outcome accounting (T-14, #595; D-170; Spec #594)
+
+This read-only evaluator checks how much canonical outcome evidence is bound to each accepted planner goal. It complements T-9 validity replay; it does not measure model quality or a causal effect. It only reads local copies of resident mind records and returns aggregates.
+
+```bash
+PYTHONPATH=src python3 scripts/evaluate-goal-outcomes.py \
+  --minds-root /path/to/copied-minds \
+  --roles m01=founder,m02=quartermaster,m03=custodian,m04=archivist,m05=speaker,m06=surveyor
+```
+
+- **Exact identity only.** The same-session path joins accepted `goal_proposals.jsonl` `step_id` to `outcome-journal.json` rows with `goal_bound=true` and exact `goal_id`, then matches the exact receipt ID to `canonical_receipts`. After restart, a completed retained `agenda.json` `receipt_steps` entry may establish `step_id` → `evidence.evidence_id` → canonical receipt. No match by goal kind, target, time or nearby sequence is permitted. Missing or evicted history remains unknown.
+- **Settlement.** Only an accepted journal row joined to a canonical receipt counts as settled. A restart-retained evidence ID whose canonical receipt has been evicted is `unknown` and counted in `missing_canonical_receipts`; it is not called unsettled. Canonical `useful=true` requires a recognized kind. Refused, unknown, malformed, duplicate, mismatched, unsettled or right-censored records never count as useful.
+- **Denominators.** `useful_rate` is goals with at least one useful settled receipt / goals with at least one settled receipt. `useful_coverage` is goals with a useful receipt / accepted proposals; proposals without any exact receipt remain right-censored in `no_settled_receipt` and `unmatched_goals`, not silently dropped. Zero-denominator rates are `NOT_COMPUTABLE`.
+- **Input completeness and privacy.** `input_files_expected`, `input_files_present`, `missing_input_files` and `missing_mind_dirs` distinguish absent logs from valid empty logs. The evaluator refuses symlinked roots/mind paths and oversized inputs. It reports counts by validated role and goal kind only; no resident names, target IDs, rooms, prompts, facts or memories. The output is `INFERRED`, scope `OFFLINE_GOAL_OUTCOMES`, and `causal_effect.status=NOT_COMPUTABLE`. A linked receipt is evidence recorded under a goal identity, not evidence the proposal caused an outcome or outperformed deterministic refresh. Current planner activation and live usefulness remain owner-gated and NOT_COMPUTABLE.
+
+## Skill-transfer protocol
+
+The held-out procedure-transfer design is specified in [SKILL-TRANSFER-EVALUATION.md](SKILL-TRANSFER-EVALUATION.md). It is a proposed offline evaluation protocol, not an implemented skill system or measured result. It requires an isolated candidate that can retain a procedure from an independently verified successful episode; no persistent runtime contract is introduced here.

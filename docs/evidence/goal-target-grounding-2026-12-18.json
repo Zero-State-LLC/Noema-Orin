@@ -1,0 +1,106 @@
+{
+  "check_1_oracle": {
+    "archivist": {
+      "cases": 266,
+      "cases_with_a_fact_candidate": 0,
+      "cases_with_a_valid_answer": 266,
+      "goal": "INSPECT_SCAR",
+      "heldout": 43,
+      "heldout_with_a_valid_answer": 43,
+      "oracle_rejects": {},
+      "target": "room",
+      "valid_answers_per_case": {
+        "max": 5,
+        "median": 5,
+        "min": 2
+      }
+    },
+    "custodian": {
+      "cases": 433,
+      "cases_with_a_fact_candidate": 0,
+      "cases_with_a_valid_answer": 433,
+      "goal": "REPAIR_INFRA",
+      "heldout": 96,
+      "heldout_with_a_valid_answer": 96,
+      "oracle_rejects": {
+        "unknown_target": 1236
+      },
+      "target": "entity",
+      "valid_answers_per_case": {
+        "max": 95,
+        "median": 9,
+        "min": 8
+      }
+    },
+    "every_case_has_observation_cite_and_room": true,
+    "fact_world_ids": 0,
+    "package": "7665f66",
+    "ran_before": "2026-12-18T07:17:28Z",
+    "script": "goal-target-grounding-2026-12-18/oracle.py",
+    "validator": "validate_case (live)"
+  },
+  "check_2_pinned": {
+    "archivist": {
+      "cases": 267,
+      "observed_valid": 1294,
+      "observed_values": 1294,
+      "prompt_errors": 0,
+      "schema_bytes": {
+        "max": 4126,
+        "median": 4052,
+        "min": 1648
+      },
+      "slot_empty": 0,
+      "slot_size": {
+        "max": 5,
+        "median": 5,
+        "min": 2
+      }
+    },
+    "custodian": {
+      "cases": 434,
+      "observed_valid": 12670,
+      "observed_values": 12670,
+      "prompt_errors": 0,
+      "schema_bytes": {
+        "max": 3906,
+        "median": 1489,
+        "min": 1395
+      },
+      "slot_empty": 0,
+      "slot_size": {
+        "max": 95,
+        "median": 9,
+        "min": 8
+      }
+    },
+    "prompt_version": 2,
+    "script": "goal-target-grounding-2026-12-18/pinned.py"
+  },
+  "claim_labels": {
+    "case_counts": "OBSERVED",
+    "cause_of_t9_rejections": "INFERRED",
+    "fix_effect": "NOT_COMPUTABLE"
+  },
+  "date": "2026-12-18",
+  "decision": "D-175",
+  "not_measured": [
+    "T-9 replies (not kept)",
+    "prompt version 2 on a model (needs a candidate-slot goal replay window)",
+    "whether a pinned REPAIR_INFRA entity is repairable (validator accepts any observed world ID)"
+  ],
+  "schema_version": 1,
+  "t9_baseline": {
+    "archivist_valid_of_15": {
+      "base-fa-on": 0,
+      "qwen3-1.7b": 0,
+      "qwen3-4b": 1
+    },
+    "custodian_valid_of_15": {
+      "base-fa-on": 0,
+      "qwen3-1.7b": 0,
+      "qwen3-4b": 0
+    },
+    "source": "t9-bakeoff-2026-12-18.json"
+  }
+}

@@ -538,7 +538,7 @@ def _parse_pairs(text: str) -> dict[str, str]:
 def run_offline_replay(args: argparse.Namespace) -> dict[str, Any]:
     """T-6: score a baseline policy on held-out D-078 sessions and summarise outcomes per role."""
     roles = _parse_pairs(args.roles) if args.roles else dict(DEFAULT_ROLES)
-    fleet = load_fleet(args.minds_root, roles=roles)
+    fleet = load_fleet(args.minds_root, roles=roles, stream=True)
     replay = evaluate_replay(fleet, POLICIES[args.policy], policy_name=args.policy,
                              salt=args.split_salt, heldout_pct=args.heldout_pct,
                              cognition=cognition_metrics(args.minds_root, roles=roles))

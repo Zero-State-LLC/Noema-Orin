@@ -1,0 +1,1562 @@
+{
+ "schema_version": 1,
+ "issue": 402,
+ "decision": "D-172",
+ "verdict": "FINALIST_QWEN3_1_7B",
+ "labels": {
+  "live_benchmark": "OBSERVED (synthetic workload, 12 requests per run)",
+  "goal_replay": "INFERRED (offline, held-out D-078 cases)",
+  "stall_measures": "TELEMETRY",
+  "tegrastats": "TELEMETRY",
+  "unit_states_and_times": "OBSERVED",
+  "finalist": "INFERRED"
+ },
+ "window": {
+  "unit": "noema-t9-window",
+  "run": "run-20261218T044425Z",
+  "harness": "7e988dd",
+  "deployed_fleet": "dfe1ba6",
+  "started": "2026-12-18T04:44:25Z",
+  "residents_stopped": "2026-12-18T04:44:33Z",
+  "batch_done": "2026-12-18T05:17:19Z",
+  "residents_started": "2026-12-18T05:17:19Z",
+  "closed": "2026-12-18T05:17:20Z",
+  "limit_s": 7200,
+  "close": {
+   "clocks_restored": true,
+   "not_active": []
+  },
+  "verify": "every resident took a turn after the window; GPU minimum clock 306 MHz again (exit 0)",
+  "stayed_up": [
+   "noema-maint-patrol",
+   "noema-embed-server",
+   "noema-dashboard"
+  ]
+ },
+ "runs_log": [
+  {
+   "run": "base-fa-on",
+   "start": "04:44:33Z",
+   "done": "04:52:57Z"
+  },
+  {
+   "run": "base-fa-off",
+   "start": "04:52:57Z",
+   "done": "04:53:21Z"
+  },
+  {
+   "run": "base-clocks-max",
+   "start": "04:53:21Z",
+   "done": "04:53:40Z"
+  },
+  {
+   "run": "qwen3-4b",
+   "start": "04:53:40Z",
+   "done": "05:05:39Z"
+  },
+  {
+   "run": "qwen3-1.7b",
+   "start": "05:05:39Z",
+   "done": "05:12:12Z"
+  },
+  {
+   "run": "base-nsys",
+   "start": "05:12:12Z",
+   "done": "05:17:19Z"
+  }
+ ],
+ "finalist": {
+  "rule": "A candidate is the finalist if it beats Qwen2.5-3B on GoalProposal validity, decode speed and free RAM together; with 90 goal cases a validity gap under about 10 points is not a win (T9-BAKEOFF-WINDOW.md).",
+  "baseline_run": "base-fa-on",
+  "comparisons": {
+   "qwen3-4b": {
+    "goal_validity": "61/90 against 60/90",
+    "goal_validity_gap_points": 1.1,
+    "decode_tok_s": [
+     12.37,
+     15.49
+    ],
+    "decode_change_pct": -20.1,
+    "min_free_ram_mib": [
+     1606,
+     2321
+    ],
+    "min_free_ram_change_mib": -715
+   },
+   "qwen3-1.7b": {
+    "goal_validity": "60/90 against 60/90",
+    "goal_validity_gap_points": 0.0,
+    "decode_tok_s": [
+     23.5,
+     15.49
+    ],
+    "decode_change_pct": 51.7,
+    "min_free_ram_mib": [
+     2822,
+     2321
+    ],
+    "min_free_ram_change_mib": 501
+   }
+  },
+  "qwen3-1.7b": "Ties on validity, faster decode and more free RAM: the finalist.",
+  "qwen3-4b": "Ties on validity, slower decode and less free RAM: not a finalist.",
+  "swap": "Approved (D-140); its own 24 h window after flag 4, with all four flags on (D-153). Nothing is swapped now."
+ },
+ "goal_roles_rejected_for_every_model": {
+  "custodian": "0/15 for all three models, every case unknown_target",
+  "archivist": "0/15, 1/15 and 0/15 (base, 4B, 1.7B), missing_target or unknown_target",
+  "cause": "NOT_COMPUTABLE: the same for every model, so it lies in the cases, the prompt or the grounding rule, not the model"
+ },
+ "nsight": {
+  "report": "nsys stats cuda_gpu_kern_sum and cuda_api_sum of base-nsys (300 s, resident flags)",
+  "kernel_time_s": 2.55,
+  "q4_k_matmul_share": 0.709,
+  "q6_k_matmul_share": 0.168,
+  "flash_attention_share": 0.026,
+  "top_api": [
+   {
+    "name": "cudaStreamSynchronize",
+    "time_pct": 86.2,
+    "calls": 2602
+   },
+   {
+    "name": "cudaLaunchKernel",
+    "time_pct": 6.2,
+    "calls": 40101
+   },
+   {
+    "name": "cudaMalloc",
+    "time_pct": 2.6,
+    "calls": 4
+   }
+  ],
+  "csv": [
+   "docs/evidence/t9-bakeoff-2026-12-18/base-nsys_cuda_gpu_kern_sum.csv",
+   "docs/evidence/t9-bakeoff-2026-12-18/base-nsys_cuda_api_sum.csv"
+  ]
+ },
+ "not_measured": [
+  "peak RAM with the six residents running (the finalist swap window)",
+  "stall measures during the nsys run (no samples)",
+  "what -fa auto resolves to on the resident server (not logged)"
+ ],
+ "summary": {
+  "close": {
+   "clocks_restored": true,
+   "not_active": []
+  },
+  "nsys_csv": [
+   "base-nsys_cuda_api_sum.csv",
+   "base-nsys_cuda_gpu_kern_sum.csv"
+  ],
+  "run": "run-20261218T044425Z",
+  "runs": {
+   "base-clocks-max": {
+    "backends": {
+     "llama_cpp_cuda": {
+      "backend": "llama_cpp_cuda",
+      "fairness": {
+       "agents": 6,
+       "jains_fairness_index": 1.0,
+       "per_agent": {
+        "m01": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.59,
+         "p95_latency_ms": 1332.62,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m02": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.83,
+         "p95_latency_ms": 1116.24,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m03": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.14,
+         "p95_latency_ms": 1072.92,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m04": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.68,
+         "p95_latency_ms": 1153.77,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m05": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.12,
+         "p95_latency_ms": 1301.32,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m06": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.62,
+         "p95_latency_ms": 1261.09,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        }
+       },
+       "reservation_summary": {
+        "CANCELLED_EXECUTION_ENDED": 0,
+        "COMPLETED": 12,
+        "FAILED": 0,
+        "NEVER_STARTED": 0,
+        "RESERVED": 0,
+        "RUNNING": 0,
+        "held": 0,
+        "total": 12
+       }
+      },
+      "metrics": {
+       "decision_quality": 0.8333,
+       "energy_per_useful_outcome_j": 10.324,
+       "ina3221_watts": 9.057,
+       "memory_avail_mib": 3215.0,
+       "multi_agent_fairness": 1.0,
+       "p95_latency_ms": 1332.62,
+       "recovery_behavior": 1.0,
+       "sustained_tok_s": 18.44,
+       "thermals_c": 64.1,
+       "ttft_ms": 157.0,
+       "useful_outcomes_rate": 1.0
+      },
+      "model": "base-clocks-max",
+      "precision": "INT4",
+      "recovery_reservation_summary": {
+       "CANCELLED_EXECUTION_ENDED": 1,
+       "COMPLETED": 13,
+       "FAILED": 0,
+       "NEVER_STARTED": 0,
+       "RESERVED": 0,
+       "RUNNING": 0,
+       "held": 0,
+       "total": 14
+      },
+      "recovery_verified": true,
+      "requests_completed_with_receipt": 12,
+      "requests_total": 12,
+      "rubric": {
+       "dimension_scores": {
+        "decision_quality": 0.8333,
+        "energy_per_useful_outcome_j": 0.9987,
+        "ina3221_watts": 0.8857,
+        "memory_mib": 1.0,
+        "multi_agent_fairness": 1.0,
+        "p95_latency_ms": 0.585,
+        "recovery_behavior": 1.0,
+        "sustained_tok_s": 0.461,
+        "thermals_c": 0.5225,
+        "ttft_ms": 0.8874,
+        "useful_outcomes": 1.0
+       },
+       "observed_weight_fraction": 1.0,
+       "weighted_score_full": 0.8327,
+       "weighted_score_observed_subset": 0.8327,
+       "weights": {
+        "decision_quality": 0.15,
+        "energy_per_useful_outcome_j": 0.04,
+        "ina3221_watts": 0.05,
+        "memory_mib": 0.08,
+        "multi_agent_fairness": 0.04,
+        "p95_latency_ms": 0.1,
+        "recovery_behavior": 0.03,
+        "sustained_tok_s": 0.12,
+        "thermals_c": 0.04,
+        "ttft_ms": 0.1,
+        "useful_outcomes": 0.25
+       }
+      }
+     }
+    },
+    "claim_label": "OBSERVED",
+    "goal": null,
+    "hardware_telemetry_by_backend": {
+     "llama_cpp_cuda": {
+      "cpu_temp_c": 64.1,
+      "gpu_load_pct": 4.8,
+      "gpu_temp_c": 63.0,
+      "kv_cache_ratio": "NOT_COMPUTABLE",
+      "llama_tps": "NOT_COMPUTABLE",
+      "mem_avail_mib": 3215,
+      "psi_full_pct": "NOT_COMPUTABLE",
+      "psi_level": "UNKNOWN",
+      "psi_reason": "psi_unavailable",
+      "psi_some_pct": "NOT_COMPUTABLE",
+      "psi_status": "UNKNOWN",
+      "vdd_in_mw": 9057
+     }
+    },
+    "stall": {
+     "allocstall_per_s": {
+      "max": 0.7998,
+      "p50": 0.1999,
+      "p95": 0.7998
+     },
+     "max_disk_busy_share": {
+      "max": 0.0256,
+      "p50": 0.024,
+      "p95": 0.0256
+     },
+     "pgscan_direct_per_s": {
+      "max": 11.3972,
+      "p50": 0.0,
+      "p95": 11.3972
+     },
+     "runq_wait_share": {
+      "max": 0.1249,
+      "p50": 0.0781,
+      "p95": 0.1249
+     },
+     "samples": 3
+    },
+    "tegrastats": {
+     "min_free_ram_mib": 3368,
+     "peak_vdd_in_mw": 17362,
+     "samples": 15
+    },
+    "terminal_state": "SIGTERM",
+    "wall_time_ms": 18859.17
+   },
+   "base-fa-off": {
+    "backends": {
+     "llama_cpp_cuda": {
+      "backend": "llama_cpp_cuda",
+      "fairness": {
+       "agents": 6,
+       "jains_fairness_index": 1.0,
+       "per_agent": {
+        "m01": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.02,
+         "p95_latency_ms": 1855.06,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m02": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.7,
+         "p95_latency_ms": 1425.05,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m03": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.12,
+         "p95_latency_ms": 1324.83,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m04": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.02,
+         "p95_latency_ms": 1415.52,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m05": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 11.08,
+         "p95_latency_ms": 1554.3,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m06": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.36,
+         "p95_latency_ms": 1619.19,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        }
+       },
+       "reservation_summary": {
+        "CANCELLED_EXECUTION_ENDED": 0,
+        "COMPLETED": 12,
+        "FAILED": 0,
+        "NEVER_STARTED": 0,
+        "RESERVED": 0,
+        "RUNNING": 0,
+        "held": 0,
+        "total": 12
+       }
+      },
+      "metrics": {
+       "decision_quality": 0.8333,
+       "energy_per_useful_outcome_j": 12.653,
+       "ina3221_watts": 8.647,
+       "memory_avail_mib": 3271.0,
+       "multi_agent_fairness": 1.0,
+       "p95_latency_ms": 1855.06,
+       "recovery_behavior": 1.0,
+       "sustained_tok_s": 14.88,
+       "thermals_c": 65.1,
+       "ttft_ms": 188.15,
+       "useful_outcomes_rate": 1.0
+      },
+      "model": "base-fa-off",
+      "precision": "INT4",
+      "recovery_reservation_summary": {
+       "CANCELLED_EXECUTION_ENDED": 1,
+       "COMPLETED": 13,
+       "FAILED": 0,
+       "NEVER_STARTED": 0,
+       "RESERVED": 0,
+       "RUNNING": 0,
+       "held": 0,
+       "total": 14
+      },
+      "recovery_verified": true,
+      "requests_completed_with_receipt": 12,
+      "requests_total": 12,
+      "rubric": {
+       "dimension_scores": {
+        "decision_quality": 0.8333,
+        "energy_per_useful_outcome_j": 0.9889,
+        "ina3221_watts": 0.9085,
+        "memory_mib": 1.0,
+        "multi_agent_fairness": 1.0,
+        "p95_latency_ms": 0.4017,
+        "recovery_behavior": 1.0,
+        "sustained_tok_s": 0.372,
+        "thermals_c": 0.4975,
+        "ttft_ms": 0.8546,
+        "useful_outcomes": 1.0
+       },
+       "observed_weight_fraction": 1.0,
+       "weighted_score_full": 0.8001,
+       "weighted_score_observed_subset": 0.8001,
+       "weights": {
+        "decision_quality": 0.15,
+        "energy_per_useful_outcome_j": 0.04,
+        "ina3221_watts": 0.05,
+        "memory_mib": 0.08,
+        "multi_agent_fairness": 0.04,
+        "p95_latency_ms": 0.1,
+        "recovery_behavior": 0.03,
+        "sustained_tok_s": 0.12,
+        "thermals_c": 0.04,
+        "ttft_ms": 0.1,
+        "useful_outcomes": 0.25
+       }
+      }
+     }
+    },
+    "claim_label": "OBSERVED",
+    "goal": null,
+    "hardware_telemetry_by_backend": {
+     "llama_cpp_cuda": {
+      "cpu_temp_c": 65.1,
+      "gpu_load_pct": 18.7,
+      "gpu_temp_c": 64.0,
+      "kv_cache_ratio": "NOT_COMPUTABLE",
+      "llama_tps": "NOT_COMPUTABLE",
+      "mem_avail_mib": 3271,
+      "psi_full_pct": "NOT_COMPUTABLE",
+      "psi_level": "UNKNOWN",
+      "psi_reason": "psi_unavailable",
+      "psi_some_pct": "NOT_COMPUTABLE",
+      "psi_status": "UNKNOWN",
+      "vdd_in_mw": 8647
+     }
+    },
+    "stall": {
+     "allocstall_per_s": {
+      "max": 0.0,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "max_disk_busy_share": {
+      "max": 0.0304,
+      "p50": 0.0208,
+      "p95": 0.0304
+     },
+     "pgscan_direct_per_s": {
+      "max": 0.0,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "runq_wait_share": {
+      "max": 0.1769,
+      "p50": 0.1494,
+      "p95": 0.1769
+     },
+     "samples": 3
+    },
+    "tegrastats": {
+     "min_free_ram_mib": 3136,
+     "peak_vdd_in_mw": 16892,
+     "samples": 19
+    },
+    "terminal_state": "SIGTERM",
+    "wall_time_ms": 23213.43
+   },
+   "base-fa-on": {
+    "backends": {
+     "llama_cpp_cuda": {
+      "backend": "llama_cpp_cuda",
+      "fairness": {
+       "agents": 6,
+       "jains_fairness_index": 1.0,
+       "per_agent": {
+        "m01": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.41,
+         "p95_latency_ms": 1795.96,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m02": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.41,
+         "p95_latency_ms": 1277.16,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m03": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 11.12,
+         "p95_latency_ms": 1266.15,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m04": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 11.56,
+         "p95_latency_ms": 1414.99,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m05": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 11.46,
+         "p95_latency_ms": 1520.47,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m06": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 11.26,
+         "p95_latency_ms": 1360.13,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        }
+       },
+       "reservation_summary": {
+        "CANCELLED_EXECUTION_ENDED": 0,
+        "COMPLETED": 12,
+        "FAILED": 0,
+        "NEVER_STARTED": 0,
+        "RESERVED": 0,
+        "RUNNING": 0,
+        "held": 0,
+        "total": 12
+       }
+      },
+      "metrics": {
+       "decision_quality": 0.8333,
+       "energy_per_useful_outcome_j": 10.334,
+       "ina3221_watts": 7.712,
+       "memory_avail_mib": 3386.0,
+       "multi_agent_fairness": 1.0,
+       "p95_latency_ms": 1795.96,
+       "recovery_behavior": 1.0,
+       "sustained_tok_s": 15.49,
+       "thermals_c": 52.1,
+       "ttft_ms": 163.84,
+       "useful_outcomes_rate": 1.0
+      },
+      "model": "base-fa-on",
+      "precision": "INT4",
+      "recovery_reservation_summary": {
+       "CANCELLED_EXECUTION_ENDED": 1,
+       "COMPLETED": 13,
+       "FAILED": 0,
+       "NEVER_STARTED": 0,
+       "RESERVED": 0,
+       "RUNNING": 0,
+       "held": 0,
+       "total": 14
+      },
+      "recovery_verified": true,
+      "requests_completed_with_receipt": 12,
+      "requests_total": 12,
+      "rubric": {
+       "dimension_scores": {
+        "decision_quality": 0.8333,
+        "energy_per_useful_outcome_j": 0.9986,
+        "ina3221_watts": 0.9604,
+        "memory_mib": 1.0,
+        "multi_agent_fairness": 1.0,
+        "p95_latency_ms": 0.4225,
+        "recovery_behavior": 1.0,
+        "sustained_tok_s": 0.3872,
+        "thermals_c": 0.8225,
+        "ttft_ms": 0.8802,
+        "useful_outcomes": 1.0
+       },
+       "observed_weight_fraction": 1.0,
+       "weighted_score_full": 0.8226,
+       "weighted_score_observed_subset": 0.8226,
+       "weights": {
+        "decision_quality": 0.15,
+        "energy_per_useful_outcome_j": 0.04,
+        "ina3221_watts": 0.05,
+        "memory_mib": 0.08,
+        "multi_agent_fairness": 0.04,
+        "p95_latency_ms": 0.1,
+        "recovery_behavior": 0.03,
+        "sustained_tok_s": 0.12,
+        "thermals_c": 0.04,
+        "ttft_ms": 0.1,
+        "useful_outcomes": 0.25
+       }
+      }
+     }
+    },
+    "claim_label": "OBSERVED",
+    "goal": {
+     "by_role": {
+      "archivist": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 0,
+       "rejected": {
+        "missing_target": 14,
+        "unknown_target": 1
+       },
+       "status": "OBSERVED",
+       "value": 0.0
+      },
+      "custodian": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 0,
+       "rejected": {
+        "unknown_target": 15
+       },
+       "status": "OBSERVED",
+       "value": 0.0
+      },
+      "founder": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "quartermaster": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "speaker": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "surveyor": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      }
+     },
+     "cases": {
+      "limit": {
+       "max_cases": 90,
+       "method": "equal share per member, evenly spaced"
+      },
+      "loaded": 1614,
+      "scored": 90,
+      "skipped": {
+       "max_cases": 227,
+       "train": 1297
+      }
+     },
+     "catalog_version": 1,
+     "claim_label": "INFERRED",
+     "evidence_scope": "OFFLINE_GOAL_REPLAY",
+     "goal_proposal_validity": {
+      "denominator": 90,
+      "no_answer": 0,
+      "numerator": 60,
+      "rejected": {
+       "missing_target": 14,
+       "unknown_target": 16
+      },
+      "status": "OBSERVED",
+      "value": 0.6667
+     },
+     "latency_s": {
+      "n": 90,
+      "p50": 5.4375,
+      "p95": 7.4148
+     },
+     "mode": "goal-replay",
+     "policy": "endpoint",
+     "schema_version": 1,
+     "split": {
+      "heldout_pct": 20,
+      "method": "sha256(salt:session)[:8] mod 100 < heldout_pct",
+      "salt": "d078-heldout-v1",
+      "unit": "session"
+     }
+    },
+    "hardware_telemetry_by_backend": {
+     "llama_cpp_cuda": {
+      "cpu_temp_c": 52.1,
+      "gpu_load_pct": 0.0,
+      "gpu_temp_c": 51.4,
+      "kv_cache_ratio": "NOT_COMPUTABLE",
+      "llama_tps": "NOT_COMPUTABLE",
+      "mem_avail_mib": 3386,
+      "psi_full_pct": "NOT_COMPUTABLE",
+      "psi_level": "UNKNOWN",
+      "psi_reason": "psi_unavailable",
+      "psi_some_pct": "NOT_COMPUTABLE",
+      "psi_status": "UNKNOWN",
+      "vdd_in_mw": 7712
+     }
+    },
+    "stall": {
+     "allocstall_per_s": {
+      "max": 0.5998,
+      "p50": 0.0,
+      "p95": 0.3999
+     },
+     "max_disk_busy_share": {
+      "max": 0.0304,
+      "p50": 0.008,
+      "p95": 0.0232
+     },
+     "pgscan_direct_per_s": {
+      "max": 37.5872,
+      "p50": 0.0,
+      "p95": 20.9904
+     },
+     "runq_wait_share": {
+      "max": 0.2466,
+      "p50": 0.0938,
+      "p95": 0.1642
+     },
+     "samples": 99
+    },
+    "tegrastats": {
+     "min_free_ram_mib": 2321,
+     "peak_vdd_in_mw": 20312,
+     "samples": 496
+    },
+    "terminal_state": "SIGTERM",
+    "wall_time_ms": 503768.69
+   },
+   "base-nsys": {
+    "backends": {
+     "llama_cpp_cuda": {
+      "backend": "llama_cpp_cuda",
+      "fairness": {
+       "agents": 6,
+       "jains_fairness_index": 1.0,
+       "per_agent": {
+        "m01": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.53,
+         "p95_latency_ms": 1651.8,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m02": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.57,
+         "p95_latency_ms": 1299.6,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m03": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 11.75,
+         "p95_latency_ms": 1285.49,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m04": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.44,
+         "p95_latency_ms": 1448.39,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m05": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.9,
+         "p95_latency_ms": 1513.47,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m06": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.51,
+         "p95_latency_ms": 1490.92,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        }
+       },
+       "reservation_summary": {
+        "CANCELLED_EXECUTION_ENDED": 0,
+        "COMPLETED": 12,
+        "FAILED": 0,
+        "NEVER_STARTED": 0,
+        "RESERVED": 0,
+        "RUNNING": 0,
+        "held": 0,
+        "total": 12
+       }
+      },
+      "metrics": {
+       "decision_quality": 0.8333,
+       "energy_per_useful_outcome_j": 11.09,
+       "ina3221_watts": 8.055,
+       "memory_avail_mib": 2576.0,
+       "multi_agent_fairness": 1.0,
+       "p95_latency_ms": 1651.8,
+       "recovery_behavior": 1.0,
+       "sustained_tok_s": 15.02,
+       "thermals_c": 64.9,
+       "ttft_ms": 169.72,
+       "useful_outcomes_rate": 1.0
+      },
+      "model": "base-nsys",
+      "precision": "INT4",
+      "recovery_reservation_summary": {
+       "CANCELLED_EXECUTION_ENDED": 1,
+       "COMPLETED": 13,
+       "FAILED": 0,
+       "NEVER_STARTED": 0,
+       "RESERVED": 0,
+       "RUNNING": 0,
+       "held": 0,
+       "total": 14
+      },
+      "recovery_verified": true,
+      "requests_completed_with_receipt": 12,
+      "requests_total": 12,
+      "rubric": {
+       "dimension_scores": {
+        "decision_quality": 0.8333,
+        "energy_per_useful_outcome_j": 0.9955,
+        "ina3221_watts": 0.9414,
+        "memory_mib": 0.8385,
+        "multi_agent_fairness": 1.0,
+        "p95_latency_ms": 0.4731,
+        "recovery_behavior": 1.0,
+        "sustained_tok_s": 0.3755,
+        "thermals_c": 0.5025,
+        "ttft_ms": 0.874,
+        "useful_outcomes": 1.0
+       },
+       "observed_weight_fraction": 1.0,
+       "weighted_score_full": 0.7988,
+       "weighted_score_observed_subset": 0.7988,
+       "weights": {
+        "decision_quality": 0.15,
+        "energy_per_useful_outcome_j": 0.04,
+        "ina3221_watts": 0.05,
+        "memory_mib": 0.08,
+        "multi_agent_fairness": 0.04,
+        "p95_latency_ms": 0.1,
+        "recovery_behavior": 0.03,
+        "sustained_tok_s": 0.12,
+        "thermals_c": 0.04,
+        "ttft_ms": 0.1,
+        "useful_outcomes": 0.25
+       }
+      }
+     }
+    },
+    "claim_label": "OBSERVED",
+    "goal": null,
+    "hardware_telemetry_by_backend": {
+     "llama_cpp_cuda": {
+      "cpu_temp_c": 64.9,
+      "gpu_load_pct": 15.1,
+      "gpu_temp_c": 63.8,
+      "kv_cache_ratio": "NOT_COMPUTABLE",
+      "llama_tps": "NOT_COMPUTABLE",
+      "mem_avail_mib": 2576,
+      "psi_full_pct": "NOT_COMPUTABLE",
+      "psi_level": "UNKNOWN",
+      "psi_reason": "psi_unavailable",
+      "psi_some_pct": "NOT_COMPUTABLE",
+      "psi_status": "UNKNOWN",
+      "vdd_in_mw": 8055
+     }
+    },
+    "stall": {
+     "reason": "no stall samples",
+     "status": "NOT_COMPUTABLE"
+    },
+    "tegrastats": {
+     "min_free_ram_mib": 2542,
+     "peak_vdd_in_mw": 17401,
+     "samples": 297
+    },
+    "terminal_state": "CLEAN_EXIT",
+    "wall_time_ms": 304607.5
+   },
+   "qwen3-1.7b": {
+    "backends": {
+     "llama_cpp_cuda": {
+      "backend": "llama_cpp_cuda",
+      "fairness": {
+       "agents": 6,
+       "jains_fairness_index": 1.0,
+       "per_agent": {
+        "m01": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.72,
+         "p95_latency_ms": 1406.41,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m02": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.08,
+         "p95_latency_ms": 1155.81,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m03": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.24,
+         "p95_latency_ms": 1074.65,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m04": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.89,
+         "p95_latency_ms": 1121.97,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m05": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.82,
+         "p95_latency_ms": 1036.08,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m06": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.56,
+         "p95_latency_ms": 1148.93,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        }
+       },
+       "reservation_summary": {
+        "CANCELLED_EXECUTION_ENDED": 0,
+        "COMPLETED": 12,
+        "FAILED": 0,
+        "NEVER_STARTED": 0,
+        "RESERVED": 0,
+        "RUNNING": 0,
+        "held": 0,
+        "total": 12
+       }
+      },
+      "metrics": {
+       "decision_quality": 0.9167,
+       "energy_per_useful_outcome_j": 8.408,
+       "ina3221_watts": 7.502,
+       "memory_avail_mib": 3672.0,
+       "multi_agent_fairness": 1.0,
+       "p95_latency_ms": 1406.41,
+       "recovery_behavior": 1.0,
+       "sustained_tok_s": 23.5,
+       "thermals_c": 65.0,
+       "ttft_ms": 121.74,
+       "useful_outcomes_rate": 1.0
+      },
+      "model": "qwen3-1.7b",
+      "precision": "INT4",
+      "recovery_reservation_summary": {
+       "CANCELLED_EXECUTION_ENDED": 1,
+       "COMPLETED": 13,
+       "FAILED": 0,
+       "NEVER_STARTED": 0,
+       "RESERVED": 0,
+       "RUNNING": 0,
+       "held": 0,
+       "total": 14
+      },
+      "recovery_verified": true,
+      "requests_completed_with_receipt": 12,
+      "requests_total": 12,
+      "rubric": {
+       "dimension_scores": {
+        "decision_quality": 0.9167,
+        "energy_per_useful_outcome_j": 1.0,
+        "ina3221_watts": 0.9721,
+        "memory_mib": 1.0,
+        "multi_agent_fairness": 1.0,
+        "p95_latency_ms": 0.5592,
+        "recovery_behavior": 1.0,
+        "sustained_tok_s": 0.5875,
+        "thermals_c": 0.5,
+        "ttft_ms": 0.9245,
+        "useful_outcomes": 1.0
+       },
+       "observed_weight_fraction": 1.0,
+       "weighted_score_full": 0.865,
+       "weighted_score_observed_subset": 0.865,
+       "weights": {
+        "decision_quality": 0.15,
+        "energy_per_useful_outcome_j": 0.04,
+        "ina3221_watts": 0.05,
+        "memory_mib": 0.08,
+        "multi_agent_fairness": 0.04,
+        "p95_latency_ms": 0.1,
+        "recovery_behavior": 0.03,
+        "sustained_tok_s": 0.12,
+        "thermals_c": 0.04,
+        "ttft_ms": 0.1,
+        "useful_outcomes": 0.25
+       }
+      }
+     }
+    },
+    "claim_label": "OBSERVED",
+    "goal": {
+     "by_role": {
+      "archivist": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 0,
+       "rejected": {
+        "unknown_target": 15
+       },
+       "status": "OBSERVED",
+       "value": 0.0
+      },
+      "custodian": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 0,
+       "rejected": {
+        "unknown_target": 15
+       },
+       "status": "OBSERVED",
+       "value": 0.0
+      },
+      "founder": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "quartermaster": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "speaker": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "surveyor": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      }
+     },
+     "cases": {
+      "limit": {
+       "max_cases": 90,
+       "method": "equal share per member, evenly spaced"
+      },
+      "loaded": 1614,
+      "scored": 90,
+      "skipped": {
+       "max_cases": 227,
+       "train": 1297
+      }
+     },
+     "catalog_version": 1,
+     "claim_label": "INFERRED",
+     "evidence_scope": "OFFLINE_GOAL_REPLAY",
+     "goal_proposal_validity": {
+      "denominator": 90,
+      "no_answer": 0,
+      "numerator": 60,
+      "rejected": {
+       "unknown_target": 30
+      },
+      "status": "OBSERVED",
+      "value": 0.6667
+     },
+     "latency_s": {
+      "n": 90,
+      "p50": 4.2734,
+      "p95": 4.9727
+     },
+     "mode": "goal-replay",
+     "policy": "endpoint",
+     "schema_version": 1,
+     "split": {
+      "heldout_pct": 20,
+      "method": "sha256(salt:session)[:8] mod 100 < heldout_pct",
+      "salt": "d078-heldout-v1",
+      "unit": "session"
+     }
+    },
+    "hardware_telemetry_by_backend": {
+     "llama_cpp_cuda": {
+      "cpu_temp_c": 65.0,
+      "gpu_load_pct": 0.0,
+      "gpu_temp_c": 64.7,
+      "kv_cache_ratio": "NOT_COMPUTABLE",
+      "llama_tps": "NOT_COMPUTABLE",
+      "mem_avail_mib": 3672,
+      "psi_full_pct": "NOT_COMPUTABLE",
+      "psi_level": "UNKNOWN",
+      "psi_reason": "psi_unavailable",
+      "psi_some_pct": "NOT_COMPUTABLE",
+      "psi_status": "UNKNOWN",
+      "vdd_in_mw": 7502
+     }
+    },
+    "stall": {
+     "allocstall_per_s": {
+      "max": 0.5998,
+      "p50": 0.0,
+      "p95": 0.3999
+     },
+     "max_disk_busy_share": {
+      "max": 0.0272,
+      "p50": 0.0056,
+      "p95": 0.0176
+     },
+     "pgscan_direct_per_s": {
+      "max": 0.0,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "runq_wait_share": {
+      "max": 0.1853,
+      "p50": 0.089,
+      "p95": 0.1742
+     },
+     "samples": 77
+    },
+    "tegrastats": {
+     "min_free_ram_mib": 2822,
+     "peak_vdd_in_mw": 20434,
+     "samples": 387
+    },
+    "terminal_state": "SIGTERM",
+    "wall_time_ms": 393205.51
+   },
+   "qwen3-4b": {
+    "backends": {
+     "llama_cpp_cuda": {
+      "backend": "llama_cpp_cuda",
+      "fairness": {
+       "agents": 6,
+       "jains_fairness_index": 1.0,
+       "per_agent": {
+        "m01": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.22,
+         "p95_latency_ms": 1758.33,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m02": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 9.9,
+         "p95_latency_ms": 1754.47,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m03": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.24,
+         "p95_latency_ms": 1605.57,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m04": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 12.45,
+         "p95_latency_ms": 1712.53,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m05": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.95,
+         "p95_latency_ms": 1697.69,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        },
+        "m06": {
+         "cancelled": 0,
+         "completed": 2,
+         "denied": 0,
+         "mean_wait_ms": 10.76,
+         "p95_latency_ms": 1601.05,
+         "receipt_failures": 0,
+         "submitted": 2,
+         "unverified_held": 0
+        }
+       },
+       "reservation_summary": {
+        "CANCELLED_EXECUTION_ENDED": 0,
+        "COMPLETED": 12,
+        "FAILED": 0,
+        "NEVER_STARTED": 0,
+        "RESERVED": 0,
+        "RUNNING": 0,
+        "held": 0,
+        "total": 12
+       }
+      },
+      "metrics": {
+       "decision_quality": 1.0,
+       "energy_per_useful_outcome_j": 12.741,
+       "ina3221_watts": 7.7,
+       "memory_avail_mib": 2566.0,
+       "multi_agent_fairness": 1.0,
+       "p95_latency_ms": 1758.33,
+       "recovery_behavior": 1.0,
+       "sustained_tok_s": 12.37,
+       "thermals_c": 62.7,
+       "ttft_ms": 215.17,
+       "useful_outcomes_rate": 1.0
+      },
+      "model": "qwen3-4b",
+      "precision": "INT4",
+      "recovery_reservation_summary": {
+       "CANCELLED_EXECUTION_ENDED": 1,
+       "COMPLETED": 13,
+       "FAILED": 0,
+       "NEVER_STARTED": 0,
+       "RESERVED": 0,
+       "RUNNING": 0,
+       "held": 0,
+       "total": 14
+      },
+      "recovery_verified": true,
+      "requests_completed_with_receipt": 12,
+      "requests_total": 12,
+      "rubric": {
+       "dimension_scores": {
+        "decision_quality": 1.0,
+        "energy_per_useful_outcome_j": 0.9886,
+        "ina3221_watts": 0.9611,
+        "memory_mib": 0.8353,
+        "multi_agent_fairness": 1.0,
+        "p95_latency_ms": 0.4357,
+        "recovery_behavior": 1.0,
+        "sustained_tok_s": 0.3092,
+        "thermals_c": 0.5575,
+        "ttft_ms": 0.8261,
+        "useful_outcomes": 1.0
+       },
+       "observed_weight_fraction": 1.0,
+       "weighted_score_full": 0.81,
+       "weighted_score_observed_subset": 0.81,
+       "weights": {
+        "decision_quality": 0.15,
+        "energy_per_useful_outcome_j": 0.04,
+        "ina3221_watts": 0.05,
+        "memory_mib": 0.08,
+        "multi_agent_fairness": 0.04,
+        "p95_latency_ms": 0.1,
+        "recovery_behavior": 0.03,
+        "sustained_tok_s": 0.12,
+        "thermals_c": 0.04,
+        "ttft_ms": 0.1,
+        "useful_outcomes": 0.25
+       }
+      }
+     }
+    },
+    "claim_label": "OBSERVED",
+    "goal": {
+     "by_role": {
+      "archivist": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 1,
+       "rejected": {
+        "unknown_target": 14
+       },
+       "status": "OBSERVED",
+       "value": 0.0667
+      },
+      "custodian": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 0,
+       "rejected": {
+        "unknown_target": 15
+       },
+       "status": "OBSERVED",
+       "value": 0.0
+      },
+      "founder": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "quartermaster": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "speaker": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      },
+      "surveyor": {
+       "denominator": 15,
+       "no_answer": 0,
+       "numerator": 15,
+       "rejected": {},
+       "status": "OBSERVED",
+       "value": 1.0
+      }
+     },
+     "cases": {
+      "limit": {
+       "max_cases": 90,
+       "method": "equal share per member, evenly spaced"
+      },
+      "loaded": 1614,
+      "scored": 90,
+      "skipped": {
+       "max_cases": 227,
+       "train": 1297
+      }
+     },
+     "catalog_version": 1,
+     "claim_label": "INFERRED",
+     "evidence_scope": "OFFLINE_GOAL_REPLAY",
+     "goal_proposal_validity": {
+      "denominator": 90,
+      "no_answer": 0,
+      "numerator": 61,
+      "rejected": {
+       "unknown_target": 29
+      },
+      "status": "OBSERVED",
+      "value": 0.6778
+     },
+     "latency_s": {
+      "n": 90,
+      "p50": 7.93,
+      "p95": 10.5302
+     },
+     "mode": "goal-replay",
+     "policy": "endpoint",
+     "schema_version": 1,
+     "split": {
+      "heldout_pct": 20,
+      "method": "sha256(salt:session)[:8] mod 100 < heldout_pct",
+      "salt": "d078-heldout-v1",
+      "unit": "session"
+     }
+    },
+    "hardware_telemetry_by_backend": {
+     "llama_cpp_cuda": {
+      "cpu_temp_c": 62.7,
+      "gpu_load_pct": 0.0,
+      "gpu_temp_c": 61.7,
+      "kv_cache_ratio": "NOT_COMPUTABLE",
+      "llama_tps": "NOT_COMPUTABLE",
+      "mem_avail_mib": 2566,
+      "psi_full_pct": "NOT_COMPUTABLE",
+      "psi_level": "UNKNOWN",
+      "psi_reason": "psi_unavailable",
+      "psi_some_pct": "NOT_COMPUTABLE",
+      "psi_status": "UNKNOWN",
+      "vdd_in_mw": 7700
+     }
+    },
+    "stall": {
+     "allocstall_per_s": {
+      "max": 0.5998,
+      "p50": 0.0,
+      "p95": 0.3999
+     },
+     "max_disk_busy_share": {
+      "max": 0.0328,
+      "p50": 0.0072,
+      "p95": 0.0168
+     },
+     "pgscan_direct_per_s": {
+      "max": 30.1908,
+      "p50": 0.0,
+      "p95": 0.0
+     },
+     "runq_wait_share": {
+      "max": 0.1883,
+      "p50": 0.0916,
+      "p95": 0.164
+     },
+     "samples": 142
+    },
+    "tegrastats": {
+     "min_free_ram_mib": 1606,
+     "peak_vdd_in_mw": 20078,
+     "samples": 708
+    },
+    "terminal_state": "SIGTERM",
+    "wall_time_ms": 718428.63
+   }
+  },
+  "schema_version": 1
+ }
+}
