@@ -1668,3 +1668,15 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Why it ends itself.** D-142 caps the run at 24 h, and the session that starts it may not be there at the end. The owner approved the end restart in advance.
 - **Not automatic.** The receipt, the ADVERSARY pass and #337's closure, which needs Danny's explicit yes (D-124). The scheduled task `n337-native-run-close` on the Mac reads the result at 07:00Z on 2026-12-19 and opens the receipt PR without merging it. It changes nothing on the Orin. The session's permission mode first blocked it; the owner then approved it ("Approve the scheduled task").
 - **If the Orin reboots during the run,** the transient timers are lost and receipts stay on. The close task reports it, and an attended session ends the run.
+
+## D-175: Goal targets are pinned to grounded world IDs; the validator is unchanged (2026-12-18)
+
+- **The cause T-9 left open is narrowed (D-172).** Two counts-only checks on the Orin ([evidence](docs/evidence/GOAL-TARGET-GROUNDING-2026-12-18.md)):
+  - **Every captured case** of the archivist (266) and custodian (433) has a target the live validator accepts: a world ID the observation names, with the observation cited. The archivist has 2 to 5 per case, the custodian 8 to 95.
+  - **No fact names a world ID** in any of those cases. A target can only be grounded through the observation.
+  - So the rule and the cases were fine. A model failed by inventing an ID, using the wrong slot, or leaving out the observation's cite (`INFERRED`: T-9 kept no replies).
+- **Decided: prompt version 2.** For a role with a targeted goal, `target.id` and `target.room` are pinned enums of the case's grounded world IDs, as goals, steps and cites already were. A slot with nothing to pin is left out. The system text says which slot each target kind fills, and that a target taken from `observation.ids` needs `observation.id` in cites. Roles without a targeted goal keep the free target object. Over every case, the pinned slots were never empty, and every observed value in them validated with the observation cited (1,294 of 1,294 archivist, 12,670 of 12,670 custodian).
+- **Kept: the validator.** Requiring the observation's cite stays, and so do T-9's rates as the baseline. Relaxing it would have changed what T-9 measured.
+- **Added: the cause of each target rejection,** counted in the goal replay (`target_detail`), with `prompt_version` in its report. The next replay says why, not only that.
+- **Next, before flag 3:** a goal replay of prompt version 2 on a model, on a candidate slot, since the replay refuses the residents' server (R10). That needs a short window like T-9's, which stops the fleet. It waits until #337's native run has ended and its receipt is written. Flag 3 also needs a deploy that carries this change.
+- **Not changed:** the validator still accepts any observed world ID for `REPAIR_INFRA`, players and contracts included. Pinning narrows nothing there; it is open before flag 3.
