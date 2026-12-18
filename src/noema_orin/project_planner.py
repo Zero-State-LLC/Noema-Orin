@@ -9,6 +9,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from .agenda import AgendaManager, AgendaStep, GOAL_COMPLETION_VERBS, MAX_AGENDA_STEPS
+from .engine_rules import STORAGE_CAPACITY
+from .institutional import ordinary_material_free_repair
+from .strategy import _number
 
 PROJECT_KINDS = frozenset({"REPAIR_INFRA", "POST_CONTRACT", "RESTOCK_STALL",
                            "INSPECT_SCAR", "HERALD_DIGEST", "SURVEY_FRONTIER"})
@@ -116,12 +119,15 @@ def _value(obj: Any, name: str) -> Any:
     return obj.get(name) if isinstance(obj, Mapping) else getattr(obj, name, None)
 
 
-def proposal_matches_goal(step: AgendaStep, proposal: Any, options: list) -> bool:
+def proposal_matches_goal(step: AgendaStep, proposal: Any, options: list, *,
+                          observed_budgets: Mapping | None = None) -> bool:
     """Check action family and exact target against an already-authorized menu.
 
     A targetless offer is never a wildcard for a target-bound goal. This guard
     does not validate arbitrary action arguments or confer authority on a menu.
     The caller remains responsible for current room and full action validation.
+    Phase II dispatch supplies observed_budgets for its material-free repair check.
+    Omitting it preserves the action-family matcher used by older callers.
     """
     if not isinstance(step, AgendaStep) or step.goal_kind not in GOAL_COMPLETION_VERBS:
         return False
@@ -132,6 +138,19 @@ def proposal_matches_goal(step: AgendaStep, proposal: Any, options: list) -> boo
         return False
     if not isinstance(options, list):
         return False
+    if step.goal_kind == "REPAIR_INFRA" and observed_budgets is not None:
+        free_storage = _number(observed_budgets.get("storage"))
+        if free_storage is None:
+            return False
+        if free_storage >= STORAGE_CAPACITY:
+            energy = _number(observed_budgets.get("energy"))
+            compute = _number(observed_budgets.get("compute"))
+            args = _value(proposal, "arguments")
+            # The client can carry the public primary-affordance label in args.
+            ordinary_args = args in ({"operation": "REPAIR"}, {"operation": "REPAIR", "kind": "primary"})
+            return (action == "REPAIR" and ordinary_args
+                    and energy is not None and energy >= 3 and compute is not None and compute >= 2
+                    and ordinary_material_free_repair(options, target))
     return any(isinstance(option, dict) and option.get("action") == action
                and option.get("target_id") == target and option.get("available") is not False
                and (not isinstance(option.get("raw"), dict) or option["raw"].get("available") is not False)
