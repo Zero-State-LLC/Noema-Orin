@@ -239,10 +239,10 @@ def _is_transport_drop(exc: BaseException) -> bool:
 
 
 class PacedAdapter:
-    """Stop-aware adapter wrapper and operator-stop (`SIGTERM`) report normalizer.
+    """Stop-aware adapter wrapper and local abstention report normalizer.
 
     `noema-client 0.3.2`'s `play(..., stop_event=stop)` natively sleeps on `stop_event` between turns;
-    `decide()` stays non-blocking and only guards against starting a turn after `stop` is set.
+    `decide()` stays non-blocking and guards against starting a turn after `stop` is set.
     """
 
     def __init__(self, inner, stop, pause: float = 0.0, *, duration: float | None = None, clock=None) -> None:
@@ -257,17 +257,20 @@ class PacedAdapter:
         """Start a session. Call right before each client.play()."""
         self.decided = 0
         self.started = self.clock()
-        self.declined: str | None = None  # "stop" once decide() returns None due to operator stop
+        self.declined: str | None = None
 
     def decide(self, context):
         if self.stop.is_set():
             self.declined = "stop"
             return None
         self.decided += 1
-        return self.inner.decide(context)
+        proposal = self.inner.decide(context)
+        if proposal is None and getattr(self.inner, "outcome_capacity_declined", False) is True:
+            self.declined = "outcome_journal_capacity"
+        return proposal
 
     def settle(self, report):
-        """Normalize operator-stop termination (`SIGTERM`) without counting a declined turn as a rejection."""
+        """Remove an unsent local stop from action totals and preserve its stop reason."""
         from noema_client.types import StopReason
 
         stop_reason = getattr(report, "stop_reason", None)

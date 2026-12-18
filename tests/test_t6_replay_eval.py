@@ -161,6 +161,25 @@ class ReplayTests(unittest.TestCase):
                   source=["idle_skip", "loop_break", "model"])
         return root
 
+    def test_streamed_fleet_preserves_the_reusable_fleet_report(self):
+        from noema_orin.replay_eval import POLICIES, evaluate_replay, load_fleet
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._fleet(tmp)
+            roles = {"m01": "founder", "m02": "quartermaster", "m03": "custodian"}
+            eager = load_fleet(root, roles=roles)
+            streamed = load_fleet(root, roles=roles, stream=True)
+            turns = streamed["m01"]["turns"]
+            self.assertIs(iter(turns), turns)
+
+            def report(fleet):
+                return evaluate_replay(fleet, POLICIES["repeat-previous"],
+                                       policy_name="repeat-previous", salt="x", heldout_pct=30)
+
+            expected = report(eager)
+            self.assertEqual(report(streamed), expected)
+            self.assertEqual(report(eager), expected)
+
     def test_report_shape_split_and_not_computable_metrics(self):
         from noema_orin.replay_eval import POLICIES, evaluate_replay, load_fleet
 
