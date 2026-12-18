@@ -78,6 +78,8 @@ and restart with the previous tested SDK and Worker pair. This is no authorizati
 ## Optional guarded WAIT recovery (local candidate)
 
 Only for isolated testing with a pinned outbox-capable SDK and matching Worker.
+The journal requires POSIX ownership checks and file locking. An unsupported host
+refuses the opt-in before opening a journal or dispatching a vote.
 `NOEMA_WAIT_OUTBOX=1` also requires `NOEMA_GUARD_WAIT=1`. Unset or `0` leaves transport
 selection unchanged for players with no journal. Other values fail. With both switches on,
 the player explicitly uses HTTP and supplies the SDK with `<root>/<member>/wait-outbox`.

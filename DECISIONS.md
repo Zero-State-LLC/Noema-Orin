@@ -1623,3 +1623,151 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **The T-6 replay has no result.** It took 9.5 GB of RAM and swap on the residents' board, and the reading task stopped it after 11.7 minutes. No unit restarted or missed a deadline. The replay must not run on the Orin again until its loader stops holding the whole fleet's logs in memory.
 - **The bundle.** `scheduler-fairness` is `OBSERVED`. `stall-measures` stays `PENDING` until the T-9 window, and `336-substitute-admission` until flag 2.
 - **Next, in V1-FLAG-WINDOWS.md's order.** The T-9 window ([T9-BAKEOFF-WINDOW.md](docs/handoff/T9-BAKEOFF-WINDOW.md)), which an attended session starts. Then #337's native run, then flag 2, with D-169 deployed before it.
+
+## D-172: The T-9 window ran; Qwen3-1.7B is the finalist, and nothing is swapped now (2026-12-18)
+
+- **The window.** It ran as D-140 approved and T9-BAKEOFF-WINDOW.md wrote: one detached job, 2026-12-18T04:44:25Z to 05:17:20Z, with the residents stopped for 33 minutes. It closed itself with the clocks restored and every unit back, and every resident took a turn after it. Evidence: [T9-BAKEOFF-2026-12-18.md](docs/evidence/T9-BAKEOFF-2026-12-18.md).
+- **The finalist, by the runbook's rule (`INFERRED`).** Qwen3-1.7B ties Qwen2.5-3B on GoalProposal validity, 60 of 90 cases each. It decodes 52% faster (23.50 against 15.49 tok/s) and kept 501 MiB more free RAM. Qwen3-4B-Instruct-2507 ties too (61 of 90), but decodes 20% slower and kept 715 MiB less, so it is not a finalist.
+- **What happens next for the model.** Nothing now. The swap is approved (D-140) and is its own 24 h window after flag 4, with all four flags on (D-153). Its rollback is Qwen2.5-3B.
+- **Found: two roles' goal proposals are never grounded.** The archivist and custodian scored 0 or 1 of 15 under every model, every rejection a target the cited observation or fact does not name. The same for every model, so the cause is in the cases, the prompt or the rule. It needs a look before flag 3 turns the planner on.
+- **Measured, no change.** `-fa on` beats `-fa off` slightly, and the resident's `-fa auto` with a `q8_0` V cache most likely resolves to on. `jetson_clocks` raised decode 19% for 17% more power and the same energy per useful outcome; it stays a measurement.
+- **The bundle.** `bakeoff-winner`, `nsight-profile` and `stall-measures` are `OBSERVED`. `memory-power-budget` stays `PENDING` until the swap window, which runs the finalist with the residents.
+- **Next, in V1-FLAG-WINDOWS.md's order.** #337's native run, then flag 2, with D-169 deployed in a gap before flag 2.
+
+## D-173: Flag 1's T-6 replay ran under a memory cap, and every T-6 replay runs that way (2026-12-18)
+
+- **What ran (`OBSERVED`).** D-171 left flag 1's T-6 replay owed.
+  - It ran on the Orin on 2026-12-18 from 05:26:28Z, as the transient unit `noema-t6-replay-flag1` with `MemoryMax=1200M` and `MemorySwapMax=0`.
+  - It took under 2.5 minutes and exited 0 with its report ([receipt](docs/evidence/V1-FLAG-1-T6-REPLAY-2026-12-18.md)).
+  - `MemAvailable` was 3.17 GB before and 3.25 GB after.
+- **Why it fits now.** #610 streams the fleet's retained turns instead of holding them all, which was D-171's cause. Since D-157 the minds also hold only 52 to 76 MB each.
+- **Results (`INFERRED`).**
+  - JSON schema validity: 6,941 of 6,941 held-out turns.
+  - Agreement with the accepted action for `repeat-previous`: 1,618 of 6,667 (0.243).
+  - GoalProposal validity and speech citation survival: `NOT_COMPUTABLE` while flags 3 and 4 are off.
+  - The rubric's observed subset is 0.495, over 60% of the weight.
+- **The decision.** Every later flag's T-6 replay runs the same way: a transient user unit with `MemoryMax=1200M`, `MemorySwapMax=0`, low CPU and IO weight, and `RuntimeMaxSec=5400`.
+  - Over the cap, the kernel kills the replay in its own cgroup. The worst outcome is a missing report, never the live units' memory.
+  - The command is in [V1-FLAG-WINDOWS.md](docs/handoff/V1-FLAG-WINDOWS.md) step 5.
+  - Until `main` at `701c516` or later is deployed, the replay needs a checkout of `main` through `PYTHONPATH`, as this run had.
+- **Not decided here.** Why the quartermaster (17.5%) and the surveyor (7.0%) are refused more often than the other roles (under 1% each).
+
+## D-174: `main` is deployed, and #337's native run ends itself within 24 h (2026-12-18)
+
+- **The owner's words.** "Approve all three": the rolling restart that finishes `main`'s deploy, and the restarts that start and end #337's native run. The session's permission mode had blocked the deploy's restart.
+- **The deploy (D-169).** `main` at `7665f66` went live at 05:49:42Z ([receipt](docs/evidence/DEPLOY-7665f66-2026-12-18.md)).
+  - Admission now reads the model servers' cgroup memory.
+  - No resident database changed. The new evidence store attaches only through Phase II, which `rollout_runtime.py` sets up and the residents do not use.
+  - It ran 30 minutes before the native run started, and that watch was clean (06:19:46Z: the same PIDs, 0 restarts, 0 Tracebacks, 33 to 77 turns a unit).
+- **The native run (D-142).** Receipts are on from 2026-12-18 06:20:36Z in both override files. The store is `~/noema-players/shared/inference-receipts.db`, with a limit of 100,000 and no pruning.
+- **It ends itself, as the T-9 window did (D-168).** Two transient user units run on the Orin:
+  - `noema-337-read.timer`, hourly, appends one line of aggregates to `~/noema-native-337/readings.jsonl`: `receipts-summary`, the 15-minute scheduler summary, and each unit's `NRestarts` and Traceback count.
+  - `noema-337-end.timer`, at 2026-12-19 06:05:36Z, takes a final reading, sets `NOEMA_SCHED_RECEIPTS=0` in both files and rolls, keeping the store.
+  - The reader starts the end early on D-142's stop rules (`used_pct` at 90 or more, or a confirmed stuck hold) and on a restart loop (`NRestarts` 2 or more in any unit). Tracebacks are counted, not acted on: some are network drops (D-159's check).
+  - The scripts are in [n337-native-run-2026-12-18/](docs/evidence/n337-native-run-2026-12-18/).
+- **Why it ends itself.** D-142 caps the run at 24 h, and the session that starts it may not be there at the end. The owner approved the end restart in advance.
+- **Not automatic.** The receipt, the ADVERSARY pass and #337's closure, which needs Danny's explicit yes (D-124). The scheduled task `n337-native-run-close` on the Mac reads the result at 07:00Z on 2026-12-19 and opens the receipt PR without merging it. It changes nothing on the Orin. The session's permission mode first blocked it; the owner then approved it ("Approve the scheduled task").
+- **If the Orin reboots during the run,** the transient timers are lost and receipts stay on. The close task reports it, and an attended session ends the run.
+
+## D-175: Goal targets are pinned to grounded world IDs; the validator is unchanged (2026-12-18)
+
+- **The cause T-9 left open is narrowed (D-172).** Two counts-only checks on the Orin ([evidence](docs/evidence/GOAL-TARGET-GROUNDING-2026-12-18.md)):
+  - **Every captured case** of the archivist (266) and custodian (433) has a target the live validator accepts: a world ID the observation names, with the observation cited. The archivist has 2 to 5 per case, the custodian 8 to 95.
+  - **No fact names a world ID** in any of those cases. A target can only be grounded through the observation.
+  - So the rule and the cases were fine. A model failed by inventing an ID, using the wrong slot, or leaving out the observation's cite (`INFERRED`: T-9 kept no replies).
+- **Decided: prompt version 2.** For a role with a targeted goal, `target.id` and `target.room` are pinned enums of the case's grounded world IDs, as goals, steps and cites already were. A slot with nothing to pin is left out. The system text says which slot each target kind fills, and that a target taken from `observation.ids` needs `observation.id` in cites. Roles without a targeted goal keep the free target object. Over every case, the pinned slots were never empty, and every observed value in them validated with the observation cited (1,294 of 1,294 archivist, 12,670 of 12,670 custodian).
+- **Kept: the validator.** Requiring the observation's cite stays, and so do T-9's rates as the baseline. Relaxing it would have changed what T-9 measured.
+- **Added: the cause of each target rejection,** counted in the goal replay (`target_detail`), with `prompt_version` in its report. The next replay says why, not only that.
+- **Next, before flag 3:** a goal replay of prompt version 2 on a model, on a candidate slot, since the replay refuses the residents' server (R10). That needs a short window like T-9's, which stops the fleet. It waits until #337's native run has ended and its receipt is written. Flag 3 also needs a deploy that carries this change.
+- **Not changed:** the validator still accepts any observed world ID for `REPAIR_INFRA`, players and contracts included. Pinning narrows nothing there; it is open before flag 3.
+
+## D-176: The quartermaster's and surveyor's refusals are lost races on a stale observation; nothing changes now (2026-12-18)
+
+- **Question.** Flag 1's T-6 replay found the world refusing the quartermaster 17.5% of the time and the surveyor 7.0%, against under 1% for the other roles, with the cause open.
+- **Found** (`TELEMETRY` counts on the Orin, D-136's reading; [evidence](docs/evidence/REFUSALS-QM-SURVEYOR-2026-12-18.md)):
+  - The quartermaster: 380 treasury HARVESTs refused "Not enough stock available." (57% of its harvests), and 376 SUPPLYs refused "They are not here to receive supplies.", all chosen by its planner.
+  - The surveyor: 310 pack HARVESTs refused "Not enough stock available." (309 chosen by the model), and 54 REPAIRs refused "That is not repairable here.".
+  - Every refused action was offered as available and matched its observation: the stock covered the amount, the entity was repairable, the recipient was an offered target.
+  - The next observation showed the change in 636 of the 744 refused harvests and repairs: stock below the amount, or condition 100. A refusal takes nothing, so someone else acted between the observation and the action (`INFERRED`).
+- **So** this is the mechanism the #355 soak recorded: a decision uses the previous command's observation, at least one cooldown old. These two roles act on the most contested things.
+- **Decided: no change now.** A refusal costs one turn and no energy or stock, and both roles spend over half their turns on WAIT. The candidate fix stays as recorded: observe again before HARVEST, REPAIR and SUPPLY. It changes behaviour and load, and for the surveyor it would change what the model sees.
+
+## D-177: An entity goal's observed target must be one its verbs are offered for (2026-12-18)
+
+- **Question.** D-175 left the goal validator accepting any observed world ID as a `REPAIR_INFRA` target, players and contracts included, open before flag 3. A step completes only on an offered action with one of its goal's verbs and the step's target, so such a goal could never complete.
+- **Found** (`TELEMETRY` counts over the custodian's 9,565 retained observations; [evidence](docs/evidence/REPAIR-GOAL-TARGETS-2026-12-18.md)): D-175's entity slot held 9 to 101 IDs (median 13). Only 0 to 2 (median 0) were offered REPAIR, RESTORE or REMEDIATE, in 27% of observations. The rest were players, orgs, offices, listings, contracts, unrepairable entities and IDs with no namespace.
+- **Decided.**
+  - An observed entity-goal target must be the target of an offered affordance with one of `TARGET_VERBS[goal]`, available or not. For `REPAIR_INFRA` that is REPAIR, RESTORE and REMEDIATE: the verbs `refresh()` and `propose_projects` bind it through. CONTRACT_FULFILL completes the goal too, but no binder targets a contract, so it is left out.
+  - A target named only in a cited fact is unchanged; a fact cannot ground a target the observation shows without its verbs.
+  - The entity slot holds only those targets, and an entity goal with none leaves the goal menu: prompt version 3. The system text is unchanged.
+  - A boundary case records `goal_targets`. A case captured before this has none, keeps the old rule and gets version 2's request, so D-175's re-measure on the cases captured so far is unchanged.
+- **Not measured.** Validity with the narrower slot: it needs cases captured after a deploy that carries this, then a goal replay. Flag 3 needs that deploy.
+
+## D-178: From #337's native run to the bundle, each step runs on one approval, and each window minds itself (2026-12-18)
+
+- **Question.** After #337's native run, the remaining live steps are:
+  - the deploy of D-175 and D-177;
+  - flags 2 to 4;
+  - the goal re-measure;
+  - the finalist's goal check and swap;
+  - closing the phase.
+
+  Each step was approved (D-140, D-153), but not what runs without asking, what bar flag 3 needs, or what stops the chain. The owner checks in rarely, and the swap had no written procedure.
+- **Decided** in a grilling with the owner, in four rounds and a confirmation ("Yes, all five", "Yes, all four", "Yes, all three", "Yes, all four", "Yes, record it"):
+  - **Order.** The native run's receipt; the deploy, so goal boundary cases record `goal_targets` from flag 2 on; flag 2; the re-measure, `base-fa-on` alone; flag 3; flag 4; the finalist's goal check (`qwen3-1.7b` alone); the swap; the bundle.
+  - **Without asking at each check-in:**
+    - merging a receipt PR once every check passes;
+    - the deploy, with its 30-minute watch;
+    - starting the next window when the one before stayed on;
+    - the re-measure, whether or not flag 2 stayed on;
+    - the finalist's check;
+    - the swap, if the finalist clears the bar.
+  - **The bar for flag 3 and for the swap.** The archivist and the custodian each have 8 or more of their 15 held-out goal cases valid, with no target rejected as `id_not_offered` or `id_not_a_world_id`. Below it, fix the cause in source and ask again. A finalist below it means no swap, and `memory-power-budget` closes on flag 4's window, the resident model with all four flags on.
+  - **Stops.**
+    - Any rollback sends the next live step back to the owner with its cause.
+    - A receipt titled "ACTION NEEDED", or a deploy watch that is not clean, stops the chain.
+    - #337 closes only on the owner's yes, after an ADVERSARY pass (D-124).
+  - **Each window minds itself** through `scripts/v1_window.py` on the Orin. It runs an hourly reader of aggregates and an unattended rollback, and ends at +24 h with the change kept on when clean. A Mac task at +24.5 h opens the receipt PR without merging it.
+    - Stop rules for all four windows: the `turn` class has 20 or more finished calls since the change with more than 10 % `DEADLINE_MISSED` (flag 2's rule); or a resident's `NRestarts` reaches 2.
+    - A flag's roll that never reached `done` is also a stop.
+    - The swap also stops if the llama-server restarts, or MemAvailable is under 1,536 MiB at a reading.
+  - **The swap** writes `llama-server.env`, whose settings override the unit's own: the finalist, reasoning off and flash attention on, as T-9 measured it. Then it restarts the server alone. Rollback moves the file aside and restarts the server on Qwen2.5-3B.
+  - **Parked until the last window's receipt:**
+    - the quartermaster's credit options;
+    - re-observing before contested verbs (D-176);
+    - the archivist's re-inspect rule.
+
+    Then one page compares them, and the owner picks, together with closing #393, #402 and #405.
+- **Tested.** 43 tests. They include three fixes from #621's automated review:
+  - The watchers are made before any change, and a failure changes nothing.
+  - A rollback judges by the running processes as well as the file, so a roll that stopped partway is resumed, up to 3 attempts in all.
+  - Log counts follow rotations through a cursor.
+
+  A read-only run on the Orin: both pre-checks refused while #337's reader runs, and a dry reading took the served model from the server's command line.
+- **Where.** NEXT.md, "The chain from here"; V1-FLAG-WINDOWS.md, "Windows that mind themselves" and "The finalist swap".
+
+## D-179: Trade credit goes only to a trade the Player is a party to, and lots are read as the engine sends them (owner, 2026-12-18)
+
+- **The owner's words.** "Fix both now", answering "Fix both counting gaps in source now?".
+- **Why it needed the owner.** It changes how `useful_outcomes` counts the `trade_completed` and `item_crafted` kinds, the rule behind D-167's baseline.
+- **The gaps** ([QUARTERMASTER-ISOLATION-355-2026-12-18.md](docs/evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md)).
+  1. A settled TRADE earned `trade_completed` when any listing in the room lost a fill, or any item or lot arrived, whoever traded.
+  2. The journal read lots by `lot_id` and `quantity`, which the engine never sends, so a trade or craft paid out in lots never counted.
+- **Decided.** `trade_completed` counts only one of these, seen between the turn's two observations:
+  - **A purchase.** The listing the proposal named, by its `listing_id`, lost a fill or sold out, and another Player owns it.
+  - **A sale.** A listing the Player owns lost a fill. One of its own that leaves is not counted, since it may have been unlisted.
+  - **An accepted trade.** The trade the Player accepted, by its `trade_id`, settled and left.
+  - **A settled trade row.** A trade row with the Player as proposer or counterparty newly shows a settled status.
+  - **A posting.** A new listing the Player owns, with fills left.
+
+  A proposal alone, a rejection or cancellation, and goods arriving with no bound trade count nothing.
+- **How.**
+  - The journal now keeps a TRADE-family proposal's `phase`, `listing_id` and `trade_id`, identifiers only.
+  - Its snapshot keeps a listing's `owner_id`, a trade's `proposer_id` and `counterparty_id`, and a lot's `amount` and `grade`.
+  - Lots are keyed by material and grade, as the engine merges them (Noema `239b5bd6`, `lots.ts`). Older rows with a `lot_id` and `quantity` still count.
+  - Rows noted before this change, which have no phase, bind to their target alone.
+  - Each listing, trade, lot or item comparison runs only when the snapshot kept that list on both sides. A list dropped past 24 rows, or at the size cap, would otherwise read as every listing sold out or every lot newly crafted. The craft rule's item comparison had the same flaw before; it is guarded too.
+- **Effect on counts so far.** `OBSERVED` 2026-12-18 10:01Z: no Player's retained receipts (the last 256 each) hold a `trade_completed` or `item_crafted`. The useful kinds held are `contract_posted` (m01, m05) and `infra_repaired` (m03, m04, m06). So D-167's baseline and the soak's per-role results stand as counted.
+- **When it goes live.** With check-in A's deploy of `main` (D-178), as part of that one change. No window's bar or stop rule reads these two kinds.
+- **Unchanged.** The quartermaster's credit options stay parked until step 5 (D-178), where they can now be compared fairly. The definitions in Noema-Specs#492 are unchanged; this only tightens which Player a trade is credited to.
+- **Tested.** `tests/test_trade_credit_355.py` covers each case. The two tests in `tests/test_quartermaster_isolation_355.py` that pinned the gaps now check the fix, and they fail on the old source.

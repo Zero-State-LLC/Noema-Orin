@@ -71,6 +71,8 @@ def _wait_outbox(home: Path | None) -> str | None:
         return None
     if os.environ.get("NOEMA_GUARD_WAIT") != "1":
         raise ValueError("NOEMA_WAIT_OUTBOX requires NOEMA_GUARD_WAIT=1")
+    if os.name != "posix" or not callable(getattr(os, "getuid", None)):
+        raise RuntimeError("NOEMA_WAIT_OUTBOX requires POSIX directory ownership and locking")
     if home is None or not home.is_absolute() or home.resolve() != home:
         raise ValueError("wait-outbox requires a canonical absolute player home")
     try:

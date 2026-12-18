@@ -58,6 +58,15 @@ class OutboxTests(unittest.TestCase):
             with patch.dict(os.environ, {flag: value}), self.assertRaises(ValueError):
                 players.build_policy("custodian", config_home=self.home)
 
+    def test_missing_posix_ownership_fails_before_sdk_or_journal_creation(self):
+        with patch.object(os, "getuid", None, create=True), self.assertRaisesRegex(RuntimeError, "POSIX"):
+            players.build_policy("custodian", config_home=self.home)
+        self.assertFalse(self.box.exists())
+        with patch.dict(os.environ, {"NOEMA_WAIT_OUTBOX": "0", "NOEMA_GUARD_WAIT": "0"}):
+            with patch.object(os, "getuid", None, create=True):
+                policy = players.build_policy("custodian", config_home=self.home)
+            self.assertFalse(hasattr(policy, "wait_outbox"))
+
     def test_refuses_unsupported_sdk(self):
         def old(**kwargs):
             if "wait_outbox" in kwargs:
