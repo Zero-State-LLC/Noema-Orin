@@ -5,7 +5,7 @@ The owner approved this batch on 2026-12-09 (D-140, step 4): "Yes, approve all s
 - **How long.** 2 h at most, with residents paused.
 - **Abort rule.** If any step fails, or 2 h pass, the window closes itself.
 
-The downloads are done (2026-12-10). The window itself has not run yet.
+The downloads are done (2026-12-10). **The window ran on 2026-12-18, 04:44:25Z to 05:17:20Z** ([receipt](../evidence/T9-BAKEOFF-2026-12-18.md), D-172). Qwen3-1.7B is the finalist.
 
 ## One detached job owns the window (D-168)
 
@@ -74,6 +74,19 @@ $T9 verify ~/noema-bakeoff/run-<stamp>       # every resident took a turn since;
 $T9 close ~/noema-bakeoff/run-<stamp>        # only if verify names a unit that is not active
 ```
 
+## A subset of the runs (D-175)
+
+`--runs` does only the named runs, in the batch's order. The unit's `RuntimeMaxSec` is sized to them: each run's worst case, plus one more overhead for opening and closing, at most 2 h. The fleet is stopped only that long. Everything else is the same: the checks, `close` in `ExecStopPost`, `verify` and `summary`.
+
+```bash
+$T9 start --runs base-fa-on              # dry run: prints the unit, with its limit and --runs
+$T9 start --runs base-fa-on --apply
+```
+
+- **The re-measure of D-175** is `base-fa-on` alone: the resident model on port 8091, its live benchmark and 90 goal cases. It takes 40 min at most (2,380 s), with the fleet stopped. It needs the owner's yes, like any window that stops the fleet.
+- **Refresh the harness first** (step 1), so it carries prompt version 2. The goal report then gives `prompt_version: 2` and `target_detail`.
+- **`summary`** lists the runs that were not chosen as `did not run`.
+
 ## The runs, in order
 
 | Run | Model | Flags besides the common ones | Goal replay |
@@ -104,7 +117,7 @@ $T9 close ~/noema-bakeoff/run-<stamp>        # only if verify names a unit that 
 
 ## After the window
 
-- **The finalist swap.** Swapping the finalist onto the resident server is approved (D-140), with rollback to Qwen2.5-3B.
+- **The finalist swap.** Swapping the finalist onto the resident server is approved (D-140), with rollback to Qwen2.5-3B. The finalist's goal check (`--runs qwen3-1.7b`) and the swap's procedure: [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md), "The finalist swap" (D-178).
   - It is its own attended step after this window, and never part of it.
   - **When.** After flag 4's window, as its own 24 h window with all four flags on (D-153).
   - It is the only way to measure peak RAM under the full six-resident load.
