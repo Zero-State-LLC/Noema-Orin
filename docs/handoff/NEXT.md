@@ -45,6 +45,9 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
   - The deploy follows [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md) 2a to 2c, as the [`7665f66` receipt](../evidence/DEPLOY-7665f66-2026-12-18.md) did. Its source sync brings `scripts/v1_window.py` to `~/noema-orin-src`, where `$W` runs it. If `main` moves first, rebuild.
 - **Parked until step 5,** none built before the owner picks:
   - the quartermaster's credit options ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md));
+    - **Its isolation test, offline half, ran 2026-12-18** ([note](../evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md)). Given one affordable offer, the ordinary policy takes it, and a settled fulfilment counts once.
+    - The test found two counting gaps, both pinned and not fixed. `TRADE` credit is not bound to the listing m02 named. Lots are invisible to the outcome journal, so trades paid in lots never count.
+    - Whether to fix them is the owner's call, since they change D-167's counting rule. The joined SDK and Worker run needs #4's isolated attach.
   - re-observing before contested verbs (D-176);
   - the archivist's re-inspect rule.
 
