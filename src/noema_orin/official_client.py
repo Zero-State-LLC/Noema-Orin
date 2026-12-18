@@ -28,13 +28,8 @@ def prepare_rollout_runtime(client, adapter, **policy):
     return prepare(client, adapter, **policy)
 
 
-def read_authenticated_observation(client, expected_scope):
-    """Qualify candidate SDK compatibility, without entering or opening stores.
-
-    Authentication remains the official client's transport responsibility. This
-    helper is not a portable identity proof and cannot authenticate an arbitrary
-    dictionary. It intentionally does not enable the gated resident CLI.
-    """
+def _read_scoped_observation(client, expected_scope):
+    """Read once and verify the raw namespace before any context projection."""
     from .scope import PersistenceScope, require_scope
 
     scope = require_scope(expected_scope)
@@ -60,6 +55,19 @@ def read_authenticated_observation(client, expected_scope):
         raw, profile=scope.profile, protocol=scope.protocol,
         controller_id=scope.controller_id, expected=scope,
     )
+    return scope, observation, raw
+
+
+def read_authenticated_observation(client, expected_scope):
+    """Qualify candidate SDK compatibility, without entering or opening stores.
+
+    Authentication remains the official client's transport responsibility. This
+    helper is not a portable identity proof and cannot authenticate an arbitrary
+    dictionary. It intentionally does not enable the gated resident CLI.
+    """
+    from .scope import PersistenceScope
+
+    scope, observation, raw = _read_scoped_observation(client, expected_scope)
     from noema_client.observations import prepare_context
 
     context = prepare_context(observation, [], client.policy)
