@@ -18,6 +18,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **The chain from here (D-178, agreed 2026-12-18).** The owner settled it in a grilling: "Yes, all five", "Yes, all four", "Yes, all three", "Yes, all four", "Yes, record it". A check-in is the owner's next message after the event before it. Each step below runs on this approval without asking again. If the session's permission mode blocks a restart or a new scheduled task, ask once, quoting the approval.
 1. **Check-in A, once #337's receipt PR exists** (from 07:00Z on 2026-12-19).
+   - **Approved ahead (owner, 2026-12-18 21:35Z):** "Yes, at check-in A", for the install and rolling restart, flag 2 after a clean watch, and flag 2's close task (D-178's amendment). If auto mode blocks one of them, quote these words and that question when asking; do not work around the block.
    - Merge the receipt PR once every check passes. If its title says "ACTION NEEDED", stop and report instead.
    - Run one ADVERSARY pass by a fresh-context subagent, then ask the owner one question: close #337 (D-124).
    - Deploy `main`, so D-175, D-177 and D-179 go live: one rolling restart, then a 30-minute watch.

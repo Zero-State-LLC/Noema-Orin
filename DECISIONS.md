@@ -1745,6 +1745,12 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 
   A read-only run on the Orin: both pre-checks refused while #337's reader runs, and a dry reading took the served model from the server's command line.
 - **Where.** NEXT.md, "The chain from here"; V1-FLAG-WINDOWS.md, "Windows that mind themselves" and "The finalist swap".
+- **Amendment: check-in A's live steps confirmed (owner, 2026-12-18 21:35Z).** "Yes, at check-in A", answering "At check-in A, may I deploy main, start flag 2 and schedule its close task?". It covers, at check-in A only:
+  - installing `main` and the one rolling restart;
+  - starting flag 2, only after a clean 30-minute watch;
+  - creating flag 2's one-time Mac close task at +24.5 h.
+
+  Auto mode blocks the restart and new scheduled tasks unless the owner approves them directly, so this was asked ahead of time. A dirty watch, an "ACTION NEEDED" receipt or any rollback still stops the chain. Check-ins B to D keep D-178's terms.
 
 ## D-179: Trade credit goes only to a trade the Player is a party to, and lots are read as the engine sends them (owner, 2026-12-18)
 
