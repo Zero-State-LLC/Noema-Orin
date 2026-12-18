@@ -1702,3 +1702,46 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The entity slot holds only those targets, and an entity goal with none leaves the goal menu: prompt version 3. The system text is unchanged.
   - A boundary case records `goal_targets`. A case captured before this has none, keeps the old rule and gets version 2's request, so D-175's re-measure on the cases captured so far is unchanged.
 - **Not measured.** Validity with the narrower slot: it needs cases captured after a deploy that carries this, then a goal replay. Flag 3 needs that deploy.
+
+## D-178: From #337's native run to the bundle, each step runs on one approval, and each window minds itself (2026-12-18)
+
+- **Question.** After #337's native run, the remaining live steps are:
+  - the deploy of D-175 and D-177;
+  - flags 2 to 4;
+  - the goal re-measure;
+  - the finalist's goal check and swap;
+  - closing the phase.
+
+  Each step was approved (D-140, D-153), but not what runs without asking, what bar flag 3 needs, or what stops the chain. The owner checks in rarely, and the swap had no written procedure.
+- **Decided** in a grilling with the owner, in four rounds and a confirmation ("Yes, all five", "Yes, all four", "Yes, all three", "Yes, all four", "Yes, record it"):
+  - **Order.** The native run's receipt; the deploy, so goal boundary cases record `goal_targets` from flag 2 on; flag 2; the re-measure, `base-fa-on` alone; flag 3; flag 4; the finalist's goal check (`qwen3-1.7b` alone); the swap; the bundle.
+  - **Without asking at each check-in:**
+    - merging a receipt PR once every check passes;
+    - the deploy, with its 30-minute watch;
+    - starting the next window when the one before stayed on;
+    - the re-measure, whether or not flag 2 stayed on;
+    - the finalist's check;
+    - the swap, if the finalist clears the bar.
+  - **The bar for flag 3 and for the swap.** The archivist and the custodian each have 8 or more of their 15 held-out goal cases valid, with no target rejected as `id_not_offered` or `id_not_a_world_id`. Below it, fix the cause in source and ask again. A finalist below it means no swap, and `memory-power-budget` closes on flag 4's window, the resident model with all four flags on.
+  - **Stops.**
+    - Any rollback sends the next live step back to the owner with its cause.
+    - A receipt titled "ACTION NEEDED", or a deploy watch that is not clean, stops the chain.
+    - #337 closes only on the owner's yes, after an ADVERSARY pass (D-124).
+  - **Each window minds itself** through `scripts/v1_window.py` on the Orin. It runs an hourly reader of aggregates and an unattended rollback, and ends at +24 h with the change kept on when clean. A Mac task at +24.5 h opens the receipt PR without merging it.
+    - Stop rules for all four windows: the `turn` class has 20 or more finished calls since the change with more than 10 % `DEADLINE_MISSED` (flag 2's rule); or a resident's `NRestarts` reaches 2.
+    - A flag's roll that never reached `done` is also a stop.
+    - The swap also stops if the llama-server restarts, or MemAvailable is under 1,536 MiB at a reading.
+  - **The swap** writes `llama-server.env`, whose settings override the unit's own: the finalist, reasoning off and flash attention on, as T-9 measured it. Then it restarts the server alone. Rollback moves the file aside and restarts the server on Qwen2.5-3B.
+  - **Parked until the last window's receipt:**
+    - the quartermaster's credit options;
+    - re-observing before contested verbs (D-176);
+    - the archivist's re-inspect rule.
+
+    Then one page compares them, and the owner picks, together with closing #393, #402 and #405.
+- **Tested.** 43 tests. They include three fixes from #621's automated review:
+  - The watchers are made before any change, and a failure changes nothing.
+  - A rollback judges by the running processes as well as the file, so a roll that stopped partway is resumed, up to 3 attempts in all.
+  - Log counts follow rotations through a cursor.
+
+  A read-only run on the Orin: both pre-checks refused while #337's reader runs, and a dry reading took the served model from the server's command line.
+- **Where.** NEXT.md, "The chain from here"; V1-FLAG-WINDOWS.md, "Windows that mind themselves" and "The finalist swap".

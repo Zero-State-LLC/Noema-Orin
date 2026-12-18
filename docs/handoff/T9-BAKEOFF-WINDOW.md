@@ -117,7 +117,7 @@ $T9 start --runs base-fa-on --apply
 
 ## After the window
 
-- **The finalist swap.** Swapping the finalist onto the resident server is approved (D-140), with rollback to Qwen2.5-3B.
+- **The finalist swap.** Swapping the finalist onto the resident server is approved (D-140), with rollback to Qwen2.5-3B. The finalist's goal check (`--runs qwen3-1.7b`) and the swap's procedure: [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md), "The finalist swap" (D-178).
   - It is its own attended step after this window, and never part of it.
   - **When.** After flag 4's window, as its own 24 h window with all four flags on (D-153).
   - It is the only way to measure peak RAM under the full six-resident load.

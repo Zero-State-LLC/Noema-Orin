@@ -9,14 +9,17 @@ This page is the exact procedure. Flag 1 has been on since 2026-12-12T04:44Z (D-
   - **The soak's verdict does not gate it.** An unexplained `ZERO` gets its own #355 investigation.
   - **It does not wait for the owner.** An agent session starts it and watches its stop rules (D-153).
 - **One change at a time.** Each flag gets its own 24 h window. No window overlaps another, and nothing else changes during one.
-- **Order:**
+- **Order** (D-178 sets what runs without asking; NEXT.md has the chain):
   1. flag 1, the scheduler;
   2. the T-9 window ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md)): done 2026-12-18 (D-172, [receipt](../evidence/T9-BAKEOFF-2026-12-18.md));
   3. #337's native run, so its 24 h run unbroken (D-153 swapped these two; neither depends on the other);
-  4. flag 2, local reflection;
-  5. flag 3, the goal planner;
-  6. flag 4, grounded speech;
-  7. the finalist swap, if T-9 finds a candidate that beats Qwen2.5-3B: its own 24 h window with all four flags on (D-153). Never between flags, where a model change would confound their windows.
+  4. the deploy of `main` with D-175 and D-177, so goal boundary cases record `goal_targets` from flag 2 on;
+  5. flag 2, local reflection;
+  6. the goal re-measure, `base-fa-on` alone (D-175), which must clear the bar in "Flag 3" below;
+  7. flag 3, the goal planner;
+  8. flag 4, grounded speech;
+  9. the finalist's goal check, then the finalist swap if it clears the same bar: its own 24 h window with all four flags on (D-153). Never between flags, where a model change would confound their windows.
+- **A rollback stops the chain (D-178).** If any window rolls its change back, the next live step goes back to the owner with the cause. The re-measure still runs.
 - **The router's channel (D-153).** Flag 1 does not wait for the owner to pin it. A pin during a window is a router change, not an Orin change: record its time.
 - **Judge each flag by its own measure,** not by `useful_outcomes`: none of these flags can create energy (DECISION-BRIEF-2026-12-08 §2).
 
@@ -205,6 +208,67 @@ while read -r u off; do f=$L/$u.log
   - run one ADVERSARY pass;
   - #337 closes only on Danny's explicit yes (D-124).
 
+## Flags 2 to 4 and the swap: windows that mind themselves (D-178)
+
+Each of these windows runs for 24 h with no one attending. [`scripts/v1_window.py`](../../scripts/v1_window.py) runs the common steps 1 to 4 and 6 above; step 5, the receipt, is a Mac scheduled task's. The names are `flag2`, `flag3`, `flag4` and `swap`.
+
+```bash
+W="$HOME/noema-players/.venv/bin/python -I $HOME/noema-orin-src/scripts/v1_window.py"
+$W start flag2            # the pre-check alone: prints each reason not to start, and changes nothing
+$W start flag2 --apply    # starts the window
+```
+
+- **The pre-check** refuses if:
+  - a rolling restart is running;
+  - a resident or the llama-server is not active;
+  - another window's reader timer is active (#337's `noema-337-read.timer` counts);
+  - the window's folder or units exist from an earlier try;
+  - MemAvailable is under the 1,536 MiB floor;
+  - for a flag, its key is set already, other than to `0` by a rollback, or the file lacks a final newline;
+  - for the swap, `llama-server.env` exists, or the finalist's file differs from D-140's size and sha256.
+- **`start --apply`:**
+  - copies the script into `~/noema-window-<name>/`, so a later checkout cannot change a running window;
+  - marks every unit's log;
+  - starts the watchers before anything changes: a tegrastats sampler every 10 s (`noema-<name>-tegra`), an hourly reader (`noema-<name>-read.timer`) and the end at +24 h (`noema-<name>-end.timer`). If any one cannot be made, it stops the others, changes nothing and writes `start-failed.json`;
+  - backs up `runtime-overrides.env` to `~/backups/` and turns the change on;
+  - then rolls: a flag through `deploy/rolling-restart.sh --apply` as the unit `noema-<name>-roll`, with its log in the window's `roll.log`. If that unit cannot start, it puts the file back as it was. The swap restarts as below.
+- **Reading 0.** When the roll's log shows `[rolling-restart] done`, take one reading by hand: `$W read flag2`. `$W read flag2 --dry` prints a reading and changes nothing.
+- **Each reading** appends one line of aggregates to `readings.jsonl`:
+  - per unit: state, `NRestarts`, Traceback shapes since the mark, and whether the process's environment carries the flag line. maint never does, because the flags go in `runtime-overrides.env` alone;
+  - log counts are kept since the mark through a cursor per log (`counts.json`). A rotation shows as a new `.1.gz` or a shorter file, and then the rotated tail and all of the new file are read, however far the new file has grown. Only whole lines are read;
+  - the flag's session-line counts: flag 2's `reflection_route`, and the lines carrying `goal_planner` for flag 3;
+  - the server's state, `NRestarts` and served model file, from its command line;
+  - MemAvailable;
+  - finished chat calls per class, state and reason since the change took effect (the end of the roll, or the swapped server's first health check). This includes the admission counts for `336-substitute-admission`;
+  - the 15-minute scheduler summary;
+  - tegrastats' minimum free RAM and peak VDD_IN so far.
+- **Stop rules (D-178).** Any one starts `noema-<name>-rollback`, unattended:
+
+  | Rule | Windows |
+  |---|---|
+  | The `turn` class has 20 or more finished calls since the change, and more than 10 % `DEADLINE_MISSED`. That is above twice flag 1's 24 h share of 0 of 239 | all four |
+  | A restart loop: `NRestarts` 2 or more in any resident unit | all four |
+  | The flag's roll ended without `done` | flags |
+  | The llama-server restarted (`NRestarts` above 0, a new PID, or not active) | swap |
+  | MemAvailable under 1,536 MiB at a reading | swap |
+
+- **Rollback**, the same by hand: `$W rollback flag2 --reason <why>`.
+  - A flag: the line goes to `0`, then one rolling restart, after any running roll ends.
+  - The swap: as below.
+  - It judges by the running processes as well as the file. A rolling restart stops at the first unit that takes no turn, which leaves the later units with the flag. So a later attempt rolls again while any resident's environment still carries it.
+  - It keeps every attempt in `rollback.json`. The watchers stop only once the change is off everywhere. Until then, each reading starts another attempt, up to 3 in all; after that the readings say `gave_up`.
+- **The end at +24 h** takes a final reading with the same rules, stops the sampler and writes `end.json`. A clean window keeps its change on.
+- **The receipt.** A Mac scheduled task at +24.5 h does this read-only:
+  - it reads `$W summary <name>`, the only output that leaves the Orin;
+  - it runs the flag's measure and the T-6 replay (step 5);
+  - it writes `docs/evidence/V1-FLAG-<n>-<date>.md` with its JSON, and opens the PR without merging it.
+  - The PR is titled "ACTION NEEDED" if `end.json` is missing, `start-failed.json` exists, or a rollback ran. That covers one that did not finish.
+- **If the Orin reboots** during a window, its transient units are gone and the change stays on. The close task finds no `end.json`. An attended session then runs `$W end <name>` or `$W rollback <name> --reason reboot`.
+- **Tested.**
+  - 43 tests in `tests/test_v1_window.py`. They include the three findings of the automated review on #621: a watcher that cannot be made, a rollback whose roll stopped partway, and a log that rotates and then regrows past its mark.
+  - On 2026-12-18 the pre-check and a dry reading ran read-only on the Orin. Both pre-checks refused, as they should while #337's reader runs. The swap's pre-check found the finalist's file intact.
+  - The dry reading found every unit without the flag and the server serving Qwen2.5-3B, and read the `reflection_route` counts.
+
 ## Flag 2: local reflection
 
 - **Line, in `runtime-overrides.env`:** `NOEMA_REFLECT_LOCAL_FALLBACK=1`. It reflects only through the scheduler, in the `reflection` class with a 30 s deadline.
@@ -234,7 +298,11 @@ while read -r u off; do f=$L/$u.log
 ## Flag 3: the goal planner
 
 - **Line, in `runtime-overrides.env`:** `NOEMA_GOAL_PLANNER=1`.
-- **Before.** The deployed package carries prompt version 3 (D-175, D-177), and a goal replay on a model shows the archivist's and custodian's targets grounded.
+- **Before.** The deployed package carries prompt version 3 (D-175, D-177), and the goal re-measure clears **the bar (D-178):**
+  - the archivist and the custodian each have 8 or more of their 15 held-out goal cases valid;
+  - no target is rejected as `id_not_offered` or `id_not_a_world_id` (the report's `target_detail`).
+
+  Below the bar, find the cause, fix it in source and ask the owner before flag 3. The re-measure is `$T9 start --runs base-fa-on --apply` with the harness refreshed to `main` ([T9-BAKEOFF-WINDOW.md](T9-BAKEOFF-WINDOW.md)): 40 minutes at most, with the fleet stopped.
 - **Measure.** GoalProposal validity (`replay.metrics.goal_proposal_validity` in the T-6 replay), plus the session lines' `goal_planner` counts and the `goal` class in the summary.
 - **Stop.** Use flag 2's rule. If `goal` misses are common, raise `NOEMA_SCHED_GOAL_DEADLINE_S` or lower the cap rather than guess (DECISION-BRIEF-2026-12-08).
 
@@ -243,3 +311,26 @@ while read -r u off; do f=$L/$u.log
 - **Line, in `runtime-overrides.env`:** `NOEMA_GROUNDED_SPEECH=1`.
 - **Measure.** Citation survival (`replay.metrics.speech_citation_survival`), and the `speech` class in the summary.
 - **Stop.** Use flag 2's rule. If `speech` misses are common, adjust `NOEMA_SCHED_SPEECH_DEADLINE_S` the same way.
+
+## The finalist swap (D-140, D-172, D-178)
+
+- **Before.**
+  - Flag 4's receipt is merged, and flag 4 stayed on.
+  - The finalist's goal check clears the same bar as flag 3's: `$T9 start --runs qwen3-1.7b --apply`, at most 40 minutes with the fleet stopped. Its report's `cases.scored_with_goal_targets` says how many cases recorded offered targets.
+  - Below the bar there is no swap. `memory-power-budget` then closes on flag 4's window: the resident model with all four flags on, from its tegrastats.
+- **The change.**
+  - `noema-llama-server` reads `~/.config/noema-orin/llama-server.env` (`EnvironmentFile=`), and that file's settings override the unit's own `Environment=` lines. Before the swap the file does not exist.
+  - `$W start swap --apply` writes it with three lines: `NOEMA_GGUF_MODEL` naming `models/cand/Qwen3-1.7B-Q4_K_M.gguf`, `LLAMA_ARG_REASONING=off` and `LLAMA_ARG_FLASH_ATTN=on`. These are the flags T-9 measured the finalist with.
+  - It then runs one `systemctl --user restart noema-llama-server` and waits up to 180 s for `/health`. If the server is not healthy by then, it rolls back at once.
+  - The residents are not restarted. A call in flight during the restart fails and is counted.
+- **The 30-minute watch** after the start:
+  - every resident takes turns;
+  - the reading's `server.model` is the finalist, and `server.env_swap` is true;
+  - nothing in the stop rules trips.
+- **Rollback.**
+  - It moves the file aside to `llama-server.env.rolledback.<TS>`, restarts the server and waits for `/health`.
+  - The server is then back on Qwen2.5-3B with the unit's own flags (`-fa` at `auto`), as before the swap.
+  - The finalist's file stays in `models/cand/`.
+- **The request label.** The residents still send `qwen2.5-3b` as the model name (`NOEMA_LLM_MODEL`'s default). The server serves its one model whatever a request names. So the receipt reads the served model from the server's command line, not from request-side labels.
+- **The receipt** closes `memory-power-budget` with the window's minimum free RAM and peak VDD_IN, from 10-second tegrastats samples, with all six residents and four flags on.
+  - After a clean window the file stays. Moving the model into `deploy/jetson/noema-llama-server.service` is a later source change, outside the window.
