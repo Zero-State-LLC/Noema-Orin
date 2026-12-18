@@ -25,6 +25,8 @@ One call, in the R3 `goal` class (400 tokens, the scheduler's 6-second deadline)
 
 `local_first` sends a JSON schema whose goals, steps, cites and reason codes are pinned enums. `cloud_first` replies are checked after the call. Extra keys are ignored and never kept.
 
+**Target slots (prompt version 2, D-175).** For a role with a targeted goal, the schema also pins `target.id` to the world IDs that are not rooms, and `target.room` to the room IDs, each drawn from the observation and the offered facts. A slot with nothing to pin is left out. The system text says which slot each target kind fills, and that a target taken from `observation.ids` needs `observation.id` in `cites`. Roles without a targeted goal keep the free target object. Pinning only stops a model inventing an ID: the validator still decides.
+
 ## The proposal
 
 ```json

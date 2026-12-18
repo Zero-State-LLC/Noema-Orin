@@ -23,8 +23,8 @@ from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit
 
 from .goal_planner import (
-    BOUNDARY_LOG, CASE_VERSION, CATALOG_VERSION, GOAL_TOKENS, ROLE_STEPS, RULES, catalog, planner_prompt,
-    validate_case,
+    BOUNDARY_LOG, CASE_VERSION, CATALOG_VERSION, GOAL_TOKENS, PROMPT_VERSION, ROLE_STEPS, RULES, catalog,
+    planner_prompt, target_failure, validate_case,
 )
 from .reason_codes import REASON_CODES
 from .replay_eval import DEFAULT_HELDOUT_PCT, DEFAULT_SPLIT_SALT, _rate, split_descriptor, split_of
@@ -94,12 +94,12 @@ def endpoint_policy(base_url: str, model: str, *, timeout: float = 15.0) -> Goal
 
 
 def _tally() -> dict[str, Any]:
-    return {"valid": 0, "answers": 0, "rejected": Counter(), "no_answer": 0}
+    return {"valid": 0, "answers": 0, "rejected": Counter(), "no_answer": 0, "target_detail": Counter()}
 
 
 def _rate_of(t: Mapping[str, Any]) -> dict[str, Any]:
     out = {**_rate(t["valid"], t["answers"]), "rejected": dict(sorted(t["rejected"].items())),
-           "no_answer": t["no_answer"]}
+           "no_answer": t["no_answer"], "target_detail": dict(sorted(t["target_detail"].items()))}
     if t["answers"] == 0:
         out["reason"] = "no_model_answers"
     return out
@@ -186,6 +186,10 @@ def evaluate_goal_replay(
                 t["valid"] += 1
             else:
                 t["rejected"][rule if rule in RULES else "unknown"] += 1
+        if rule in ("missing_target", "unknown_target"):
+            why = target_failure(raw, case)
+            for t in (total, role):
+                t["target_detail"][why or "other"] += 1
     limit = {} if max_cases is None else {
         "limit": {"max_cases": max_cases, "method": "equal share per member, evenly spaced"}}
     return {
@@ -195,6 +199,7 @@ def evaluate_goal_replay(
         "claim_label": "INFERRED",
         "policy": policy_name,
         "catalog_version": CATALOG_VERSION,
+        "prompt_version": PROMPT_VERSION,
         "split": split_descriptor(salt=salt, heldout_pct=heldout_pct),
         "cases": {"loaded": loaded, "scored": scored, "skipped": dict(sorted(skipped.items())), **limit},
         "goal_proposal_validity": _rate_of(total),

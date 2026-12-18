@@ -50,6 +50,7 @@ from .reason_codes import MEANINGS, REASON_CODES
 
 FLAG = "NOEMA_GOAL_PLANNER"
 CATALOG_VERSION = 1
+PROMPT_VERSION = 2  # 2: target slots pinned to grounded world IDs, slot and observation-cite guidance (D-175)
 GOAL_TOKENS = 400  # the R3 `goal` class cap
 MAX_FACTS = 12
 FACT_MAX_AGE_SEQS = 160  # four step TTLs: older facts no longer ground a new goal
@@ -63,6 +64,11 @@ BOUNDARY_FLAG = "NOEMA_GOAL_BOUNDARY_LOG"
 BOUNDARY_LOG = "goal_boundaries.jsonl"
 BOUNDARY_LOG_MAX_BYTES = 1024 * 1024
 CASE_VERSION = 1
+TARGET_FAILURES = (
+    "no_target", "room_goal_target_in_id", "entity_goal_target_in_room", "entity_room_missing",
+    "id_not_a_world_id", "id_observed_not_cited", "id_in_uncited_fact", "id_not_offered",
+    "room_not_a_world_id", "room_observed_not_cited", "room_in_uncited_fact", "room_not_offered", "other",
+)
 RULES = ("shape", "unknown_goal", "role_not_allowed", "missing_target", "unknown_target", "unknown_step",
          "bad_cite", "stale_cite", "reason_code", "duplicate_pending")
 
@@ -164,16 +170,28 @@ def observed_ids(canonical: Mapping | None) -> set[str]:
     return {i for i in ids if isinstance(i, str) and i}
 
 
-def goal_schema(goal_ids: Iterable[str], step_ids: Iterable[str], cite_ids: Iterable[str]) -> dict:
-    """The response_format. Goals, steps, cites and reason codes are pinned enums, so local decoding can't invent one."""
+def goal_schema(goal_ids: Iterable[str], step_ids: Iterable[str], cite_ids: Iterable[str], *,
+                target_ids: Iterable[str] | None = None, target_rooms: Iterable[str] | None = None) -> dict:
+    """The response_format. Goals, steps, cites and reason codes are pinned enums, so local decoding can't invent one.
+
+    Given `target_ids` or `target_rooms`, that target slot is pinned too, and left out when there is nothing to pin.
+    """
     ident = {"type": "string", "maxLength": 128}
+    target = {"id": ident, "room": ident}
+    for key, values in (("id", target_ids), ("room", target_rooms)):
+        if values is not None:
+            values = list(values)
+            if values:
+                target[key] = {"type": "string", "enum": values}
+            else:
+                del target[key]
     schema = {
         "type": "object",
         "additionalProperties": False,
         "required": ["goal_id", "target", "steps", "cites", "reason_code"],
         "properties": {
             "goal_id": {"type": "string", "enum": list(goal_ids)},
-            "target": {"type": "object", "additionalProperties": False, "properties": {"id": ident, "room": ident}},
+            "target": {"type": "object", "additionalProperties": False, "properties": target},
             "steps": {"type": "array", "minItems": 1, "maxItems": MAX_STEPS,
                       "items": {"type": "string", "enum": list(step_ids)}},
             "cites": {"type": "array", "minItems": 1, "maxItems": MAX_CITES,
@@ -188,6 +206,11 @@ def goal_schema(goal_ids: Iterable[str], step_ids: Iterable[str], cite_ids: Iter
 def _strs(value: object, limit: int) -> bool:
     return (isinstance(value, list) and 0 < len(value) <= limit
             and all(isinstance(v, str) and 0 < len(v) <= 128 for v in value))
+
+
+def _named_in(value: str, text: str) -> bool:
+    """Whether fact `text` names world ID `value` as a whole ID."""
+    return re.search(r"(?<![A-Za-z0-9._:-])" + re.escape(value) + r"(?![A-Za-z0-9_:-]|\.[A-Za-z0-9])", text) is not None
 
 
 def validate(
@@ -235,9 +258,7 @@ def validate(
     def grounded(value: str) -> bool:
         if not _WORLD_ID.fullmatch(value):
             return False
-        return value in here or any(
-            re.search(r"(?<![A-Za-z0-9._:-])" + re.escape(value) + r"(?![A-Za-z0-9_:-]|\.[A-Za-z0-9])", text)
-            for text in cited_text)
+        return value in here or any(_named_in(value, text) for text in cited_text)
 
     target = raw.get("target") or {}
     want_id, want_room = target.get("id"), target.get("room")
@@ -280,6 +301,10 @@ def validate(
 SYSTEM = (
     "You choose the next goal for a NOEMA resident. Pick ONE goal from the catalog. Ground it: every target "
     "must be named in the current observation or in a fact you cite, and you must cite each source by id. "
+    "The observation is a source: its id is observation.id, so a target taken from observation.ids needs "
+    "observation.id in cites. A goal whose catalog target is \"room\" puts the room in target.room. One whose "
+    "target is \"entity\" puts the entity in target.id, and its room in target.room when it is not in the "
+    "current room. A goal with no target takes an empty target. "
     "List the playbook steps you expect, in order. Give a reason code: "
     + "; ".join(f"{c} = {MEANINGS[c]}" for c in REASON_CODES)
     + ". Reply ONLY with JSON {\"goal_id\", \"target\": {\"id\", \"room\"}, \"steps\", \"cites\", "
@@ -372,7 +397,27 @@ def planner_prompt(case: Mapping[str, Any]) -> tuple[str, str, dict]:
                         "resources": obs.get("resources") or {}},
         "steps": list(steps),
     }, sort_keys=True, default=str)
-    return SYSTEM, user, goal_schema(list(cat), steps, cite_ids)
+    pin = {}
+    if any(spec.target for spec in cat.values()):
+        ids, rooms = target_candidates(case)
+        pin = {"target_ids": ids, "target_rooms": rooms}
+    return SYSTEM, user, goal_schema(list(cat), steps, cite_ids, **pin)
+
+
+def target_candidates(case: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """(entity IDs, room IDs) a target could be grounded in: world IDs the observation or an offered fact names.
+
+    Pinning the target slots to these only stops a model inventing an ID. The validator still decides, and an
+    observed target still needs the observation's cite.
+    """
+    obs = case.get("observation") or {}
+    found = {v for v in obs.get("ids") or [] if isinstance(v, str)}
+    if isinstance(obs.get("room"), str):
+        found.add(obs["room"])
+    for fact in case.get("facts") or []:
+        found |= grounding_candidates(str(fact.get("text") or ""))
+    world = sorted(v for v in found if _WORLD_ID.fullmatch(v) and not v.endswith("."))  # no sentence full stop
+    return [v for v in world if not v.startswith("room.")], [v for v in world if v.startswith("room.")]
 
 
 def validate_case(raw: object, case: Mapping[str, Any]) -> tuple[GoalProposal | None, str | None]:
@@ -390,6 +435,51 @@ def validate_case(raw: object, case: Mapping[str, Any]) -> tuple[GoalProposal | 
     return validate(raw, role=case["role"], facts=facts, current_seq=int(case["seq"]), canonical=canonical,
                     agenda_steps=agenda, is_pending=lambda goal, target: (goal, target) in held,
                     default_rooms=case.get("default_rooms") or {})
+
+
+def target_failure(raw: object, case: Mapping[str, Any]) -> str | None:
+    """Why `validate_case` rejected this proposal's target, as one of `TARGET_FAILURES`; None if it did not.
+
+    For counts only (D-175): it names a cause, never a value.
+    """
+    _proposal, rule = validate_case(raw, case)
+    if rule not in ("missing_target", "unknown_target") or not isinstance(raw, dict):
+        return None
+    spec = catalog(case["role"]).get(raw.get("goal_id"))
+    if spec is None:
+        return "other"
+    target = raw.get("target") or {}
+    obs = case.get("observation") or {}
+    cites = set(raw.get("cites") or [])
+    observed = set(obs.get("ids") or []) | ({obs["room"]} if isinstance(obs.get("room"), str) else set())
+    texts = {f.get("id"): str(f.get("text") or "") for f in case.get("facts") or []}
+
+    def where(value: object) -> str | None:
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or not _WORLD_ID.fullmatch(value):
+            return "not_a_world_id"
+        if (value in observed and obs.get("id") in cites) or any(
+                _named_in(value, text) for fid, text in texts.items() if fid in cites):
+            return "ok"
+        if value in observed:
+            return "observed_not_cited"
+        if any(_named_in(value, text) for text in texts.values()):
+            return "in_uncited_fact"
+        return "not_offered"
+
+    id_at, room_at = where(target.get("id")), where(target.get("room"))
+    if spec.target == "room":
+        if room_at is None:
+            return "room_goal_target_in_id" if id_at is not None else "no_target"
+        return "other" if room_at == "ok" else f"room_{room_at}"
+    if id_at is None:
+        return "entity_goal_target_in_room" if room_at is not None else "no_target"
+    if id_at != "ok":
+        return f"id_{id_at}"
+    if room_at is None:
+        return "entity_room_missing"
+    return "other" if room_at == "ok" else f"room_{room_at}"
 
 
 def _append_bounded(path: Path, row: dict, max_bytes: int) -> None:

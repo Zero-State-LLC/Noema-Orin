@@ -234,6 +234,7 @@ while read -r u off; do f=$L/$u.log
 ## Flag 3: the goal planner
 
 - **Line, in `runtime-overrides.env`:** `NOEMA_GOAL_PLANNER=1`.
+- **Before.** The deployed package carries prompt version 2 (D-175), and a goal replay of it on a model shows the archivist's and custodian's targets grounded.
 - **Measure.** GoalProposal validity (`replay.metrics.goal_proposal_validity` in the T-6 replay), plus the session lines' `goal_planner` counts and the `goal` class in the summary.
 - **Stop.** Use flag 2's rule. If `goal` misses are common, raise `NOEMA_SCHED_GOAL_DEADLINE_S` or lower the cap rather than guess (DECISION-BRIEF-2026-12-08).
 
