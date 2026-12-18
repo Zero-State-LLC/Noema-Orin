@@ -1745,3 +1745,29 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 
   A read-only run on the Orin: both pre-checks refused while #337's reader runs, and a dry reading took the served model from the server's command line.
 - **Where.** NEXT.md, "The chain from here"; V1-FLAG-WINDOWS.md, "Windows that mind themselves" and "The finalist swap".
+
+## D-179: Trade credit goes only to a trade the Player is a party to, and lots are read as the engine sends them (owner, 2026-12-18)
+
+- **The owner's words.** "Fix both now", answering "Fix both counting gaps in source now?".
+- **Why it needed the owner.** It changes how `useful_outcomes` counts the `trade_completed` and `item_crafted` kinds, the rule behind D-167's baseline.
+- **The gaps** ([QUARTERMASTER-ISOLATION-355-2026-12-18.md](docs/evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md)).
+  1. A settled TRADE earned `trade_completed` when any listing in the room lost a fill, or any item or lot arrived, whoever traded.
+  2. The journal read lots by `lot_id` and `quantity`, which the engine never sends, so a trade or craft paid out in lots never counted.
+- **Decided.** `trade_completed` counts only one of these, seen between the turn's two observations:
+  - **A purchase.** The listing the proposal named, by its `listing_id`, lost a fill or sold out, and another Player owns it.
+  - **A sale.** A listing the Player owns lost a fill. One of its own that leaves is not counted, since it may have been unlisted.
+  - **An accepted trade.** The trade the Player accepted, by its `trade_id`, settled and left.
+  - **A settled trade row.** A trade row with the Player as proposer or counterparty newly shows a settled status.
+  - **A posting.** A new listing the Player owns, with fills left.
+
+  A proposal alone, a rejection or cancellation, and goods arriving with no bound trade count nothing.
+- **How.**
+  - The journal now keeps a TRADE-family proposal's `phase`, `listing_id` and `trade_id`, identifiers only.
+  - Its snapshot keeps a listing's `owner_id`, a trade's `proposer_id` and `counterparty_id`, and a lot's `amount` and `grade`.
+  - Lots are keyed by material and grade, as the engine merges them (Noema `239b5bd6`, `lots.ts`). Older rows with a `lot_id` and `quantity` still count.
+  - Rows noted before this change, which have no phase, bind to their target alone.
+  - Each listing, trade, lot or item comparison runs only when the snapshot kept that list on both sides. A list dropped past 24 rows, or at the size cap, would otherwise read as every listing sold out or every lot newly crafted. The craft rule's item comparison had the same flaw before; it is guarded too.
+- **Effect on counts so far.** `OBSERVED` 2026-12-18 10:01Z: no Player's retained receipts (the last 256 each) hold a `trade_completed` or `item_crafted`. The useful kinds held are `contract_posted` (m01, m05) and `infra_repaired` (m03, m04, m06). So D-167's baseline and the soak's per-role results stand as counted.
+- **When it goes live.** With check-in A's deploy of `main` (D-178), as part of that one change. No window's bar or stop rule reads these two kinds.
+- **Unchanged.** The quartermaster's credit options stay parked until step 5 (D-178), where they can now be compared fairly. The definitions in Noema-Specs#492 are unchanged; this only tightens which Player a trade is credited to.
+- **Tested.** `tests/test_trade_credit_355.py` covers each case. The two tests in `tests/test_quartermaster_isolation_355.py` that pinned the gaps now check the fix, and they fail on the old source.
