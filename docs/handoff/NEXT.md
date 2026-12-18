@@ -43,11 +43,12 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
   - Its wheel, built offline on the Mac, is on the Orin at `~/backups/wheel-cdd4643/`: sha256 `24f732a7…bf1ba682`, package digest `ffe8dfc1…3cad1bd1`.
   - The installed digest is still `06188142…73535aa5`, `7665f66`'s. Its wheel at `~/backups/wheel-931847b/` is the rollback.
   - The deploy follows [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md) 2a to 2c, as the [`7665f66` receipt](../evidence/DEPLOY-7665f66-2026-12-18.md) did. Its source sync brings `scripts/v1_window.py` to `~/noema-orin-src`, where `$W` runs it. If `main` moves first, rebuild.
+  - **D-179 moves `main` past `cdd4643`** (`outcome_memory.py` and `typed_memory_writers.py`). The wheel is rebuilt and re-staged after it merges; the lines above then name the new commit and digests.
 - **Parked until step 5,** none built before the owner picks:
   - the quartermaster's credit options ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md));
     - **Its isolation test, offline half, ran 2026-12-18** ([note](../evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md)). Given one affordable offer, the ordinary policy takes it, and a settled fulfilment counts once.
-    - The test found two counting gaps, both pinned and not fixed. `TRADE` credit is not bound to the listing m02 named. Lots are invisible to the outcome journal, so trades paid in lots never count.
-    - Whether to fix them is the owner's call, since they change D-167's counting rule. The joined SDK and Worker run needs #4's isolated attach.
+    - The test found two counting gaps. **D-179 fixed both (owner, 2026-12-18):** trade credit goes only to a trade m02 is a party to, and lots are read by material, grade and amount. No retained live receipt held either kind, so D-167's baseline stands. It goes live with check-in A's deploy.
+    - The joined SDK and Worker run needs #4's isolated attach.
   - re-observing before contested verbs (D-176);
   - the archivist's re-inspect rule.
 

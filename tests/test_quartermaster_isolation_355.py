@@ -11,8 +11,8 @@ test checks attribution, accounting at the decision and same-key replay. The set
 engine's projection at Noema main 239b5bd6: a sold-out listing leaves `shop_listings`, and a material lot is
 {material, grade, amount}, merged by material and grade, with no lot id.
 
-Two tests pin gaps in today's counting rather than the behaviour wanted; each says so
-(docs/evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md). It contacts no world. The joined SDK and Worker
+Two tests began as pinned gaps in the counting (docs/evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md) and
+now check the fix (D-179). It contacts no world. The joined SDK and Worker
 run, with real supplier settlement, needs an isolated-world attach (#4), which AGENTS.md leaves to the owner.
 """
 from __future__ import annotations
@@ -225,14 +225,8 @@ class QuartermasterIsolation355Tests(unittest.TestCase):
                 self.assertEqual(journal.canonical_receipts, [])
                 self.assertEqual((counts["unknown"], counts["mismatch"]), (1, int(name == "stranger")))
 
-    def test_known_gap_a_trade_that_completed_nothing_of_m02s_is_credited_for_another_listing(self):
-        """Pins today's gap, not the behaviour wanted.
-
-        _classify_useful_outcome credits trade_completed for a settled TRADE when any listing in the room
-        loses a fill, not only the one the proposal named. Here m02 only proposes a trade, and another player
-        buys from a different listing between the two observations. Flip this once credit is bound to the
-        listing or trade the proposal named.
-        """
+    def test_a_trade_that_completed_nothing_of_m02s_earns_no_credit_from_another_listing(self):
+        """m02 only proposes a trade, and another Player buys from someone else's listing meanwhile (D-179)."""
         from noema_client.types import ActionProposal
 
         _, ctx = self._context(_raw(60))
@@ -240,21 +234,18 @@ class QuartermasterIsolation355Tests(unittest.TestCase):
         after = _raw(61)
         after["shop_listings"][0]["fills_remaining"] = 1  # listing.ore: someone else's purchase
         journal, _ = self._settle(ctx, propose, after)
-        self.assertEqual([(r["useful"], r["kind"]) for r in journal.canonical_receipts], [(True, "trade_completed")])
+        self.assertEqual([(r["useful"], r["kind"]) for r in journal.canonical_receipts], [(False, None)])
 
-    def test_known_gap_buying_the_last_fill_of_a_lot_offer_is_never_credited(self):
-        """Pins today's gap, not the behaviour wanted.
+    def test_buying_the_last_fill_of_a_lot_offer_counts_once(self):
+        """The ordinary policy buys three ore for three energy; the listing sells out and leaves (D-179).
 
-        The ordinary policy buys three ore for three energy. The listing sells out and leaves the observation,
-        and the ore merges into m02's existing lot. The journal keys lots by a lot_id the engine never sends,
-        and its snapshot keeps neither amount nor grade, so nothing it can see has changed. Flip this once the
-        journal can see a lot's amount by material and grade.
+        The ore merges into m02's existing lot, with no lot id, so the credit comes from the listing it named.
         """
         raw = _raw(65, lots=_ore(1), listings=[ORE_FOR_ENERGY], offers=[_fulfil("listing.ore-sale")])
         _, _, ctx, p = self._choose(raw)
         self.assertEqual((p.action, p.target_id), ("TRADE", "listing.ore-sale"))
         journal, _ = self._settle(ctx, p, _raw(66, energy=3, lots=_ore(4)))
-        self.assertEqual([(r["useful"], r["kind"]) for r in journal.canonical_receipts], [(False, None)])
+        self.assertEqual([(r["useful"], r["kind"]) for r in journal.canonical_receipts], [(True, "trade_completed")])
 
     # -- Same-key replay ---------------------------------------------------------------------------------------
 

@@ -143,7 +143,7 @@ def record_settled_outcome_evidence(
     from .outcome_memory import _classify_useful_outcome
 
     consequence = _classify_useful_outcome(
-        action, target, before, after, outcome_ok=True,
+        action, target, before, after, outcome_ok=True, trade=row.get("trade"),
     )
     if consequence is None or consequence[0] is not True or not consequence[1]:
         return inserted
