@@ -269,7 +269,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
    - #337 closes after its native run.
    - The T-9 finalist swap is approved.
 
-   #310's canary is not covered by D-140; it waits on its own open items (see the bundle's `310-canary` row).
+   #310's canary is `OWNER_GATED` (D-180): not in this chain, and the bundle completes without it.
 
 **No spare board (owner, 2026-12-09).** #336's PSI kernel, #330's PSI-first plan, #310's "target pressure is unqualified" and the bundle's `336-psi` row all assumed one.
 - **Decided (D-144):** "Yes, replace PSI", to [NO-SPARE-BOARD-BRIEF.md](NO-SPARE-BOARD-BRIEF.md). The sampler `noema_orin.stall_measures` is built ([STALL-MEASURES.md](../agency/STALL-MEASURES.md)). It reaches the Orin with step 2's deploy. #336 is closed as not planned, #330 is re-scoped, and #310 is updated.

@@ -1772,3 +1772,18 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **When it goes live.** With check-in A's deploy of `main` (D-178), as part of that one change. No window's bar or stop rule reads these two kinds.
 - **Unchanged.** The quartermaster's credit options stay parked until step 5 (D-178), where they can now be compared fairly. The definitions in Noema-Specs#492 are unchanged; this only tightens which Player a trade is credited to.
 - **Tested.** `tests/test_trade_credit_355.py` covers each case. The two tests in `tests/test_quartermaster_isolation_355.py` that pinned the gaps now check the fix, and they fail on the old source.
+
+## D-180: #310's canary is `OWNER_GATED` in the v1 bundle (owner, 2026-12-18)
+
+- **The owner's words.** "Mark it OWNER_GATED", answering "Should #310's canary row become OWNER_GATED, or should I start the offline work toward it?".
+- **Why it needed the owner.** The work order (§8, item 3) keeps the canary an owner gate, and D-140 lists it under "Not covered". The bundle and NEXT.md had said "Authorized (D-140)"; #625 corrected that.
+- **Decided.** The bundle's `310-canary` row is `OWNER_GATED`. Its gate is the owner's approval of the single-resident canary itself. Before that can be asked:
+  - an independent re-run of #339 and #340's lab results (none exists);
+  - the cancellation-contract review (no document exists yet);
+  - an inactive canary manifest, pinned to the client actually installed (m03's inactive install holds 0.3.0, D-123; D-140 approved 0.3.7);
+  - the real preflight on the Orin ([DELIVERY.md](docs/agency/rollout/DELIVERY.md), step 3; the approval is its step 4).
+- **Effect.** The T-12 bundle can become `COMPLETE` once its three `PENDING` rows close in D-178's chain. It qualifies v1's hardware without a live canary and does not claim one.
+- **Unchanged.**
+  - #310 stays open.
+  - The live command still refuses with exit 4.
+  - No offline work toward the canary starts now. Pursuing it later is a new owner ask.

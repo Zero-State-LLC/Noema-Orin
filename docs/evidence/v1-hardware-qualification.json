@@ -83,9 +83,10 @@
       "id": "310-canary",
       "issue": 310,
       "closes_when": "One bounded single-resident canary (m03 recommended) with at least 3 eligible closed sessions reviewed.",
-      "status": "PENDING",
+      "status": "OWNER_GATED",
+      "gate": "The owner's approval of the single-resident canary itself (DELIVERY.md step 4). Before it can be asked: an independent re-run of #339 and #340, the cancellation-contract review, an inactive canary manifest pinned to the client actually installed, and the real preflight on the Orin (step 3).",
       "evidence": [],
-      "next": "Not approved: D-140 lists it under \"Not covered\". All five #310 source items are in main, and the live command still refuses (exit 4). Open: an independent re-run of #339/#340, the cancellation-contract review (no document yet), an inactive canary manifest (validator only), then the owner's canary approval."
+      "next": "Owner-gated (D-180, 2026-12-18): not part of D-178's chain, so the bundle can complete without it. All five #310 source items are in main; the live command still refuses (exit 4). #310 stays open."
     },
     {
       "id": "bakeoff-winner",
