@@ -64,11 +64,16 @@ Plus each flag's own measure, below. A reading changes nothing, so it may run fr
 
 **5. The receipt.** At +24 h, write `docs/evidence/V1-FLAG-<n>-<date>.md`, with a JSON receipt and a D-NNN. It holds:
 - the readings;
-- a T-6 replay. **Do not run it on the Orin yet (D-171).** Its loader holds every member's decoded logs in memory: on 2026-12-13 it took 9.5 GB of RAM and swap and left the live units 134 MB. Fix the loader first. The command:
+- a T-6 replay, **always in a capped unit (D-173).** On 2026-12-13 the old loader took 9.5 GB of RAM and swap and left the live units 134 MB (D-171). #610 streams the turns instead, and flag 1's replay then ran in under 2.5 minutes under this cap ([receipt](../evidence/V1-FLAG-1-T6-REPLAY-2026-12-18.md)). Over the cap the kernel kills the replay alone, and the receipt says it has no result. Until `main` at `701c516` or later is deployed, add `-E PYTHONPATH=<a checkout of main>/src`. The command:
   ```bash
-  ~/noema-players/.venv/bin/python ~/noema-orin-src/scripts/benchmark_inference_backends.py --mode offline-replay \
-    --minds-root ~/noema-players --policy repeat-previous --heldout-pct 20 --split-salt d078-heldout-v1
+  O=~/backups/flag<n>-readings; mkdir -p $O
+  systemd-run --user --unit=noema-t6-replay-flag<n> --collect \
+    -p MemoryMax=1200M -p MemorySwapMax=0 -p CPUWeight=10 -p IOWeight=10 -p RuntimeMaxSec=5400 \
+    -p StandardOutput=file:$O/t6-replay.json -p StandardError=file:$O/t6-replay.err \
+    ~/noema-players/.venv/bin/python ~/noema-orin-src/scripts/benchmark_inference_backends.py --mode offline-replay \
+      --minds-root ~/noema-players --policy repeat-previous --heldout-pct 20 --split-salt d078-heldout-v1
   ```
+  Read the report's keys before copying it off the Orin: it must hold only counts, shares and labels (OPERATIONS.md §4).
 - whether the flag's rates are no longer `NOT_COMPUTABLE`, which is step 4's "done when".
 
 **6. Rollback**, when the stop rule fires or the receipt says so:
