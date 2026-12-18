@@ -1651,3 +1651,20 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The command is in [V1-FLAG-WINDOWS.md](docs/handoff/V1-FLAG-WINDOWS.md) step 5.
   - Until `main` at `701c516` or later is deployed, the replay needs a checkout of `main` through `PYTHONPATH`, as this run had.
 - **Not decided here.** Why the quartermaster (17.5%) and the surveyor (7.0%) are refused more often than the other roles (under 1% each).
+
+## D-174: `main` is deployed, and #337's native run ends itself within 24 h (2026-12-18)
+
+- **The owner's words.** "Approve all three": the rolling restart that finishes `main`'s deploy, and the restarts that start and end #337's native run. The session's permission mode had blocked the deploy's restart.
+- **The deploy (D-169).** `main` at `7665f66` went live at 05:49:42Z ([receipt](docs/evidence/DEPLOY-7665f66-2026-12-18.md)).
+  - Admission now reads the model servers' cgroup memory.
+  - No resident database changed. The new evidence store attaches only through Phase II, which `rollout_runtime.py` sets up and the residents do not use.
+  - It ran 30 minutes before the native run started, and that watch was clean (06:19:46Z: the same PIDs, 0 restarts, 0 Tracebacks, 33 to 77 turns a unit).
+- **The native run (D-142).** Receipts are on from 2026-12-18 06:20:36Z in both override files. The store is `~/noema-players/shared/inference-receipts.db`, with a limit of 100,000 and no pruning.
+- **It ends itself, as the T-9 window did (D-168).** Two transient user units run on the Orin:
+  - `noema-337-read.timer`, hourly, appends one line of aggregates to `~/noema-native-337/readings.jsonl`: `receipts-summary`, the 15-minute scheduler summary, and each unit's `NRestarts` and Traceback count.
+  - `noema-337-end.timer`, at 2026-12-19 06:05:36Z, takes a final reading, sets `NOEMA_SCHED_RECEIPTS=0` in both files and rolls, keeping the store.
+  - The reader starts the end early on D-142's stop rules (`used_pct` at 90 or more, or a confirmed stuck hold) and on a restart loop (`NRestarts` 2 or more in any unit). Tracebacks are counted, not acted on: some are network drops (D-159's check).
+  - The scripts are in [n337-native-run-2026-12-18/](docs/evidence/n337-native-run-2026-12-18/).
+- **Why it ends itself.** D-142 caps the run at 24 h, and the session that starts it may not be there at the end. The owner approved the end restart in advance.
+- **Not automatic.** The receipt, the ADVERSARY pass and #337's closure, which needs Danny's explicit yes (D-124). The next session reads the result after the end and writes the receipt. A scheduled task for that was blocked by the session's permission mode.
+- **If the Orin reboots during the run,** the transient timers are lost and receipts stay on. The close reading finds it, and an attended session ends the run.

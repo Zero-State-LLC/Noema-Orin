@@ -42,13 +42,17 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Flag 1's T-6 replay ran on 2026-12-18 (D-173, [receipt](../evidence/V1-FLAG-1-T6-REPLAY-2026-12-18.md)).** It took under 2.5 minutes in a unit capped at 1,200 MiB with no swap. JSON schema validity was 6,941 of 6,941, and the `repeat-previous` agreement 0.243. Every later flag's replay runs in the same capped unit ([V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md) step 5).
 
-**Deploying `main` (D-169) is staged, not done (2026-12-18).** It must land before #337's native run and flag 2.
-- **Pre-check, 05:29:51Z: passed.** The installed package was `dfe1ba6`'s (`0d9607f9…`). All 7 units were active with `NRestarts` 0, only m03's `psr1-independent.conf` drop-in was present, and nothing set `PYTHONPATH`. No roll was running, the client was 0.3.7, and `MemAvailable` was 3.1 GB.
-- **Backups on the Orin:** `~/backups/noema-orin-src.dfe1ba6.20261218`, `~/backups/noema_orin-site.dfe1ba6.20261218`, and `~/backups/memory-db.dfe1ba6.20261218/`.
-  - The last holds each resident's `memory.db`, copied by SQLite's online backup. Each passed `integrity_check` and was at `user_version` 0.
-  - They are new to this procedure. `main`'s `memory_evidence.py` migrates each `memory.db` the first time a resident attaches: it adds tables and sets `user_version` 1. The migration only adds, and `dfe1ba6` never reads that database's `user_version`.
-- **Staged, then put back.** The wheel `~/backups/wheel-931847b/` (sha256 `5b087262…`, package digest `06188142…`) was installed at about 05:31Z, with the source synced (96 files, none deleted). The session's permission mode blocked the rolling restart, so the disk went back to `dfe1ba6` at about 05:33Z (source equal to its backup, digest `0d9607f9…`). No unit restarted, no Traceback appeared, and no `memory.db` was migrated.
-- **Next, with the owner's go-ahead for the restart:** reinstall from `~/backups/wheel-931847b/`, sync the source, then run 2d's restart by [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md). Skip its llama-server log and syslog steps, which were done on 2026-12-11. Then #337's native run (D-142).
+**`main` at `7665f66` is deployed (2026-12-18, 05:49:42Z, D-174, [receipt](../evidence/DEPLOY-7665f66-2026-12-18.md)).** D-169 is live: admission reads the model servers' cgroup memory. All 7 units took a turn on new PIDs, with 0 restarts and 0 Tracebacks, and the 30-minute watch after it was clean (06:19:46Z: the same PIDs, 0 restarts, 0 Tracebacks, 33 to 77 turns a unit). No resident database changed: the new evidence store attaches only through Phase II, which the residents do not use. A first try at 05:31Z was put back when the session's permission mode blocked the restart; the owner then approved it ("Approve all three").
+
+**#337's native run is running (D-142, D-174): receipts on since 2026-12-18 06:20:36Z, and it ends itself by 2026-12-19 06:05:36Z.**
+- **The store:** `~/noema-players/shared/inference-receipts.db`, limit 100,000, no pruning. `NOEMA_SCHED_RECEIPTS=1` and `NOEMA_SCHED_RECEIPTS_LIMIT=100000` are in both override files.
+- **Readings, hourly, on the Orin:** `noema-337-read.timer` appends one line of aggregates to `~/noema-native-337/readings.jsonl`: `receipts-summary`, the 15-minute scheduler summary, and each unit's `NRestarts` and Traceback count since the start's log marks.
+- **The end, on the Orin:** `noema-337-end.timer` at 2026-12-19 06:05:36Z takes a final reading, sets `NOEMA_SCHED_RECEIPTS=0` in both files and rolls, keeping the store. The reader starts it early on D-142's stop rules (`used_pct` at 90 or more; a confirmed stuck hold) or a restart loop (`NRestarts` 2 or more in any unit). Its log is `~/noema-native-337/end.log`.
+- **Started cleanly.** The roll reached `done` at 06:28:11Z with 7 `took a turn`. All 7 processes carry both receipt lines and flag 1, with `NRestarts` 0 and no Traceback.
+- **Reading 0 (06:29:06Z).** One receipt, `FAILED`, with none held and `used_pct` 0.001. It matches the one `survival` call in the 15-minute window, which missed its deadline (`INFERRED` from the counts). The one `turn` call was `DONE` and took no receipt, so receipts cover fewer calls than the queue does. The counts had not moved at 06:33Z.
+- **The scripts** are in [n337-native-run-2026-12-18/](../evidence/n337-native-run-2026-12-18/), byte for byte as they run.
+- **After the end (from about 06:15Z on 2026-12-19):** the next session reads the result, read-only and aggregates only. The sources are `end.log`, `readings.jsonl`, `receipts-summary`, each unit's state and each environment's count of receipt lines. It writes the receipt by the runbook. No scheduled task does this: the session's permission mode blocked one. Then one ADVERSARY pass, and #337 closes only on Danny's explicit yes (D-124).
+- **If the Orin reboots during the run,** its transient timers are gone and receipts stay on. The next session finds it in the close reading and ends the run by [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md).
 
 **Step 2 is done (D-152, 2026-12-11).** `main` at `f32200e` and client 0.3.7 run on all seven Controllers, flags off and CW-3's rule on.
 - **The checks.** 0 Tracebacks and 0 restarts after the deploy roll. m01 took 16 turns in 16 minutes on 0.3.7 before the rest rolled.
@@ -176,7 +180,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
       - **The closing reading was late,** at +37.5 h (2026-12-13T18:15Z). Over its last 24 h, `turn` missed 0 of 239, `survival` missed 8 of 162 (all m01's), and Jain's index was 0.9996.
       - **Open: 20 of 39 keepalive drops have no Wi-Fi event near them.** All fell between 12:15Z and 19:07Z on 2026-12-12. They are not from the scheduler's code.
       - **Open: the T-6 replay.** It used up the Orin's memory and was stopped. `load_fleet` in `replay_eval.py` must stop holding the whole fleet's logs before anyone runs it there again.
-      - **Next:** #337's native run. The T-9 window ran on 2026-12-18 (D-172).
+      - **Now:** #337's native run, from 2026-12-18 06:20:36Z to 2026-12-19 06:05:36Z at the latest (D-174). The T-9 window ran on 2026-12-18 (D-172).
     - **Readings.** Scheduled tasks on the Mac took +6 h at 10:46Z (a comment on #393) and the closing reading. Stop rules: [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md#flag-1-the-scheduler-with-a-5-s-turn-deadline). Each reading is saved on the Orin in `~/backups/flag1-readings/`, by `reading.sh` there (counts and aggregates only).
     - **Admission was not reading the units (D-169).** SPEC R4 wants each unit's cgroup memory; the scheduler passed none. Flag 1 is not affected, because admission never holds its two classes. The fix is in source and **must be deployed before flag 2**, in a gap between windows.
       - **Read at 16:23Z.** 135 chat calls and none held. Swap-in was at most 8.2 pages/s against AMBER's 64. No resident's unit has hit its memory limit since the roll. llama-server's `high` count is 840 and steady: **read it again at +24 h**, because any rise happened inside the window.
@@ -194,7 +198,7 @@ All four highest risks are fixed in source. Only D-160 changes Controller code, 
       - **maint-patrol** is `cloud_first`, so its turns reach the local queue only as a fallback.
       - **m06's earlier model turns** ran in its old process, before the roll restarted it, because the flag's log marks precede the roll.
     - **Few model turns.** Most turns come from planners, so the window's `turn` sample will be small.
-- **The order after flag 1.** T-9 (done 2026-12-18, D-172), then #337's native run, then flag 2.
+- **The order after flag 1.** T-9 (done 2026-12-18, D-172), then #337's native run (running, D-174), then flag 2.
 - **The owner's router.** The owner pins its 5 GHz channel before flag 1.
 - **Unchanged or deferred.** The embed server's log stays in the journal. T-11's live export waits until after flag 4.
 - **Done.** The stalled receipt session is archived, and Noema#1160 has its follow-up.

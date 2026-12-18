@@ -55,7 +55,7 @@
       "evidence": [
         "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"
       ],
-      "next": "Approved (D-140, steps 1 and 6). T-13 is done in source (D-141), behind NOEMA_SCHED_RECEIPTS, which is off. The native run's store limit is approved (D-142): NOEMA_SCHED_RECEIPTS_LIMIT=100000, no pruning, 24 h at most, after the scheduler flag. #337 closes after that run and one ADVERSARY pass. The 2026-12-06 receipt holds the non-resident harness checks only."
+      "next": "The native run is running since 2026-12-18 06:20:36Z (D-174), after main's deploy; it ends itself by 2026-12-19 06:05:36Z (NOEMA_SCHED_RECEIPTS back to 0, store kept). Then the receipt, one ADVERSARY pass, and Danny's explicit yes (D-124). Approved: D-140 steps 1 and 6; limit D-142 (100,000, no pruning, 24 h at most). The 2026-12-06 receipt holds the non-resident harness checks only."
     },
     {
       "id": "194-stage1-and-packet",
