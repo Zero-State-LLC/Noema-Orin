@@ -61,7 +61,7 @@ class TrtSemanticMemoryTests(unittest.TestCase):
                 self.assertIn("Generator hall", hits[0]["fact"])
                 # Verify embedding rows exist and cascade-delete on compact()
                 self.assertEqual(mem.db.execute("SELECT count(*) FROM fact_embeddings").fetchone()[0], 2)
-                mem.mark_stale(kind="room", room="room.gen", keep=set())
+                mem.mark_stale(kind="room", room="room.gen", keep=set(), sequence=2)
                 mem.compact(keep_stale=0)
                 self.assertEqual(mem.db.execute("SELECT count(*) FROM fact_embeddings").fetchone()[0], 1)
             finally:

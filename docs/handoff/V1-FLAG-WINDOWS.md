@@ -2,7 +2,7 @@
 
 The owner approved these on 2026-12-09: D-140 step 3 for the flags, and D-142 for the native run's store limit. The owner's words were "Yes, approve all seven" and "Yes, 100,000 limit for the native run".
 
-This page is the exact procedure. Flag 1 has been on since 2026-12-12T04:44Z (D-167). Its window is closed and it stays on (D-170, [receipt](../evidence/V1-FLAG-1-2026-12-13.md)). Flags 2 to 4 and the native run have not run yet.
+This page is the exact procedure. Flag 1 has been on since 2026-12-12T04:44Z (D-167). Its window is closed and it stays on (D-171, [receipt](../evidence/V1-FLAG-1-2026-12-13.md)). Flags 2 to 4 and the native run have not run yet.
 
 - **When.** Step 4 starts after steps 1 to 3: CW-3's after window, the deploy of `main` with client 0.3.7, and the 24 h #355 soak. That deploy carries T-13 and `receipts-summary` (#453, #454).
   - **Flag 1 starts when the soak's 24 h end,** if health is clean: every unit active with `NRestarts` unchanged, and every Traceback a network drop, told apart as in "Telling a network drop from a raise" below.
@@ -64,7 +64,7 @@ Plus each flag's own measure, below. A reading changes nothing, so it may run fr
 
 **5. The receipt.** At +24 h, write `docs/evidence/V1-FLAG-<n>-<date>.md`, with a JSON receipt and a D-NNN. It holds:
 - the readings;
-- a T-6 replay. **Do not run it on the Orin yet (D-170).** Its loader holds every member's decoded logs in memory: on 2026-12-13 it took 9.5 GB of RAM and swap and left the live units 134 MB. Fix the loader first. The command:
+- a T-6 replay. **Do not run it on the Orin yet (D-171).** Its loader holds every member's decoded logs in memory: on 2026-12-13 it took 9.5 GB of RAM and swap and left the live units 134 MB. Fix the loader first. The command:
   ```bash
   ~/noema-players/.venv/bin/python ~/noema-orin-src/scripts/benchmark_inference_backends.py --mode offline-replay \
     --minds-root ~/noema-players --policy repeat-previous --heldout-pct 20 --split-salt d078-heldout-v1

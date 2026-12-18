@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from noema_orin.agenda import AgendaManager, AgendaStep
 from noema_orin.outcome_memory import OutcomeJournal
@@ -197,10 +197,13 @@ class AdapterReceiptRetentionTests(unittest.TestCase):
             archived = next(goal for goal in restored.receipt_steps if goal.step_id == step.step_id)
             self.assertEqual((archived.status, archived.completed_seq), ("done", 51))
 
-    def test_full_journal_does_not_archive_65th_goal_or_evict_prior_receipt_references(self):
+    def test_full_journal_stops_sdk_runner_without_proposal_or_receipt_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             mind = Path(directory)
             adapter, action_type = self.adapter(mind)
+            from noema_client.runner import Runner
+
+            adapter.held_tracks = ["archive"]
             expected = []
             for sequence in range(1, 65):
                 step = self.decide(adapter, action_type, sequence, f"infra.{sequence}")
@@ -209,9 +212,35 @@ class AdapterReceiptRetentionTests(unittest.TestCase):
             manager = adapter.agenda_manager
             self.assertEqual([row["goal_id"] for row in journal.rows], expected)
             self.assertEqual([goal.step_id for goal in manager.receipt_steps], expected)
-            overflow = self.decide(adapter, action_type, 65, "infra.65")
+            overflow = AgendaStep("REPAIR_INFRA", "room.work", "infra.65", created_seq=65, expires_seq=105)
+            manager.steps = [overflow]
+            gateway = Mock()
+            gateway.send_command.return_value = SimpleNamespace(
+                ok=True, error=None, failure=None, observation={}, world_status="ACTIVE",
+            )
+            runner = Runner(gateway, adapter)
+            runner.ingest({**observation(65), "available_actions": ["WAIT"]}, world_status="ACTIVE")
+            transition = adapter.transition_log = Mock()
+            before_journal = (mind / "outcome-journal.json").read_bytes()
+            before_agenda = (mind / "agenda.json").read_bytes()
+            before_telemetry = (list(adapter.recent), list(adapter.turn_log), dict(adapter.stats))
+            with patch.object(adapter, "_menu", return_value=[]), \
+                    patch.object(adapter, "_plan", return_value=action_type(action="WAIT")) as planner, \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout:
+                result = runner.turn()
+            self.assertTrue(result.stopped)
+            self.assertEqual(result.reason, "no_proposal")
+            self.assertIsNone(result.proposal)
+            gateway.send_command.assert_not_called()
+            planner.assert_not_called()
+            transition.append.assert_not_called()
+            self.assertNotIn('"action":', stdout.getvalue())
+            self.assertEqual((adapter.recent, adapter.turn_log, adapter.stats), before_telemetry)
+            self.assertEqual((mind / "outcome-journal.json").read_bytes(), before_journal)
+            self.assertEqual((mind / "agenda.json").read_bytes(), before_agenda)
+            self.assertEqual(adapter.held_tracks, ["archive"])
             self.assertEqual(len(journal.rows), 64)
-            self.assertEqual(journal.overflow, 1)
+            self.assertEqual(journal.overflow, 0)
             self.assertEqual([row["goal_id"] for row in journal.rows], expected)
             self.assertEqual([goal.step_id for goal in manager.receipt_steps], expected)
             self.assertNotIn(overflow.step_id, [goal.step_id for goal in manager.receipt_steps])
@@ -219,6 +248,36 @@ class AdapterReceiptRetentionTests(unittest.TestCase):
             self.assertEqual([goal.step_id for goal in restored.receipt_steps], expected)
             durable_journal = OutcomeJournal(mind)
             self.assertEqual([row["goal_id"] for row in durable_journal.rows], expected)
+
+    def test_reservation_refusal_never_enters_proposal_specific_tracking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mind = Path(directory)
+            adapter, action_type = self.adapter(mind)
+            from noema_client.runner import Runner
+
+            gateway = Mock()
+            gateway.send_command.return_value = SimpleNamespace(
+                ok=True, error=None, failure=None, observation={}, world_status="ACTIVE",
+            )
+            runner = Runner(gateway, adapter)
+            runner.ingest({**observation(1), "available_actions": ["LOOK"]}, world_status="ACTIVE")
+            transition = adapter.transition_log = Mock()
+            before = dict(adapter.stats)
+            with patch.object(adapter, "_menu", return_value=[]), \
+                    patch.object(adapter, "_plan", return_value=action_type(action="LOOK")), \
+                    patch.object(adapter.outcome_journal, "note", return_value=None) as note, \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout:
+                result = runner.turn()
+            self.assertTrue(result.stopped)
+            self.assertEqual(result.reason, "no_proposal")
+            note.assert_called_once()
+            gateway.send_command.assert_not_called()
+            transition.append.assert_not_called()
+            self.assertNotIn('"action":', stdout.getvalue())
+            self.assertEqual(adapter.stats, before)
+            self.assertEqual(adapter.recent, [])
+            self.assertEqual(adapter.turn_log, [])
+            self.assertEqual(adapter.agenda_manager.receipt_steps, [])
 
 
 if __name__ == "__main__":

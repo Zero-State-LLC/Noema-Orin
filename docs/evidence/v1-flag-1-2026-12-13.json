@@ -2,7 +2,7 @@
   "schema_version": 1,
   "flag": 1,
   "issue": 393,
-  "decision": "D-170",
+  "decision": "D-171",
   "verdict": "NO_ROLLBACK_RULE_FIRED_FLAG_STAYS_ON",
   "labels": {
     "counts": "TELEMETRY",

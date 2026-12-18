@@ -1602,7 +1602,16 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **New commands, read-only.** `python3 -m noema_orin.admission_signals sample` records the signals once a second, with and without the units, and `summary` reduces the file to level shares, reasons and the longest stretch that was not GREEN. A 10 s trial on the Orin used 1.5% of one core, start-up included, and 15 MB.
 - **Not live yet.** It must be deployed before flag 2, in a gap between windows, by the ordinary procedure in FACTS.md.
 
-## D-170: Flag 1's 24 h window: no rollback rule fired, and the scheduler stays on (2026-12-13)
+
+## D-170: Add offline exact-identity evaluation of goal-bound settled outcomes (2026-12-15)
+
+- **Intent.** The user-authorized Noema upgrade requires outcome-grounded evaluation of resident goal proposals. T-9 currently measures proposal validity, not useful settled outcomes. Add a separate read-only evaluator under Spec #594 / T-14 #595.
+- **Evidence boundary.** It may inspect only copied/local resident mind records and deterministic fixtures. It joins an adopted planner proposal's exact `step_id` to the OutcomeJournal's exact bound `goal_id`, then to canonical settlement by the same receipt ID. It never infers identity from goal kind, target, timestamp, or sequence. Report only aggregates; expose malformed, duplicate, unresolved, refused, unsettled and right-censored records as explicit unknowns.
+- **Claim boundary.** Exact linked canonical useful receipts are observed records under that goal identity, not proof the goal caused the outcome or improved on deterministic refresh. Offline report is `INFERRED`, causal effect is `NOT_COMPUTABLE`. A live/crossover canary, flag activation, Orin attach, model call, runtime behavior change, deployment and production action are not authorized by this decision.
+- **Implementation boundary.** No changes to GoalPlanner prompts/validation, agenda selection, world actions, receipt classification, canonical contracts, resident identity or runtime flags. Preserve existing T-9/T-7/T-6 behavior. Any missing identity invariant must remain NOT_COMPUTABLE and become a separately reviewed contract proposal.
+- **Source.** Noema generation objective, T-9 #402, Spec #594, T-14 #595; current Orin main `c8e66070d279b8312450bc0a7699542cfef633c5`.
+
+## D-171: Flag 1's 24 h window: no rollback rule fired, and the scheduler stays on (2026-12-13)
 
 - **The verdict.** Flag 1 stays on (D-140). Evidence: [V1-FLAG-1-2026-12-13.md](docs/evidence/V1-FLAG-1-2026-12-13.md).
 - **The closing reading was late:** +37.5 h (2026-12-13T18:15Z), not +24 h. Nothing else changed on the units in between.
