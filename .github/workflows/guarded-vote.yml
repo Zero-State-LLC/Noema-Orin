@@ -1,0 +1,54 @@
+name: Isolated guarded vote recovery
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  # Exercise the isolated SDK draft separately from the released client matrix.
+  # A skipped recovery test cannot qualify the pair.
+  guarded-vote-pair:
+    name: Recover a guarded vote with the proposed SDK on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: Zero-State-LLC/noema-client
+          ref: da2695d4fa3776de5ad49ebdc291375ce5e1e5ce
+          path: guarded-client
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check the exact pair using only synthetic observations and a fake HTTP transport
+        env:
+          PYTHONPATH: src:guarded-client/src:tests
+        run: |
+          test "$(git -C guarded-client rev-parse HEAD)" = "da2695d4fa3776de5ad49ebdc291375ce5e1e5ce"
+          python - <<'PY'
+          from pathlib import Path
+          import unittest
+          from noema_client import runner
+          from test_guard_wait import GuardWaitTests
+          from test_wait_outbox import OutboxSdkTests, OutboxTests
+
+          if not Path(runner.__file__).resolve().is_relative_to(Path("guarded-client/src").resolve()):
+              raise SystemExit("Unexpected SDK source")
+          suite = unittest.TestSuite([
+              unittest.defaultTestLoader.loadTestsFromTestCase(GuardWaitTests),
+              unittest.defaultTestLoader.loadTestsFromTestCase(OutboxTests),
+              OutboxSdkTests("test_lost_receipt_recovers_once_then_wakes_without_entering"),
+          ])
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(not result.wasSuccessful() or bool(result.skipped))
+          PY

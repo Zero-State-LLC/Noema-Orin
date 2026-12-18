@@ -74,3 +74,36 @@ This change adds no persistent retry queue. On session loss, keep unresolved out
 
 For a local rollback, stop the test player, reconcile outstanding receipts, then remove the setting
 and restart with the previous tested SDK and Worker pair. This is no authorization for fleet activation.
+
+## Optional guarded WAIT recovery (local candidate)
+
+Only for isolated testing with a pinned outbox-capable SDK and matching Worker.
+The journal requires POSIX ownership checks and file locking. An unsupported host
+refuses the opt-in before opening a journal or dispatching a vote.
+`NOEMA_WAIT_OUTBOX=1` also requires `NOEMA_GUARD_WAIT=1`. Unset or `0` leaves transport
+selection unchanged for players with no journal. Other values fail. With both switches on,
+the player explicitly uses HTTP and supplies the SDK with `<root>/<member>/wait-outbox`.
+The player home must already exist under a trusted absolute root. Use a separate, owned,
+0700 directory per player, without symlinks. Only the SDK creates or writes the private
+0700 journal directory. Do not point multiple processes or credentials at a shared home.
+
+Before normal play the SDK can spend an entire session recovering the original guarded
+vote. Orin records `WAIT_OUTBOX_RECOVERED` for a recovered receipt. When a completed
+receipt already covers the observed cycle, `WAIT_OUTBOX_CURRENT` signals a local
+no-op. Neither result counts as a new successful decision. After either result Orin
+waits for the cohort cooldown bounded to 1–300 seconds, then starts with OBSERVE.
+It requests no further opening ENTER during that process. Earlier actions in a mixed
+session still reach reconciliation, but the session receives no reflection or fitness score.
+An ambiguous response, transport failure or `WAIT_OUTBOX_BLOCKED` stops the player with
+status 5. Both systemd templates prevent automatic restart for exits 3 and 5.
+A local template change does not update installed services. This covers
+only guarded votes. It adds no retry to unrelated commands or to outcome memory.
+
+If blocked, stop the test player and its supervisor. Preserve the private journal,
+including temporary files, alongside the matching test world and credential configuration.
+Reconcile the original receipt and scope before changing SDK builds, credentials or
+transport. Resume with both switches enabled against that same world. Never substitute
+a new vote to clear an ambiguous response. An existing journal directory, even a completed
+watermark, prevents silent opt-out. To retire the feature offline, first establish there
+is no unresolved vote, retain a protected backup of the stopped pair, and archive the
+directory outside the active home. Only then return to the previous tested configuration.

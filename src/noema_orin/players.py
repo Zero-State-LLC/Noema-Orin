@@ -12,6 +12,7 @@ import http.client
 import json
 import os
 import signal
+import stat
 import sys
 import time
 from pathlib import Path
@@ -54,29 +55,87 @@ def session_decisions(now: dict, at_start: dict) -> dict:
     return {k: int(v) - int(at_start.get(k, 0)) for k, v in now.items()}
 
 
-def _client_policy(**options):
+def _wait_outbox(home: Path | None) -> str | None:
+    """Only the SDK creates and updates the journal. Refuse to bypass existing state."""
+    setting = os.environ.get("NOEMA_WAIT_OUTBOX", "0")
+    if setting not in ("0", "1"):
+        raise ValueError("NOEMA_WAIT_OUTBOX must be 0 or 1")
+    leaf = home / "wait-outbox" if home is not None else None
+    try:
+        existing = leaf.lstat() if leaf is not None else None
+    except FileNotFoundError:
+        existing = None
+    if setting == "0":
+        if existing is not None:
+            raise RuntimeError("existing wait-outbox requires recovery or explicit offline retirement")
+        return None
+    if os.environ.get("NOEMA_GUARD_WAIT") != "1":
+        raise ValueError("NOEMA_WAIT_OUTBOX requires NOEMA_GUARD_WAIT=1")
+    if os.name != "posix" or not callable(getattr(os, "getuid", None)):
+        raise RuntimeError("NOEMA_WAIT_OUTBOX requires POSIX directory ownership and locking")
+    if home is None or not home.is_absolute() or home.resolve() != home:
+        raise ValueError("wait-outbox requires a canonical absolute player home")
+    try:
+        parent = home.lstat()
+    except FileNotFoundError:
+        raise ValueError("wait-outbox requires an existing player home") from None
+    for entry in (parent, existing):
+        if entry is not None and (not stat.S_ISDIR(entry.st_mode) or entry.st_uid != os.getuid()
+                                   or stat.S_IMODE(entry.st_mode) != 0o700):
+            raise ValueError("player home and wait-outbox must be private owned directories (0700)")
+    return str(leaf)
+
+
+def _client_policy(config_home: Path | None, **options):
     """Require SDK support when guarded voting is requested. Leave older clients alone by default."""
     from noema_client.policy import ClientPolicy
 
+    outbox = _wait_outbox(config_home)
     setting = os.environ.get("NOEMA_GUARD_WAIT", "0")
     if setting == "0":
         return ClientPolicy(**options)
     if setting != "1":
         raise ValueError("NOEMA_GUARD_WAIT must be 0 or 1")
     error = "NOEMA_GUARD_WAIT requires noema-client with guard_wait support"
+    if outbox is not None:
+        options["wait_outbox"] = outbox
+        error += " and wait_outbox support"
     try:
         policy = ClientPolicy(guard_wait=True, **options)
     except TypeError as exc:
         raise RuntimeError(error) from exc
     if getattr(policy, "guard_wait", None) is not True:
         raise RuntimeError(error)
+    if outbox is not None:
+        if getattr(policy, "wait_outbox", None) != outbox:
+            raise RuntimeError(error)
+        from noema_client.runner import Runner
+
+        if not callable(getattr(Runner, "recover_wait", None)):
+            raise RuntimeError("NOEMA_WAIT_OUTBOX requires SDK Runner.recover_wait")
     return policy
 
 
-def build_policy(role: str, *, independent_mode: bool = False):
+def _player_client(factory, home, policy):
+    if getattr(policy, "wait_outbox", None) is not None:
+        return factory(config_home=home, policy=policy, transport="http")
+    return factory(config_home=home, policy=policy)
+
+
+def _outbox_status(report):
+    detail = getattr(report, "detail", None)
+    reason = getattr(report[-1], "reason", None) if report else None
+    for status in ("WAIT_OUTBOX_BLOCKED", "WAIT_OUTBOX_RECOVERED", "WAIT_OUTBOX_CURRENT"):
+        if status in (reason, detail):
+            return status
+    return None
+
+
+def build_policy(role: str, *, independent_mode: bool = False, config_home: Path | None = None):
     spec = role_for(role, independent_mode=independent_mode)
     if spec.get("operator"):
         return _client_policy(
+            config_home,
             allow_trade=False,
             allow_trade_p2p=False,
             allow_shop_fulfill=False,
@@ -93,6 +152,7 @@ def build_policy(role: str, *, independent_mode: bool = False):
         )
     if independent_mode:
         return _client_policy(
+            config_home,
             allow_trade=True,
             allow_trade_p2p=True,
             allow_shop_fulfill=True,
@@ -108,6 +168,7 @@ def build_policy(role: str, *, independent_mode: bool = False):
             max_consecutive_failures=3,
         )
     return _client_policy(
+        config_home,
         allow_trade=False,
         allow_trade_p2p=False,
         allow_shop_fulfill=True,
@@ -351,7 +412,10 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         save_agenda,
     )
 
+    if Path(ns.member).name != ns.member or ns.member in ("", ".", ".."):
+        raise ValueError("player member must be a single directory name")
     home = ns.root / ns.member
+    _wait_outbox(home)  # validate before creating any mind state
     mind = home / "mind"
     stop = StopFlag()  # D-099: not a threading.Event, see StopFlag
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -451,8 +515,11 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
     if stop.wait(offset):
         return 0
     print(json.dumps({"member": ns.member, "role": role, "persona": persona["name"], "persona_version": persona["version"]}), flush=True)
+    resume_without_entry = False
+    wake_delay = max(1.0, min(300.0, cooldown))
     while not stop.is_set():
-        client = NoemaClient(config_home=home, policy=build_policy(role, independent_mode=independent))
+        policy = build_policy(role, independent_mode=independent, config_home=home)
+        client = _player_client(NoemaClient, home, policy)
         if not getattr(client, "_credential", None):
             print(json.dumps({"member": ns.member, "role": role, "status": "NO_CREDENTIAL"}), flush=True)
             return 3
@@ -468,17 +535,37 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         close_shadow_session(adapter, None)  # turns left by a dropped session: learn budgets from them, score nothing
         paced.begin()
         try:
-            report = client.play(duration=ns.session_seconds, cooldown=cooldown, adapter=paced, stop_event=stop)
+            report = client.play(duration=ns.session_seconds, cooldown=cooldown, adapter=paced, stop_event=stop,
+                                 **({"enter": False} if resume_without_entry else {}))
         except Exception as exc:
             if not _is_transport_drop(exc):
                 raise
+            if getattr(policy, "wait_outbox", None) is not None:
+                print(json.dumps({"member": ns.member, "status": "WAIT_OUTBOX_BLOCKED"}), flush=True)
+                return 5
             print(json.dumps({"member": ns.member, "transport_drop": type(exc).__name__, "retry_in_s": cooldown}), flush=True)
             client.close() if hasattr(client, "close") else None
             stop.wait(cooldown)
             continue
+        status = _outbox_status(report)
+        if (getattr(policy, "wait_outbox", None) is not None
+                and getattr(report, "stop_reason", None) == "transport_error"):
+            status = "WAIT_OUTBOX_BLOCKED"
+        wake = status in ("WAIT_OUTBOX_RECOVERED", "WAIT_OUTBOX_CURRENT")
+        resume_without_entry = resume_without_entry or wake
+        if status is not None:
+            print(json.dumps({"member": ns.member, "status": status}), flush=True)
+            if status == "WAIT_OUTBOX_BLOCKED":
+                return 5
+            # A receipt or a known vote is not a fresh success. Preserve any
+            # preceding decisions for reconciliation, without grading the session.
+            if not any(getattr(turn, "proposal", None) is not None for turn in report):
+                adapter.turn_log = []
+                stop.wait(wake_delay)
+                continue
         report = paced.settle(report)
         line = report.as_dict()
-        cut_short = paced.declined == "stop" or line.get("stop_reason") == "user_interrupt"  # D-099: unit stop ended session
+        cut_short = wake or paced.declined == "stop" or line.get("stop_reason") == "user_interrupt"  # D-099: unit stop ended session
         # D-101: an INCIDENT or a PAUSE ended this session. Its fitness measures the world, not the persona: 663 such
         # sessions were scored as baseline samples (window 3), and the baselines of m01, m03 and m04 fell to 0.1458
         # during the long INCIDENTs. A canary scored on such sessions could be rolled back and its patch quarantined
@@ -615,7 +702,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
                           **({"outcomes": outcomes} if outcomes is not None else {}),
                           **({"consequence": consequence} if consequence is not None else {})},
                          default=str), flush=True)
-        stop.wait(ns.cooldown)
+        stop.wait(wake_delay if wake else ns.cooldown)
     return 0
 
 
