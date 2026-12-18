@@ -551,7 +551,10 @@ class M3AllSixResidentRolesUsefulOutcomesTests(unittest.TestCase):
                 lambda before, prop: {
                     **before,
                     "sequence": 111,
-                    "shop_listings": [{"listing_id": "listing.m02.1", "stall_id": "entity.stall-1", "fills_remaining": 1}],
+                    "shop_listings": [{
+                        "listing_id": "listing.m02.1", "stall_id": "entity.stall-1",
+                        "owner_id": "player.fixture.quartermaster", "fills_remaining": 1,
+                    }],
                 },
                 "trade_completed",
             ),
