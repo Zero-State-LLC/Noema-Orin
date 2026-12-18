@@ -101,6 +101,15 @@ def _lot_amounts(snap: Mapping[str, Any]) -> dict[str, float]:
     return out
 
 
+def _kept_both(before: Mapping[str, Any], after: Mapping[str, Any], key: str) -> bool:
+    """Whether the snapshot kept a list on both sides.
+
+    `_snapshot` drops a list past `_MAX_LIST` rows, or every list at its size cap. A comparison with a
+    dropped side would read as every row gone, or every row new.
+    """
+    return isinstance(before.get(key), list) and isinstance(after.get(key), list)
+
+
 _TRADE_ACTIONS = frozenset({"TRADE", "TRADE_ACCEPT", "SHOP_BUY", "SHOP_POST"})
 _SETTLED_TRADE = frozenset({"COMPLETED", "SETTLED", "ACCEPTED"})
 
@@ -125,8 +134,8 @@ def _trade_completed(act: str, target: str | None, before: Mapping[str, Any], af
     row involving the Player newly settled, or when the Player posted a listing. Another Player's
     purchase from someone else's listing never counts. The observation lists only open trades and
     listings with fills left, so a settled trade or a sold-out listing leaves it (Noema 239b5bd6).
-    Each rule compares two lists, so it runs only when the snapshot kept the list on both sides: a list
-    dropped for length or size would read as every row gone, or every row new.
+    Each rule compares two lists, so it runs only when the snapshot kept the list on both sides
+    (`_kept_both`).
     """
     me = after.get("self") or before.get("self")
     me = me if isinstance(me, str) and me else None
@@ -138,11 +147,8 @@ def _trade_completed(act: str, target: str | None, before: Mapping[str, Any], af
     def own(row: Mapping[str, Any]) -> bool:
         return me is not None and row.get("owner_id") == me
 
-    def kept(key: str) -> bool:
-        return isinstance(before.get(key), list) and isinstance(after.get(key), list)
-
     old_l, new_l = _indexed(before.get("shop_listings"), "listing_id"), _indexed(after.get("shop_listings"), "listing_id")
-    if not kept("shop_listings"):
+    if not _kept_both(before, after, "shop_listings"):
         old_l = new_l = {}
     for lid in sorted(old_l):
         row, now = old_l[lid], new_l.get(lid)
@@ -169,7 +175,7 @@ def _trade_completed(act: str, target: str | None, before: Mapping[str, Any], af
                 return True
 
     old_t, new_t = _indexed(before.get("trades"), "trade_id"), _indexed(after.get("trades"), "trade_id")
-    if not kept("trades"):
+    if not _kept_both(before, after, "trades"):
         old_t = new_t = {}
     if phase == "accept" and trade_ref in old_t and trade_ref not in new_t:
         return True  # the trade it accepted settled and closed
@@ -234,12 +240,15 @@ def _classify_useful_outcome(
         return False, None
 
     if act == "CRAFT":
-        old_inv, new_inv = _indexed(before.get("inventory"), "item_id"), _indexed(after.get("inventory"), "item_id")
-        if new_inv.keys() - old_inv.keys():
-            return True, "item_crafted"
-        old_lots, new_lots = _lot_amounts(before), _lot_amounts(after)
-        if any(amount > old_lots.get(key, 0.0) for key, amount in new_lots.items()):
-            return True, "item_crafted"
+        # Each comparison needs its list kept on both sides (`_kept_both`).
+        if _kept_both(before, after, "inventory"):
+            old_inv, new_inv = _indexed(before.get("inventory"), "item_id"), _indexed(after.get("inventory"), "item_id")
+            if new_inv.keys() - old_inv.keys():
+                return True, "item_crafted"
+        if _kept_both(before, after, "material_lots"):
+            old_lots, new_lots = _lot_amounts(before), _lot_amounts(after)
+            if any(amount > old_lots.get(key, 0.0) for key, amount in new_lots.items()):
+                return True, "item_crafted"
         return False, None
 
     if act in _TRADE_ACTIONS:

@@ -1766,7 +1766,7 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - Its snapshot keeps a listing's `owner_id`, a trade's `proposer_id` and `counterparty_id`, and a lot's `amount` and `grade`.
   - Lots are keyed by material and grade, as the engine merges them (Noema `239b5bd6`, `lots.ts`). Older rows with a `lot_id` and `quantity` still count.
   - Rows noted before this change, which have no phase, bind to their target alone.
-  - Each listing or trade rule compares two lists, so it runs only when the snapshot kept the list on both sides. A busy room's list, dropped past 24 rows, would otherwise read as every listing sold out.
+  - Each listing, trade, lot or item comparison runs only when the snapshot kept that list on both sides. A list dropped past 24 rows, or at the size cap, would otherwise read as every listing sold out or every lot newly crafted. The craft rule's item comparison had the same flaw before; it is guarded too.
 - **Effect on counts so far.** `OBSERVED` 2026-12-18 10:01Z: no Player's retained receipts (the last 256 each) hold a `trade_completed` or `item_crafted`. The useful kinds held are `contract_posted` (m01, m05) and `infra_repaired` (m03, m04, m06). So D-167's baseline and the soak's per-role results stand as counted.
 - **When it goes live.** With check-in A's deploy of `main` (D-178), as part of that one change. No window's bar or stop rule reads these two kinds.
 - **Unchanged.** The quartermaster's credit options stay parked until step 5 (D-178), where they can now be compared fairly. The definitions in Noema-Specs#492 are unchanged; this only tightens which Player a trade is credited to.

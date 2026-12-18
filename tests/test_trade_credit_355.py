@@ -151,6 +151,19 @@ class LotTests(unittest.TestCase):
         self.assertEqual(_score("CRAFT", "recipe.x", _obs(1, lots=[_ore(3)]), _obs(2, lots=[_ore(1)])), (False, None))
         self.assertEqual(_score("CRAFT", "recipe.x", _obs(1, lots=[_ore(3)]), _obs(2, lots=[_ore(3)])), (False, None))
 
+    def test_a_lot_or_item_list_the_snapshot_dropped_reads_as_nothing(self):
+        # Past 24 rows a list is dropped whole; the lots still held must not read as newly crafted.
+        many = [_ore(1, f"G{i:02d}") for i in range(25)]
+        crowded = _snapshot(_obs(1, lots=many))
+        self.assertIsNone(crowded["material_lots"])
+        self.assertEqual(_score("CRAFT", "recipe.x", crowded, _snapshot(_obs(2, lots=many[:3]))), (False, None))
+        items = [{"item_id": f"item.{i:02d}"} for i in range(25)]
+        self.assertEqual(_score("CRAFT", "recipe.x", _snapshot(_obs(1, inventory=items)),
+                                _snapshot(_obs(2, inventory=items[:3]))), (False, None))
+        # The size cap drops every list; nothing is compared then either.
+        self.assertEqual(_score("CRAFT", "recipe.x", {"sequence": 1, "self": ME}, _obs(2, lots=[_ore(3)])),
+                         (False, None))
+
     def test_older_lot_rows_with_an_id_still_count(self):
         old = [{"lot_id": "lot.1", "material": "FERROUS_ORE", "quantity": 1}]
         new = [{"lot_id": "lot.1", "material": "FERROUS_ORE", "quantity": 2}]
