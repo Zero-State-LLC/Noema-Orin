@@ -1138,14 +1138,16 @@ class OrinAdapter:
         projection = institutional_projection(ctx.canonical, ctx.role_name, ctx.traits, options=ctx.options)
         self.institutional_assessment = projection["assessment"]
         install_projects(manager, projection["projects"], int(ctx.seq))
-        selected = project_goal(manager, int(ctx.seq), ctx.canonical.get("resources"))
+        resources = ctx.canonical.get("resources")
+        selected = project_goal(manager, int(ctx.seq), resources)
+        current_budgets = resources if isinstance(resources, dict) else {}
         self._selected_project_goal = selected
         self.last_playbook_state = "STEWARD_BLOCKED" if projection["projects"] else "STEWARD_OBSERVE"
         proposal = None
         if selected is not None:
             result = run_role_playbook(ctx)
             if result is not None:
-                if proposal_matches_goal(selected, result.proposal, ctx.options):
+                if proposal_matches_goal(selected, result.proposal, ctx.options, observed_budgets=current_budgets):
                     proposal = result.proposal
             else:
                 # Reuse the existing official-client conversion for simple work.
@@ -1155,7 +1157,7 @@ class OrinAdapter:
                         continue
                     candidate = _proposal(option, self.default_args, self.memory,
                                           world_map=self.world_map, canonical=ctx.canonical)
-                    if proposal_matches_goal(selected, candidate, ctx.options):
+                    if proposal_matches_goal(selected, candidate, ctx.options, observed_budgets=current_budgets):
                         proposal = candidate
                         break
             if proposal is not None:
