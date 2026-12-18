@@ -240,8 +240,7 @@ def plan_equipment_step(
 
     # 5. Custodian fabricates self loadout, power_cells, open CRAFT_ITEM contracts, or missing cohort loadouts.
     menu = canonical.get("affordances")
-    if ("CRAFT" in allowed_actions and role == "custodian"
-            and _room_has_ready_infra(canonical, "workshop", min_condition=50)):
+    if "CRAFT" in allowed_actions and role == "custodian":
         legacy_budget_ok = energy >= 3 and compute >= 2
         if menu is None and not legacy_budget_ok:
             return None
@@ -255,7 +254,9 @@ def plan_equipment_step(
                     return recipe_id in CRAFT_RECIPE_COSTS and _has_craft_quote(offer)
             elif menu is not None:
                 return False
-            return legacy_budget_ok and _can_craft_recipe(recipe_id, _material_lot_totals(canonical))
+            # Current quotes already reflect the Worker's permitted station for each recipe.
+            return (legacy_budget_ok and _room_has_ready_infra(canonical, "workshop", min_condition=50)
+                    and _can_craft_recipe(recipe_id, _material_lot_totals(canonical)))
 
         carried_arches = {str(it.get("archetype") or "") for it in inv}
         if "arc_welder" not in carried_arches and can_craft("arc_welder"):
