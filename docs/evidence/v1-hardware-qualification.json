@@ -27,9 +27,11 @@
       "status": "PENDING",
       "evidence": [
         "docs/agency/STALL-MEASURES.md",
-        "docs/handoff/NO-SPARE-BOARD-BRIEF.md"
+        "docs/handoff/NO-SPARE-BOARD-BRIEF.md",
+        "docs/evidence/V1-FLAG-1-2026-12-13.md",
+        "docs/evidence/v1-flag-1-2026-12-13.json"
       ],
-      "next": "Flag 1's 24 h window (the summary at +24 h with --window-s 86400) and the T-9 window (the sampler beside tegrastats). Each measure keeps its own name; none is PSI."
+      "next": "Flag 1's half is done (D-171): 401 chat calls measured, every Spearman at most 0.26. Still needed: the T-9 window (the sampler beside tegrastats). Each measure keeps its own name; none is PSI."
     },
     {
       "id": "336-substitute-admission",
@@ -37,9 +39,11 @@
       "closes_when": "Substitute-signal admission qualified under its real labels.",
       "status": "PENDING",
       "evidence": [
-        "docs/agency/INFERENCE-SCHEDULER.md"
+        "docs/agency/INFERENCE-SCHEDULER.md",
+        "docs/evidence/V1-FLAG-1-2026-12-13.md",
+        "docs/evidence/v1-flag-1-2026-12-13.json"
       ],
-      "next": "Closes with flag 2's receipt (D-169). T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) read live under flag 1, but flag 1's classes are never held, so its window cannot test the gate. Flag 2's reflection is the first class admission can hold: count what it held, and which signal held it."
+      "next": "Closes with flag 2's receipt (D-169). T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) read live under flag 1, but flag 1's classes are never held, so its window cannot test the gate. Flag 2's reflection is the first class admission can hold: count what it held, and which signal held it. Flag 1's 12 h capture read GREEN for 43,559 of 43,560 samples (D-171)."
     },
     {
       "id": "337-receipts",
@@ -115,11 +119,13 @@
       "id": "scheduler-fairness",
       "issue": 395,
       "closes_when": "A scheduler fairness receipt.",
-      "status": "PENDING",
+      "status": "OBSERVED",
       "evidence": [
-        "docs/agency/INFERENCE-SCHEDULER.md"
+        "docs/agency/INFERENCE-SCHEDULER.md",
+        "docs/evidence/V1-FLAG-1-2026-12-13.md",
+        "docs/evidence/v1-flag-1-2026-12-13.json"
       ],
-      "next": "Approved (D-140, step 3.1): with the scheduler flag on, Jain's index comes from `python3 -m noema_orin.inference_scheduler summary`. Until then it is NOT_COMPUTABLE. The 2026-12-03 benchmark's index is from a different run and is not reused."
+      "next": "Done (D-171): Jain's index 0.9996 over 5 members and 401 chat calls in 24 h. The load was light, about 17 calls an hour, so it does not show fairness under contention."
     }
   ]
 }
