@@ -1,0 +1,81 @@
+{
+  "d175_pinned_check_custodian_slot_min": 8,
+  "date": "2026-12-18",
+  "decision": "D-177",
+  "first_run_all_completion_verbs": {
+    "affordances_by_verb": {
+      "CONTRACT_FULFILL": 5982,
+      "REMEDIATE": 2586,
+      "REPAIR": 616
+    },
+    "kept_namespaces": {
+      "contract": 5982,
+      "entity": 310,
+      "scar": 2586
+    },
+    "max": 5,
+    "median": 0,
+    "min": 0,
+    "observations": 9564,
+    "observations_with_a_target": 2594,
+    "verbs": [
+      "CONTRACT_FULFILL",
+      "REMEDIATE",
+      "REPAIR",
+      "RESTORE"
+    ]
+  },
+  "labels": {
+    "counts": "TELEMETRY",
+    "slot_too_wide": "OBSERVED",
+    "validity_effect": "NOT_COMPUTABLE"
+  },
+  "not_measured": [
+    "validity with the narrower slot (needs cases captured after a deploy carrying D-177)"
+  ],
+  "observations": 9565,
+  "ran": {
+    "at": "2026-12-18T07:42Z",
+    "cap": "MemoryMax=1200M MemorySwapMax=0 CPUWeight=10 IOWeight=10 Nice=19",
+    "member": "m03 (custodian)",
+    "native_run_337": "on",
+    "runs": 2,
+    "script": "repair-goal-targets-2026-12-18/count.py",
+    "seconds_each": 10
+  },
+  "schema_version": 1,
+  "slot_after_target_verbs": {
+    "affordances_by_verb": {
+      "REMEDIATE": 2586,
+      "REPAIR": 616
+    },
+    "dropped_namespaces": {
+      "contract": 5982,
+      "entity": 230783,
+      "listing": 2810,
+      "no_dot": 27909,
+      "office": 9565,
+      "org": 9565,
+      "player": 37974,
+      "scar": 5188
+    },
+    "kept_namespaces": {
+      "entity": 310,
+      "scar": 2586
+    },
+    "max": 2,
+    "median": 0,
+    "min": 0,
+    "observations_with_a_target": 2587,
+    "verbs": [
+      "REMEDIATE",
+      "REPAIR",
+      "RESTORE"
+    ]
+  },
+  "slot_before_d175_rule": {
+    "max": 101,
+    "median": 13,
+    "min": 9
+  }
+}

@@ -1691,3 +1691,14 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The next observation showed the change in 636 of the 744 refused harvests and repairs: stock below the amount, or condition 100. A refusal takes nothing, so someone else acted between the observation and the action (`INFERRED`).
 - **So** this is the mechanism the #355 soak recorded: a decision uses the previous command's observation, at least one cooldown old. These two roles act on the most contested things.
 - **Decided: no change now.** A refusal costs one turn and no energy or stock, and both roles spend over half their turns on WAIT. The candidate fix stays as recorded: observe again before HARVEST, REPAIR and SUPPLY. It changes behaviour and load, and for the surveyor it would change what the model sees.
+
+## D-177: An entity goal's observed target must be one its verbs are offered for (2026-12-18)
+
+- **Question.** D-175 left the goal validator accepting any observed world ID as a `REPAIR_INFRA` target, players and contracts included, open before flag 3. A step completes only on an offered action with one of its goal's verbs and the step's target, so such a goal could never complete.
+- **Found** (`TELEMETRY` counts over the custodian's 9,565 retained observations; [evidence](docs/evidence/REPAIR-GOAL-TARGETS-2026-12-18.md)): D-175's entity slot held 9 to 101 IDs (median 13). Only 0 to 2 (median 0) were offered REPAIR, RESTORE or REMEDIATE, in 27% of observations. The rest were players, orgs, offices, listings, contracts, unrepairable entities and IDs with no namespace.
+- **Decided.**
+  - An observed entity-goal target must be the target of an offered affordance with one of `TARGET_VERBS[goal]`, available or not. For `REPAIR_INFRA` that is REPAIR, RESTORE and REMEDIATE: the verbs `refresh()` and `propose_projects` bind it through. CONTRACT_FULFILL completes the goal too, but no binder targets a contract, so it is left out.
+  - A target named only in a cited fact is unchanged; a fact cannot ground a target the observation shows without its verbs.
+  - The entity slot holds only those targets, and an entity goal with none leaves the goal menu: prompt version 3. The system text is unchanged.
+  - A boundary case records `goal_targets`. A case captured before this has none, keeps the old rule and gets version 2's request, so D-175's re-measure on the cases captured so far is unchanged.
+- **Not measured.** Validity with the narrower slot: it needs cases captured after a deploy that carries this, then a goal replay. Flag 3 needs that deploy.

@@ -27,6 +27,8 @@ One call, in the R3 `goal` class (400 tokens, the scheduler's 6-second deadline)
 
 **Target slots (prompt version 2, D-175).** For a role with a targeted goal, the schema also pins `target.id` to the world IDs that are not rooms, and `target.room` to the room IDs, each drawn from the observation and the offered facts. A slot with nothing to pin is left out. The system text says which slot each target kind fills, and that a target taken from `observation.ids` needs `observation.id` in `cites`. Roles without a targeted goal keep the free target object. Pinning only stops a model inventing an ID: the validator still decides.
 
+**Offered targets (prompt version 3, D-177).** An entity goal's observed target must be one the observation offers an affordance for with one of the goal's `TARGET_VERBS`, available or not: REPAIR, RESTORE or REMEDIATE for `REPAIR_INFRA`, the verbs `refresh()` and `propose_projects` bind it through. So `target.id` holds those targets, plus any named only in an offered fact. When it is empty, the entity goal leaves the goal menu, since no answer could validate. A boundary case records what each entity goal is offered (`observation.goal_targets`). A case captured before D-177 has none: it keeps the old rule and gets version 2's request.
+
 ## The proposal
 
 ```json
@@ -64,7 +66,7 @@ A proposal is rejected by the first rule it breaks. Each rejection is counted as
 | `bad_cite` | a cite that is neither an offered fact nor this observation |
 | `stale_cite` | a fact older than 160 sequences, or with no sequence |
 | `missing_target` | an entity goal without an entity, or without a room for an entity seen only in a fact; a room goal without a room |
-| `unknown_target` | a target or room that is not a world ID named by the cited observation or the text of a cited fact |
+| `unknown_target` | a target or room that is not a world ID named by the cited observation or the text of a cited fact; an observed entity-goal target with none of its goal's `TARGET_VERBS` offered for it (D-177) |
 | `reason_code` | a reason code outside the closed T-4 enum |
 | `duplicate_pending` | the same goal and target unfinished in the agenda, or one of its completion verbs on that target still an unsettled one-shot in the outcome journal |
 

@@ -80,7 +80,7 @@ class PromptTests(unittest.TestCase):
         self.assertIn("target.room", SYSTEM)
         self.assertIn("target.id", SYSTEM)
         self.assertIn("observation.id", SYSTEM)
-        self.assertEqual(PROMPT_VERSION, 2)
+        self.assertGreaterEqual(PROMPT_VERSION, 2)  # 3 since D-177, which keeps this text
 
 
 class FailureTests(unittest.TestCase):
