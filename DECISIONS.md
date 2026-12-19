@@ -1818,3 +1818,14 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - **Reading 0 (09:44:25Z).** All 6 residents carry the line (maint never does), `NRestarts` 0, no Traceback, the llama-server on its same PID serving Qwen2.5-3B, `MemAvailable` 2,240 MiB, no stop.
   - It ends itself at 2026-12-20 09:36:39Z. The one-time Mac task `v1-flag2-close` reads it at 2026-12-20 10:07Z and opens the receipt PR without merging. Its stop rules and unattended rollback are V1-FLAG-WINDOWS.md's.
 - **Next.** Danny's yes or no on #337. Check-in B after flag 2's receipt PR (D-178): merge it, then the goal re-measure.
+
+## D-183: #337 is closed on Danny's yes (2026-12-19)
+
+- **The yes.** "Yes, close #337" (owner, 2026-12-19), answering "Close #337 on this evidence, accepting the ADVERSARY pass's caveats?" It is the last of D-124's three closure conditions, after the native run (D-181) and the ADVERSARY pass (D-182). #337 was closed at 21:05:55Z as completed, with a comment that links both and lists the caveats.
+- **What the owner accepted with it.**
+  - The run was on the residents' GPU llama-server, not a native CPU build. The yes accepts it as D-124's native run, under D-140's framing. D-124's text is pinned by `tests/test_decisions_d124_authority.py` and is unchanged; this entry is where the yes is cited.
+  - The 8 `FAILED` receipts have no known cause: 2 match a `survival` deadline miss (`INFERRED`), 6 are not attributed.
+  - D-124's "Crash after receipt" bullet says a same-key retry returns the stored result. The store keeps no answer text, so the code returns the stored receipt. The bullet is unchanged, and it is not built as written.
+- **What does not change.** Receipts stay off: `NOEMA_SCHED_RECEIPTS=0` in both override files and all 7 processes (D-181). A standing `NOEMA_SCHED_RECEIPTS=1` still needs its own yes. D-125's pause on #194 Stage 2 is unchanged.
+- **Records.** The bundle's `337-receipts` row is `OBSERVED`, leaving two `PENDING`: `336-substitute-admission` (flag 2) and `memory-power-budget` (the finalist swap). On the board, #337 is Done with Blocker Class None.
+- **Next.** Check-in B after flag 2's receipt PR (D-178).
