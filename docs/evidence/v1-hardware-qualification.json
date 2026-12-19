@@ -2,7 +2,7 @@
   "schema_version": 1,
   "evidence_class": "PHYSICAL_HARDWARE_QUALIFICATION",
   "bundle_status": "DRAFT",
-  "as_of": "2026-12-18",
+  "as_of": "2026-12-19",
   "work_order": "docs/handoff/V1-ARCHITECTURE-WORK-ORDER.md#6-closing-out-v1-the-physical_hardware_qualification-bundle",
   "spec": "docs/agency/v1/SPEC.md (R13)",
   "issue": 405,
@@ -45,7 +45,7 @@
         "docs/evidence/V1-FLAG-1-2026-12-13.md",
         "docs/evidence/v1-flag-1-2026-12-13.json"
       ],
-      "next": "Closes with flag 2's receipt (D-169). T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) read live under flag 1, but flag 1's classes are never held, so its window cannot test the gate. Flag 2's reflection is the first class admission can hold: count what it held, and which signal held it. Flag 1's 12 h capture read GREEN for 43,559 of 43,560 samples (D-171)."
+      "next": "Closes with flag 2's receipt (D-169). Flag 2's window runs from 2026-12-19 09:36:39Z to 2026-12-20 09:36:39Z (D-182), after D-169's deploy. T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) read live under flag 1, but flag 1's classes are never held, so its window cannot test the gate. Flag 2's reflection is the first class admission can hold: count what it held, and which signal held it. Flag 1's 12 h capture read GREEN for 43,559 of 43,560 samples (D-171)."
     },
     {
       "id": "337-receipts",
@@ -55,9 +55,10 @@
       "evidence": [
         "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md",
         "docs/evidence/V1-337-NATIVE-RUN-2026-12-19.md",
-        "docs/evidence/v1-337-native-run-2026-12-19.json"
+        "docs/evidence/v1-337-native-run-2026-12-19.json",
+        "docs/evidence/V1-337-ADVERSARY-2026-12-19.md"
       ],
-      "next": "The native run ended clean (D-181): receipts on from 2026-12-18 06:20:36Z, ended on schedule at 2026-12-19 06:05:38Z, store kept. 324 receipts: 316 COMPLETED, 8 FAILED, none held, used_pct 0.324; no stop rule fired; receipts are off in both files and all 7 processes. \"No COMPLETED without a commit\" is NOT_COMPUTABLE from aggregates. Left: one ADVERSARY pass, then Danny's explicit yes (D-124). Approved: D-140 steps 1 and 6; limit D-142 (100,000, no pruning, 24 h at most). The 2026-12-06 receipt holds the non-resident harness checks only."
+      "next": "The native run ended clean (D-181): receipts on from 2026-12-18 06:20:36Z, ended on schedule at 2026-12-19 06:05:38Z, store kept. 324 receipts: 316 COMPLETED, 8 FAILED, none held, used_pct 0.324; no stop rule fired; receipts are off in both files and all 7 processes. \"No COMPLETED without a commit\" is NOT_COMPUTABLE from aggregates. The ADVERSARY pass (2026-12-19): MEETS D-124 WITH CAVEATS. The store is the #333 fixture and COMPLETED is committed before any result returns (from source), and the numbers match the readings; but the run was on the GPU llama-server, not native CPU (reframed in D-140, not cited in D-124), the 8 FAILED have no known cause, and D-124's same-key retry rule is not built as written. Left: Danny's explicit yes (D-124). Approved: D-140 steps 1 and 6; limit D-142 (100,000, no pruning, 24 h at most). The 2026-12-06 receipt holds the non-resident harness checks only."
     },
     {
       "id": "194-stage1-and-packet",

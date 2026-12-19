@@ -1802,3 +1802,19 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **After the end** (`OBSERVED`, 07:00Z). All 7 units active on new PIDs, `NRestarts` 0, each environment with 0 `NOEMA_SCHED_RECEIPTS=1` lines and 1 `=0` line. Both override files hold `NOEMA_SCHED_RECEIPTS=0` and no `=1`. No `noema-337-*` timer is left.
 - **"No `COMPLETED` without a commit" is `NOT_COMPUTABLE`** from aggregates. In source, `COMPLETED` is committed before a result is returned (D-124, D-141), but no aggregate-only command matches delivered results to receipts. It is left to the ADVERSARY pass.
 - **Next.** One ADVERSARY pass, then Danny's explicit yes to close #337 (D-124). #337 stays open until then. The bundle's `337-receipts` row stays `PENDING`. Then D-178's check-in A: the deploy and flag 2, live steps for an attended session.
+
+## D-182: Check-in A: #337's ADVERSARY pass meets D-124 with caveats; `main` deployed; flag 2 started (2026-12-19)
+
+- **The check-in.** The owner's "continue" at 08:53Z, the first message after #337's receipt PR opened (D-178). It ran on D-178's approval and its amendment, "Yes, at check-in A" (owner, 2026-12-18 21:35Z). The session's permission mode blocked none of its steps.
+- **The receipt PR, #630,** merged at 08:57:40Z as `9495326`, once every check passed. One job first failed on a timing flake: `test_real_stop_event_interrupts_wait_without_network` took 0.344 s against a 0.3 s bound, and its re-run passed. #631 gave that bound and two like it room for loaded runners (merged as `348c57a`, test-only).
+- **The ADVERSARY pass** ([page](docs/evidence/V1-337-ADVERSARY-2026-12-19.md)), by a fresh-context subagent working from repo files only: **MEETS D-124 WITH CAVEATS.**
+  - It holds that the store is the #333 fixture, that `COMPLETED` is committed before any result is returned (from source and 37 tests), and that the receipt's numbers match its 25 readings.
+  - Its caveats: the run was on the GPU llama-server, not a native CPU build. D-140 reframed the closure as "T-13's native run", but D-124's bullet was never amended. The 8 `FAILED` have no known cause. D-124's "Crash after receipt" says a same-key retry returns the stored result; the store keeps no answer text, so it returns the receipt.
+  - #337 stays open: it closes only on Danny's explicit yes (D-124), which is asked with these caveats.
+- **The deploy** ([receipt](docs/evidence/DEPLOY-9495326-2026-12-19.md)). `main` at `9495326` (package `cb82f0ec…`, from the wheel staged on 2026-12-18), so D-175, D-177 and D-179 are live. One rolling restart reached `done` at 09:05:59Z with 7 `took a turn`. The 30-minute watch at 09:36:11Z was clean: the same PIDs, `NRestarts` 0, 0 Tracebacks, 33 to 77 turns a unit.
+  - **`MemAvailable` was 1.98 GB at the pre-check,** against 3.1 GB at the 12-18 deploy. `noema-llama-server`'s cgroup held 2.87 GB and 903 MiB of swap was in use. No rule of the deploy or flag 2 reads it; flag 2's readings record it each hour.
+- **Step 5's mark.** `soak_outcomes mark` wrote `~/backups/step5-marks/mark-0.json` at 09:36:27Z, every resident `OK`, with `log-marks` beside it. Step 5 counts each role's useful outcomes under D-179 from it.
+- **Flag 2 (local reflection, `NOEMA_REFLECT_LOCAL_FALLBACK=1`) started at 09:36:39Z** by `$W start flag2 --apply`, after its pre-check passed. Its roll reached `done` at 09:44:06Z with 7 `took a turn`.
+  - **Reading 0 (09:44:25Z).** All 6 residents carry the line (maint never does), `NRestarts` 0, no Traceback, the llama-server on its same PID serving Qwen2.5-3B, `MemAvailable` 2,240 MiB, no stop.
+  - It ends itself at 2026-12-20 09:36:39Z. The one-time Mac task `v1-flag2-close` reads it at 2026-12-20 10:07Z and opens the receipt PR without merging. Its stop rules and unattended rollback are V1-FLAG-WINDOWS.md's.
+- **Next.** Danny's yes or no on #337. Check-in B after flag 2's receipt PR (D-178): merge it, then the goal re-measure.
