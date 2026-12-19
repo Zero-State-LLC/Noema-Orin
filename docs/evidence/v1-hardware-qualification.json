@@ -58,7 +58,7 @@
         "docs/evidence/v1-337-native-run-2026-12-19.json",
         "docs/evidence/V1-337-ADVERSARY-2026-12-19.md"
       ],
-      "next": "Closed 2026-12-19 on Danny's explicit yes (D-183), the last of D-124's three conditions. The native run ended clean (D-181): receipts on from 2026-12-18 06:20:36Z to 2026-12-19 06:05:38Z on the #333 single-hold store; 324 receipts, 316 COMPLETED, 8 FAILED, none held, used_pct 0.324; no stop rule fired. The ADVERSARY pass (D-182): MEETS D-124 WITH CAVEATS. The owner accepted the caveats with the closure: the run was on the GPU llama-server, not native CPU (D-140's framing, now noted under D-124); the 8 FAILED have no known cause; and a same-key retry returns the stored receipt, not a stored result. Receipts stay off in both files and all 7 processes; a standing NOEMA_SCHED_RECEIPTS=1 needs its own yes."
+      "next": "Closed 2026-12-19 on Danny's explicit yes (D-183), the last of D-124's three conditions. The native run ended clean (D-181): receipts on from 2026-12-18 06:20:36Z to 2026-12-19 06:05:38Z on the #333 single-hold store; 324 receipts, 316 COMPLETED, 8 FAILED, none held, used_pct 0.324; no stop rule fired. The ADVERSARY pass (D-182): MEETS D-124 WITH CAVEATS. The owner accepted the caveats with the closure: the run was on the GPU llama-server, not native CPU (D-140's framing, accepted in D-183); the 8 FAILED have no known cause; and a same-key retry returns the stored receipt, not a stored result. Receipts stay off in both files and all 7 processes; a standing NOEMA_SCHED_RECEIPTS=1 needs its own yes."
     },
     {
       "id": "194-stage1-and-packet",
