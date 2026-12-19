@@ -129,6 +129,14 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Transition logs are archived (D-157, 2026-12-11).** The KEEP prune had already deleted about 60–75% of all rows. All 213 segments are now copied to `~/noema-archive/transitions/` on the Orin's NVMe, and since 19:04Z an hourly user timer copies each new one ([receipt](../evidence/TRANSITION-ARCHIVE-2026-12-11.md)). Neither touches a Controller. Exporting, moving or training on the archive stays an owner gate.
 
+**Owner answers of 2026-12-18, cross-repo grilling round 1.** The owner's words: "Yes, all six".
+1. **The other actor is the owner's.** Something signed in as `scrimshawlife-ctrl` pushes to agent PR branches and merges PRs on green (FACTS.md). Keep re-fetching the head before a push and checking each merged tree; do not stop to flag it.
+2. **Billing is the owner's to fix.** GitHub refuses Actions jobs on every private Zero-State-LLC repo (39 on 2026-12-18) because an account payment failed. Agents do not make repos public to get around it; each visibility change is the owner's call (FACTS.md).
+3. **No Noema deploy just for the WATCH bundles.** noema.guru runs `0ee5b01d` (deployed 2026-12-17 06:53Z), from before Noema#1202, so its server and bundles agree. Noema#1222 (`8f466bca`) committed the rebuilt bundles and a CI drift check; they ship with the next deploy the owner approves.
+4. **Noema#1147 (Pawl gate).** The `pawl-approved` label exists and is not applied. The branch was updated to main at `d1c8c7d8`; main gained no tests since the baseline, so it holds. The owner applies the label at the PR's head; the agent merges by hand once the guard passes.
+5. **The owner's `~/Noema-Orin` checkout** was fast-forwarded to main. Its old `AGENTS.md` and `NEXT.md` edits are in a named stash; the untracked work order is untouched.
+6. **Licences.** None added to the public Noema repos; that stays the owner's call.
+
 **Cross-repo checks (2026-12-12).** OBSERVED Run `PYTHONPATH=src python3 scripts/check_cross_repo.py ../Noema` with the candidate Noema commit checked out and `ENGINE_PIN` available in its Git history. CI checks Noema main. It compares each cited TypeScript excerpt, allowing relocation and indentation changes. A match covers only those excerpts. It cannot prove equivalent behavior in their callers.
 
 - OBSERVED Run `PYTHONPATH=src python3 scripts/check_engine_behavior.py ../Noema` with Node 24 for the ten isolated cases at ENGINE_PIN. [Adapter evidence](../ENGINE-COMPARISON.md) explains the reviewed candidate comparison, the generated result and the limits of the in-memory run.
