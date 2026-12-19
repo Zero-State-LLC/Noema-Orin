@@ -137,6 +137,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 5. **The owner's `~/Noema-Orin` checkout** was fast-forwarded to main. Its old `AGENTS.md` and `NEXT.md` edits are in a named stash; the untracked work order is untouched.
 6. **Licences.** None added to the public Noema repos; that stays the owner's call.
 
+**Round 2 (2026-12-19), "Yes, all three".** Agents may fix CI-only breakage on astra branches and nothing else; Noema-godot stays public; the old graft 0.29.0 package and MCP server are removed (FACTS.md). Graft's nine global hooks in `~/.claude/settings.json` are still there: auto mode refused the edit as "Undermining Oversight", so removing them waits on the owner. They now run trail 0.30.5, so the cost is each hook firing twice.
+
 **Cross-repo checks (2026-12-12).** OBSERVED Run `PYTHONPATH=src python3 scripts/check_cross_repo.py ../Noema` with the candidate Noema commit checked out and `ENGINE_PIN` available in its Git history. CI checks Noema main. It compares each cited TypeScript excerpt, allowing relocation and indentation changes. A match covers only those excerpts. It cannot prove equivalent behavior in their callers.
 
 - OBSERVED Run `PYTHONPATH=src python3 scripts/check_engine_behavior.py ../Noema` with Node 24 for the ten isolated cases at ENGINE_PIN. [Adapter evidence](../ENGINE-COMPARISON.md) explains the reviewed candidate comparison, the generated result and the limits of the in-memory run.
