@@ -1793,3 +1793,12 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - #310 stays open.
   - The live command still refuses with exit 4.
   - No offline work toward the canary starts now. Pursuing it later is a new owner ask.
+
+## D-181: #337's native run: ENDED CLEAN (2026-12-19)
+
+- **What ran.** Receipts on (`NOEMA_SCHED_RECEIPTS=1`, limit 100,000) in both override files from 2026-12-18 06:20:36Z, after `7665f66`'s deploy (D-142, D-174). The end timer started the end on schedule at 2026-12-19 06:05:38Z: receipts set to `0` in both files, one rolling restart (exit 0 at 06:13:03Z, 7 `took a turn`), store kept. 23 h 45 min in all.
+- **Counts** (`TELEMETRY`, [receipt](docs/evidence/V1-337-NATIVE-RUN-2026-12-19.md)). 324 receipts: 316 `COMPLETED`, 8 `FAILED`, 0 `NEVER_STARTED`, 0 `CANCELLED_EXECUTION_ENDED`, none held, `used_pct` 0.324. The final reading and `receipts-summary` at 07:00Z agree. 2 of the 8 `FAILED` match a `survival` deadline miss (`INFERRED`); 6 are not attributed.
+- **No stop rule fired.** `used_pct` stayed under 1, `held` was 0 at all 25 hourly readings, and every unit's `NRestarts` stayed 0, with 0 Tracebacks since the marks.
+- **After the end** (`OBSERVED`, 07:00Z). All 7 units active on new PIDs, `NRestarts` 0, each environment with 0 `NOEMA_SCHED_RECEIPTS=1` lines and 1 `=0` line. Both override files hold `NOEMA_SCHED_RECEIPTS=0` and no `=1`. No `noema-337-*` timer is left.
+- **"No `COMPLETED` without a commit" is `NOT_COMPUTABLE`** from aggregates. In source, `COMPLETED` is committed before a result is returned (D-124, D-141), but no aggregate-only command matches delivered results to receipts. It is left to the ADVERSARY pass.
+- **Next.** One ADVERSARY pass, then Danny's explicit yes to close #337 (D-124). #337 stays open until then. The bundle's `337-receipts` row stays `PENDING`. Then D-178's check-in A: the deploy and flag 2, live steps for an attended session.

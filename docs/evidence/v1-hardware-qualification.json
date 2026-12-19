@@ -53,9 +53,11 @@
       "closes_when": "A native run on the #333 single-hold fixture with durable COMPLETED receipts, plus one ADVERSARY pass, plus Danny's explicit yes (D-124).",
       "status": "PENDING",
       "evidence": [
-        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md"
+        "docs/evidence/PHYSICAL-HARDWARE-QUALIFICATION-2026-12-06.md",
+        "docs/evidence/V1-337-NATIVE-RUN-2026-12-19.md",
+        "docs/evidence/v1-337-native-run-2026-12-19.json"
       ],
-      "next": "The native run is running since 2026-12-18 06:20:36Z (D-174), after main's deploy; it ends itself by 2026-12-19 06:05:36Z (NOEMA_SCHED_RECEIPTS back to 0, store kept). Then the receipt, one ADVERSARY pass, and Danny's explicit yes (D-124). Approved: D-140 steps 1 and 6; limit D-142 (100,000, no pruning, 24 h at most). The 2026-12-06 receipt holds the non-resident harness checks only."
+      "next": "The native run ended clean (D-181): receipts on from 2026-12-18 06:20:36Z, ended on schedule at 2026-12-19 06:05:38Z, store kept. 324 receipts: 316 COMPLETED, 8 FAILED, none held, used_pct 0.324; no stop rule fired; receipts are off in both files and all 7 processes. \"No COMPLETED without a commit\" is NOT_COMPUTABLE from aggregates. Left: one ADVERSARY pass, then Danny's explicit yes (D-124). Approved: D-140 steps 1 and 6; limit D-142 (100,000, no pruning, 24 h at most). The 2026-12-06 receipt holds the non-resident harness checks only."
     },
     {
       "id": "194-stage1-and-packet",
