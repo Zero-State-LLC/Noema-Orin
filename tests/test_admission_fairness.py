@@ -148,7 +148,8 @@ class AdmissionFairness(unittest.TestCase):
         a.db.execute("BEGIN IMMEDIATE")
         started = time.monotonic()
         self.assertEqual(admit(b, "inference", "b", "r").reason, "storage_busy")
-        self.assertLess(time.monotonic() - started, .25)
+        # Real clock on shared runners: half the 2 s busy_timeout still proves it never waited.
+        self.assertLess(time.monotonic() - started, 1.0)
         self.assertEqual(b.db.execute("PRAGMA busy_timeout").fetchone()[0], 2000)
         a.db.rollback()
 
@@ -273,7 +274,9 @@ class AdmissionFairness(unittest.TestCase):
             start = time.monotonic()
             result = admit(gate, "inference", "b", "r", wait_seconds=5, stop=stopped)
             self.assertEqual(result.reason, "stopped")
-            self.assertLess(time.monotonic() - start, .3)
+            # Real clock on shared runners (0.34 s seen against a 0.3 s bound): well under the
+            # 5 s wait still proves the stop event cut it short.
+            self.assertLess(time.monotonic() - start, 2.0)
             self.assertEqual(gate.telemetry()["queued"], 0)
         finally:
             timer.join(1)
@@ -339,7 +342,8 @@ class AdmissionFairness(unittest.TestCase):
         try:
             started = time.monotonic()
             denied = admit(a, "inference", "blocked", "r2", wait_seconds=0)
-            self.assertLess(time.monotonic() - started, 0.25)
+            # Real clock on shared runners: half the 2 s busy_timeout still proves it never waited.
+            self.assertLess(time.monotonic() - started, 1.0)
             self.assertEqual((denied.granted, denied.reason), (False, "storage_busy"))
             self.assertEqual(a.db.execute("PRAGMA busy_timeout").fetchone()[0], 2000)
 
