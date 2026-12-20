@@ -94,6 +94,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 - **The ADVERSARY pass (D-182, [page](../evidence/V1-337-ADVERSARY-2026-12-19.md)): MEETS D-124 WITH CAVEATS.** The store is the #333 fixture and `COMPLETED` is committed before any result returns (from source), and the numbers match the readings. The caveats: the run was on the GPU llama-server, not a native CPU build (D-140's reframing, not cited in D-124); the 8 `FAILED` have no known cause; and D-124's same-key retry rule is not built as written.
 - **Closed 2026-12-19 on Danny's yes (D-183):** "Yes, close #337", accepting those caveats. The bundle row is `OBSERVED`; receipts stay off, and a standing `NOEMA_SCHED_RECEIPTS=1` needs its own yes.
 
+**Private dashboard scheduler telemetry (source).** The hardware strip shows decode tokens/s, chat requests enqueued in the last minute, recorded embedding attempts in the last minute, and current waiting, admission-held and running scheduler rows. The dashboard reads bounded aggregates from the existing local scheduler database. Embedding attempts include failures and bypass the chat queue. `N/C` means the store is unavailable, telemetry coverage is unknown, or the applicable read bound was reached.
+
 **Step 2 is done (D-152, 2026-12-11).** `main` at `f32200e` and client 0.3.7 run on all seven Controllers, flags off and CW-3's rule on.
 - **The checks.** 0 Tracebacks and 0 restarts after the deploy roll. m01 took 16 turns in 16 minutes on 0.3.7 before the rest rolled.
 - **The logs.** llama-server's output goes to a file, and the journal no longer copies to syslog (`zz-noema.conf`). The old syslog is kept as a 427 MB `.zst`.
