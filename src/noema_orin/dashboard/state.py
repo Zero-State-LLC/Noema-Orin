@@ -416,6 +416,18 @@ def _table_exists(db: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
+def _kv_cache_occupancy(live: float | None, stored: dict[str, Any]) -> dict[str, Any]:
+    """Read the reported KV occupancy gauge, with provenance for the stored sample."""
+    if type(live) in (int, float) and 0 <= live <= 1:
+        return {"ratio": live, "source": "live", "sample_ts": None}
+    ratio = stored.get("kv_cache_ratio")
+    ts = stored.get("ts")
+    if type(ratio) in (int, float) and 0 <= ratio <= 1:
+        return {"ratio": ratio, "source": "stored",
+                "sample_ts": ts if type(ts) in (int, float) and 0 < ts < 8.64e12 else None}
+    return {"ratio": None, "source": None, "sample_ts": None}
+
+
 def _read_scheduler_activity(path: Path, now: float) -> dict[str, int | None]:
     """Read bounded aggregate metadata from the scheduler's existing indexes."""
     activity = dict.fromkeys(("chat_enqueued_60s", "embed_recorded_60s", "waiting", "held", "running"))
@@ -703,6 +715,9 @@ class DashboardStateReader:
         hw = {}
         for k, v in live_hw.items():
             hw[k] = db_hw.get(k) if v == "NOT_COMPUTABLE" and db_hw.get(k) is not None else v
+        hw["kv_cache"] = _kv_cache_occupancy(llama_metrics.get("llamacpp:kv_cache_usage_ratio"), db_hw)
+        ratio = hw["kv_cache"]["ratio"]
+        hw["kv_cache_ratio"] = ratio if ratio is not None else _NC
 
         tok_code, tok_rows = check_tokens(self.config_dir, warn_days=7.0) if self.config_dir.is_dir() else (0, [])
 

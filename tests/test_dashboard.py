@@ -191,6 +191,15 @@ class DashboardEndToEndTests(unittest.TestCase):
             with patch("noema_orin.dashboard.state.SCHEDULER_WINDOW_MAX_ROWS", 1):
                 self.assertEqual(self.reader.snapshot()["hw"]["scheduler"], unknown | {"waiting": 0, "held": 0, "running": 0})
 
+    def test_kv_cache_distinguishes_live_zero_stored_sample_and_unavailable(self):
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={"llamacpp:kv_cache_usage_ratio": 0.0}):
+            self.assertEqual(self.reader.snapshot()["hw"]["kv_cache"], {"ratio": 0.0, "source": "live", "sample_ts": None})
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={"llamacpp:kv_cache_usage_ratio": 1.1}):
+            self.assertEqual(self.reader.snapshot()["hw"]["kv_cache"], {"ratio": 0.19, "source": "stored", "sample_ts": 1000.0})
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={}), \
+                patch.object(self.reader, "_read_metrics_digest", return_value={"hw": {"ts": 1000, "kv_cache_ratio": -0.1}}):
+            self.assertEqual(self.reader.snapshot()["hw"]["kv_cache"], {"ratio": None, "source": None, "sample_ts": None})
+
     def test_d1_snapshot_aggregates_fleet_map_economy_hw_and_never_leaks_secrets(self):
         # Hermetic: the real Orin's sysfs must not override the metrics.db fixture.
         snap = self.reader.snapshot()
