@@ -191,7 +191,7 @@ def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -
                       'evidence_count': int(observed),
                       'verified_sequence': verified})
     agenda_readable = type(step_rows) is list and len(goals) == min(len(step_rows), 5)
-    agenda_available = agenda_readable and all(g['status'] != 'unknown' for g in goals)
+    agenda_available = agenda_readable and all(g['status'] != 'unknown' and g['goal_kind'] != 'unknown' for g in goals)
     pending = sum(g['status'] in ('pending', 'active') for g in goals) if agenda_readable else None
     blocked = sum(g['status'] == 'blocked' for g in goals) if agenda_readable else None
     pending_rows = _rows((journal or {}).get('pending'), 64)

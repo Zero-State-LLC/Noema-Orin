@@ -96,6 +96,9 @@ class AgencySummaryTests(unittest.TestCase):
             self.assertIsNone(result['retained_unknown_count'])
             self.assertEqual(result['useful_outcomes']['status'], 'NOT_COMPUTABLE')
 
+            (mind / 'agenda.json').write_text('{"steps":[{"status":"done"}]}')
+            self.assertEqual(agency_summary(mind, role='founder')['agenda_state'], 'unknown')
+
             (mind / 'agenda.json').write_text('{"steps":[]}')
             (mind / 'outcome-journal.json').write_text(json.dumps({
                 'v': 1, 'pending': [], 'abandoned': [], 'counters': {},

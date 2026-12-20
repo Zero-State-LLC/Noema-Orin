@@ -186,6 +186,11 @@ function retainedUnresolved(agency) {
   return counts.every(Number.isSafeInteger) ? counts[0] + counts[1] : null;
 }
 
+function storedGaugeTitle(label, timestamp) {
+  const time = new Date(Number.isFinite(timestamp) ? timestamp * 1000 : NaN);
+  return Number.isFinite(time.getTime()) ? `Stored ${label} · ${time.toISOString()}` : `Stored ${label}`;
+}
+
 function renderTopbar(snap) {
   const orgRaw = snap.home_org || "";
   const orgName = orgRaw.startsWith("org.")
@@ -252,16 +257,23 @@ function renderTopbar(snap) {
     ramChip.classList.toggle("warn", memMib < 1024 && memMib >= 512);
     ramChip.classList.toggle("crit", memMib < 512);
   }
-  document.getElementById("hw-tps").textContent = fmtVal(hw.llama_tps, " t/s");
+  const decode = hw.decode || {};
+  const decodeNode = document.getElementById("hw-tps");
+  const decodeValid = Number.isFinite(decode.rate) && decode.rate >= 0 && ["live", "stored"].includes(decode.source);
+  decodeNode.textContent = decodeValid ? `${decode.rate} t/s${decode.source === "stored" ? " stored" : ""}` : "N/C";
+  decodeNode.title = decode.source === "stored" && decodeValid ? storedGaugeTitle("decode rate", decode.sample_ts)
+    : decodeValid ? "Live model decode rate" : "Decode rate unavailable";
   const kv = hw.kv_cache || {};
   const kvValue = Number.isFinite(kv.ratio) && kv.ratio >= 0 && kv.ratio <= 1;
   const kvPercent = kvValue ? `${Math.round(kv.ratio * 1000) / 10}%` : "N/C";
   const kvStored = kvValue && kv.source === "stored";
-  document.getElementById("hw-kv").textContent = kvStored ? `${kvPercent} stored` : kvPercent;
-  const kvTime = new Date(Number.isFinite(kv.sample_ts) ? kv.sample_ts * 1000 : NaN);
-  const kvTitle = kvStored ? "Stored KV cache occupancy" : "Live local model KV cache occupancy";
-  document.getElementById("chip-kv").title = kvStored && Number.isFinite(kvTime.getTime())
-    ? `${kvTitle} · ${kvTime.toISOString()}` : kvValue ? kvTitle : "KV cache occupancy unavailable";
+  const kvOutput = document.getElementById("hw-kv");
+  if (kvOutput) kvOutput.textContent = kvStored ? `${kvPercent} stored` : kvPercent;
+  const kvChip = document.getElementById("chip-kv");
+  if (kvChip) {
+    kvChip.title = kvStored ? storedGaugeTitle("KV cache occupancy", kv.sample_ts)
+      : kvValue ? "Live local model KV cache occupancy" : "KV cache occupancy unavailable";
+  }
   const scheduler = hw.scheduler || {};
   document.getElementById("hw-s1rate").textContent = fmtVal(scheduler.chat_enqueued_60s, " /m");
   document.getElementById("hw-embrate").textContent = fmtVal(scheduler.embed_recorded_60s, " /m");
@@ -659,7 +671,9 @@ function updateCard(c, a, pulsed) {
   const agendaKnown = ag.agenda_state && ag.agenda_state !== "unknown";
   const goalTxt = agendaKnown ? (goals || "no retained goals") : "goals N/C";
   const agendaCounts = agendaKnown ? `pending ${fmtVal(ag.pending_count)} blocked ${fmtVal(ag.blocked_count)}` : "pending N/C blocked N/C";
-  setText(c.agency, `AGENCY TELEMETRY · activation UNSUPPORTED · retained agenda ${ag.agenda_state || "unknown"} · ${agendaCounts}\n${goalTxt}\nsettlement ${ag.settlement || "unknown"} · retained unresolved ${fmtVal(retainedUnresolved(ag))} · verified seq ${fmtVal(ag.last_verified_sequence)}\ncharter ${(ag.charter || {}).status || "not_configured"} · accepted work UNSUPPORTED · useful outcomes ${uoTxt}`);
+  const unresolved = retainedUnresolved(ag);
+  const unresolvedTxt = unresolved === 0 && ag.settlement !== "idle" ? "N/C" : fmtVal(unresolved);
+  setText(c.agency, `AGENCY TELEMETRY · activation UNSUPPORTED · retained agenda ${ag.agenda_state || "unknown"} · ${agendaCounts}\n${goalTxt}\nsettlement ${ag.settlement || "unknown"} · retained unresolved ${unresolvedTxt} · verified seq ${fmtVal(ag.last_verified_sequence)}\ncharter ${(ag.charter || {}).status || "not_configured"} · accepted work UNSUPPORTED · useful outcomes ${uoTxt}`);
   const phase2 = ag.phase2 || {};
   const plan = phase2.planning || {};
   const relations = phase2.relationships || {};
@@ -1062,7 +1076,9 @@ function renderDigest(snap) {
     const msTxt = plan.status === "available" ? `${msVer}/${msTot} verified` : "N/C";
 
     const unres = retainedUnresolved(ag);
-    const settleTxt = unres > 0 ? `${unres} unresolved` : unres === 0 ? "idle" : "N/C";
+    let settleTxt = "N/C";
+    if (unres > 0) settleTxt = `${unres} unresolved`;
+    else if (unres === 0 && ["idle", "unknown"].includes(ag.settlement)) settleTxt = ag.settlement;
 
     let shadowTxt = "N/C";
     if (cq && typeof cq === "object") {
