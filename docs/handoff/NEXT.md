@@ -45,6 +45,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
   - Its wheel, built offline on the Mac, is on the Orin at `~/backups/wheel-d83c461/`: sha256 `9c9bcbcd…ff945725`, package digest `cb82f0ec…c78e353e`, which matches the source tree. `~/backups/wheel-cdd4643/` is superseded.
   - The installed digest is still `06188142…73535aa5`, `7665f66`'s. Its wheel at `~/backups/wheel-931847b/` is the rollback.
   - The deploy follows [CW3-AND-DEPLOY-WINDOWS.md](CW3-AND-DEPLOY-WINDOWS.md) 2a to 2c, as the [`7665f66` receipt](../evidence/DEPLOY-7665f66-2026-12-18.md) did. Its source sync brings `scripts/v1_window.py` to `~/noema-orin-src`, where `$W` runs it. If `main` moves first, rebuild.
+- **Step 5 measurement only (2026-12-20).** The [closed-window reader](STEP5-PARKED-CHANGES.md#closed-window-reader) joins decision times to private outcome rows in place. Synthetic checks cover rotation, restarts, partial labels and the ordinary client shape. The active window, scheduled receipt and role policies are unchanged.
 - **Parked until step 5,** none built before the owner picks:
   - the quartermaster's credit options ([SOAK-355-ROLE-LOOKS-2026-12-11.md](../evidence/SOAK-355-ROLE-LOOKS-2026-12-11.md));
     - **Its isolation test, offline half, ran 2026-12-18** ([note](../evidence/QUARTERMASTER-ISOLATION-355-2026-12-18.md)). Given one affordable offer, the ordinary policy takes it, and a settled fulfilment counts once.
