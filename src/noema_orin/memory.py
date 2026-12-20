@@ -5,6 +5,9 @@ agents. FTS5 gives retrieval with no extra process or RAM. Current observation w
 contradicted facts are marked stale, never argued with.
 """
 
+import hashlib
+import json
+import math
 import os
 import sqlite3
 from contextlib import contextmanager, nullcontext
@@ -97,7 +100,14 @@ class _Closable:
 
 
 class Memory(_Closable):
-    def __init__(self, mind: Path, *, embedder=None, scope: PersistenceScope | None = None) -> None:
+    def __init__(self, mind: Path, *, embedder=None, scope: PersistenceScope | None = None,
+                 embedding_revision: str | None = None) -> None:
+        if embedding_revision is not None and (
+            not isinstance(embedding_revision, str) or not embedding_revision.strip()
+        ):
+            raise ValueError("embedding_revision must identify an immutable model")
+        self._revision = embedding_revision
+        self._embedding = False
         self.scope = require_scope(scope) if scope is not None else None
         directory = self.scope.private_path(mind) if self.scope else mind
         path = directory / "memory.db"
@@ -105,16 +115,60 @@ class Memory(_Closable):
             raise ValueError("symlink scoped memory database")
         self.db = _open(path, _SCHEMA)
         self.embedder = embedder
+        if self._revision is not None:
+            self.db.execute("CREATE INDEX IF NOT EXISTS fact_vector_text ON facts(text) WHERE stale=0")
 
     @classmethod
-    def scoped(cls, root: Path, *, scope: PersistenceScope, embedder=None):
+    def scoped(cls, root: Path, *, scope: PersistenceScope, embedder=None, embedding_revision=None):
         """Phase II entry point. Missing identity never opens a legacy store."""
-        return cls(root, embedder=embedder, scope=require_scope(scope))
+        return cls(root, embedder=embedder, scope=require_scope(scope), embedding_revision=embedding_revision)
+
+    def _vector_key(self):
+        if self._revision is None or self.embedder is None:
+            return None
+        model = getattr(self.embedder, "model_name", None)
+        dim = getattr(self.embedder, "dim", None)
+        if not isinstance(model, str) or not model.strip() or type(dim) is not int or not 0 < dim <= 65536:
+            raise ValueError("revisioned embeddings require a model name and dimension")
+        # Bump the normalization identifier whenever fact preparation changes.
+        identity = json.dumps([model, self._revision, "space-fold-300/v1", dim]).encode()
+        return "fact-v1:" + hashlib.sha256(identity).hexdigest(), dim
+
+    def _embed_fact(self, key, fact_id, text, kind, room, sequence):
+        from .embedder import pack_f16
+
+        model, dim = key
+        # This connection is thread-affine. Never queue pending computations
+        # or recurse if a callback refreshes a fact while an embedding runs.
+        if self._embedding:
+            return
+        self._embedding = True
+        try:
+            vector = self.embedder.embed(text)
+        finally:
+            self._embedding = False
+        if not isinstance(vector, (tuple, list)) or len(vector) != dim or self._vector_key() != key:
+            return
+        try:
+            if not all(math.isfinite(value) for value in vector):
+                return
+            packed = pack_f16(vector)
+        except (ValueError, OverflowError, TypeError):
+            return
+        # Another connection may have invalidated, replaced or embedded it during inference.
+        with self.db:
+            self.db.execute(
+                "INSERT OR IGNORE INTO fact_embeddings(fact_id, model, dim, vec) "
+                "SELECT id, ?, ?, ? FROM facts WHERE id=? AND text=? AND kind=? AND room IS ? "
+                "AND source_sequence IS ? AND stale=0",
+                (model, dim, packed, fact_id, text, kind, room, sequence),
+            )
 
     def remember(self, text: str, *, kind: str, room: str | None, sequence: int | None) -> None:
         text = " ".join(str(text).split())[:300]
         if not text:
             return
+        key = self._vector_key()
         with self.db:
             cur = self.db.execute("UPDATE facts SET sequence=?, source_sequence=?, stale=0 WHERE kind=? AND room IS ? AND text=?",
                                   (sequence, sequence, kind, room, text))
@@ -127,7 +181,29 @@ class Memory(_Closable):
                     "SELECT id FROM facts WHERE kind=? AND room IS ? AND text=?", (kind, room, text)
                 ).fetchone()
                 fact_id = row[0] if row else None
-            if fact_id is not None and self.embedder is not None:
+            if fact_id is None or self.embedder is None:
+                return
+            if key is not None:
+                model, dim = key
+                # Search only this private store. A refreshed or equivalent fact may
+                # reuse its vector without reusing another fact's scope or validity.
+                found = self.db.execute(
+                    "SELECT e.vec FROM facts f JOIN fact_embeddings e ON e.fact_id=f.id "
+                    "WHERE f.text=? AND f.stale=0 AND e.model=? AND e.dim=? "
+                    "AND typeof(e.vec)='blob' AND length(e.vec)=? LIMIT 1", (text, model, dim, dim * 2),
+                ).fetchone()
+                from .embedder import unpack_f16
+
+                if found and all(math.isfinite(v) for v in unpack_f16(found[0])):
+                    self.db.execute(
+                        "INSERT INTO fact_embeddings(fact_id, model, dim, vec) VALUES (?,?,?,?) "
+                        "ON CONFLICT(fact_id) DO UPDATE SET model=excluded.model, dim=excluded.dim, "
+                        "vec=excluded.vec WHERE model<>excluded.model OR dim<>excluded.dim OR vec<>excluded.vec",
+                        (fact_id, model, dim, found[0]),
+                    )
+                    return
+                self.db.execute("DELETE FROM fact_embeddings WHERE fact_id=?", (fact_id,))
+            else:
                 vec = self.embedder.embed(text)
                 if vec:
                     from .embedder import pack_f16
@@ -138,6 +214,9 @@ class Memory(_Closable):
                         (int(fact_id), str(getattr(self.embedder, "model_name", "trt")), len(vec), pack_f16(vec)),
                     )
 
+        if key is not None:
+            self._embed_fact(key, fact_id, text, kind, room, sequence)
+
     def mark_stale(self, *, kind: str, room: str | None, keep: set[str], sequence: int) -> None:
         """Current observation wins; sequence also versions the stale transition for incremental backup."""
         with self.db:
@@ -145,9 +224,19 @@ class Memory(_Closable):
                 if text not in keep:
                     self.db.execute("UPDATE facts SET stale=1, sequence=? WHERE id=?", (sequence, fid))
 
-    def recall(self, query: str, limit: int = 5) -> list[dict]:
+    def recall(self, query: str, limit: int = 5, *, candidate_limit: int | None = None) -> list[dict]:
+        """Optional FTS shortlist for offline comparisons. Exact recall remains the default."""
+        if candidate_limit is not None and (
+            type(candidate_limit) is not int or not 0 < limit <= candidate_limit <= 512
+        ):
+            raise ValueError("candidate_limit must cover the requested results and be at most 512")
         terms = [t for t in "".join(c if c.isalnum() else " " for c in query).split() if len(t) > 2][:12]
+        key = self._vector_key()
         q_vec = self.embedder.embed(query) if self.embedder is not None else None
+        if key and (not isinstance(q_vec, (tuple, list)) or len(q_vec) != key[1]
+                    or self._vector_key() != key
+                    or not all(type(v) in (int, float) and -65504 <= v <= 65504 for v in q_vec)):
+            q_vec = None
         if q_vec:
             from .embedder import cosine_similarity, unpack_f16
 
@@ -156,29 +245,56 @@ class Memory(_Closable):
                 fts_rows = self.db.execute(
                     "SELECT f.id, rank FROM facts_fts JOIN facts f ON f.id = facts_fts.rowid "
                     "WHERE facts_fts MATCH ? AND f.stale=0 ORDER BY rank LIMIT ?",
-                    (" OR ".join(terms), max(limit * 4, 20)),
+                    (" OR ".join(terms), candidate_limit or max(limit * 4, 20)),
                 ).fetchall()
                 for idx, (fid, _rk) in enumerate(fts_rows):
                     fts_scores[int(fid)] = 1.0 / (1.0 + idx)
 
+            shortlist = ""
+            params = key or ()
+            if candidate_limit is not None:
+                if not fts_scores:
+                    return []
+                shortlist = " AND f.id IN (" + ",".join("?" for _ in fts_scores) + ")"
+                params += tuple(fts_scores)
             emb_rows = self.db.execute(
                 "SELECT f.id, f.text, f.room, coalesce(f.source_sequence, 0), e.vec "
-                "FROM fact_embeddings e JOIN facts f ON f.id = e.fact_id WHERE f.stale=0"
+                "FROM fact_embeddings e JOIN facts f ON f.id = e.fact_id WHERE f.stale=0 AND typeof(e.vec)='blob' "
+                + ("AND e.model=? AND e.dim=? AND length(e.vec)=2*e.dim" if key
+                   else "AND e.model NOT LIKE 'fact-v1:%'") + shortlist,
+                params,
             ).fetchall()
+            if key and emb_rows and fts_scores:
+                # During a rolling rebuild, a single compatible vector must not
+                # suppress current lexical matches still awaiting their vectors.
+                embedded = {row[0] for row in emb_rows}
+                missing = [fid for fid in fts_scores if fid not in embedded]
+                if missing:
+                    emb_rows.extend(self.db.execute(
+                        "SELECT id, text, room, coalesce(source_sequence, 0), NULL FROM facts "
+                        "WHERE stale=0 AND id IN (" + ",".join("?" for _ in missing) + ")",
+                        missing,
+                    ).fetchall())
             if emb_rows:
                 max_seq = max((int(r[3]) for r in emb_rows), default=1) or 1
                 scored = []
                 for fid, text, room, seq, blob in emb_rows:
-                    cos = max(0.0, cosine_similarity(q_vec, unpack_f16(blob)))
+                    values = unpack_f16(blob)
+                    if key and not all(math.isfinite(v) for v in values):
+                        if fid not in fts_scores:
+                            continue
+                        values = []
+                    cos = max(0.0, cosine_similarity(q_vec, values))
                     fts_s = fts_scores.get(int(fid), 0.0)
                     recency = max(0.0, min(1.0, int(seq) / max_seq))
                     hybrid = 0.55 * cos + 0.25 * fts_s + 0.20 * recency
                     scored.append((hybrid, int(seq), text, room))
                 scored.sort(key=lambda t: (-t[0], -t[1], t[2]))
-                return [
-                    {"fact": text, "room": room, "source_sequence": seq}
-                    for _sc, seq, text, room in scored[:limit]
-                ]
+                if scored:
+                    return [
+                        {"fact": text, "room": room, "source_sequence": seq}
+                        for _sc, seq, text, room in scored[:limit]
+                    ]
 
         if not terms:
             return []

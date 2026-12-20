@@ -1829,3 +1829,9 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **What does not change.** Receipts stay off: `NOEMA_SCHED_RECEIPTS=0` in both override files and all 7 processes (D-181). A standing `NOEMA_SCHED_RECEIPTS=1` still needs its own yes. D-125's pause on #194 Stage 2 is unchanged.
 - **Records.** The bundle's `337-receipts` row is `OBSERVED`, leaving two `PENDING`: `336-substitute-admission` (flag 2) and `memory-power-budget` (the finalist swap). On the board, #337 is Done with Blocker Class None.
 - **Next.** Check-in B after flag 2's receipt PR (D-178).
+
+## D-184: Qualify reuse of unchanged private fact embeddings offline (2026-12-20 UTC)
+
+- **Operator request.** Measure repeated embedding work separately from generation, reuse unchanged vectors within the same private scope, and move inference out of SQLite write transactions. Keep stale facts out of recall and compare bounded retrieval with the exact ranking.
+- **Scope.** Use synthetic facts and disposable databases. Preserve the existing scheduler and exact ranking by default. Enable reuse only with an explicit immutable model revision, dimension and preprocessing identity. No shared cache, data export, live experiment, deployment, change to the D-178 sequence or training authorization follows.
+- **Evidence boundary.** The flag 1 receipt counts calls, without unique inputs. A synthetic replay can quantify repeated work in the fixture only. It cannot establish fleet savings or a change in useful outcomes.
