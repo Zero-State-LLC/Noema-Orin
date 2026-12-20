@@ -103,6 +103,149 @@ class JournalAdmissionFenceTests(unittest.TestCase):
         self.assertFalse(self.adapter.outcome_capacity_declined)
         self.gateway.send_command.assert_called_once_with("WAIT", {})
 
+    def test_corrupt_checkpoint_stops_sdk_before_planning_or_a_fallback_wait(self):
+        original = b'{"pending":'
+        self.journal.path.write_bytes(original)
+        self.adapter.outcome_journal = OutcomeJournal(self.mind)
+        self.adapter.outcome_journal.begin_session()
+        with patch.object(self.adapter, "_plan", return_value=ActionProposal(action="REPAIR", target_id="infra.target")) as plan, \
+                redirect_stdout(StringIO()):
+            stopped = self.runner.turn()
+        self.assertEqual((stopped.stopped, stopped.reason), (True, "no_proposal"))
+        self.assertTrue(self.adapter.outcome_capacity_declined)
+        plan.assert_not_called()
+        self.gateway.send_command.assert_not_called()
+        self.assertEqual(self.journal.path.read_bytes(), original)
+
+    def test_phase2_preflight_leaves_other_scoped_stores_untouched_if_journal_is_unreadable(self):
+        from noema_orin.scope import PersistenceScope
+
+        scope = PersistenceScope.from_canonical(
+            CANONICAL, profile="hosted", protocol="agent-protocol/v1", controller_id="ctrl.worker",
+        )
+        mind = scope.private_path(self.mind)
+        mind.mkdir(parents=True)
+        original = b'{"pending":'
+        path = mind / "outcome-journal.json"
+        path.write_bytes(original)
+        self.adapter.configure_phase2(root=self.mind, mind=self.mind, controller_id=scope.controller_id,
+                                      profile=scope.profile, protocol=scope.protocol)
+        with redirect_stdout(StringIO()):
+            stopped = self.runner.turn()
+        self.assertEqual((stopped.stopped, stopped.reason), (True, "no_proposal"))
+        self.assertEqual(self.adapter.phase2_state, "persistence_unavailable")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(list(mind.iterdir()), [path])
+        self.gateway.send_command.assert_not_called()
+
+    def test_phase2_refuses_copied_checkpoint_with_contrary_resident_identity(self):
+        from noema_orin.scope import PersistenceScope
+
+        scope = PersistenceScope.from_canonical(
+            CANONICAL, profile="hosted", protocol="agent-protocol/v1", controller_id="ctrl.worker",
+        )
+        foreign = {**CANONICAL, "self": "player.other", "player_id": "player.other"}
+        foreign_scope = PersistenceScope.from_canonical(
+            foreign, profile=scope.profile, protocol=scope.protocol, controller_id=scope.controller_id,
+        )
+        other = OutcomeJournal(foreign_scope.private_path(self.mind))
+        other.begin_session()
+        other.note(foreign, ActionProposal(action="REPAIR", target_id="infra.target"))
+        raw = other.path.read_bytes()
+        mind = scope.private_path(self.mind)
+        mind.mkdir(parents=True)
+        path = mind / other.path.name
+        path.write_bytes(raw)
+        self.adapter.configure_phase2(root=self.mind, mind=self.mind, controller_id=scope.controller_id,
+                                      profile=scope.profile, protocol=scope.protocol)
+        with redirect_stdout(StringIO()):
+            stopped = self.runner.turn()
+        self.assertEqual((stopped.stopped, stopped.reason), (True, "no_proposal"))
+        self.assertEqual(self.adapter.phase2_state, "persistence_unavailable")
+        self.assertEqual(path.read_bytes(), raw)
+        self.assertEqual(list(mind.iterdir()), [path])
+        self.gateway.send_command.assert_not_called()
+
+    def test_phase2_checks_explicit_namespace_conflicts_before_rolling_the_checkpoint(self):
+        from noema_orin.scope import PersistenceScope
+
+        scope = PersistenceScope.from_canonical(
+            CANONICAL, profile="hosted", protocol="agent-protocol/v1", controller_id="ctrl.worker",
+        )
+        namespace_fields = ("controller_id", "profile", "protocol", "protocol_version")
+        current = {k: v for k, v in CANONICAL.items() if k not in namespace_fields}
+        for field in namespace_fields:
+            for abandoned in (False, True):
+                with self.subTest(field=field, abandoned=abandoned):
+                    root = self.mind / field / str(abandoned)
+                    mind = scope.private_path(root)
+                    journal = OutcomeJournal(mind)
+                    journal.begin_session()
+                    journal.note({**current, field: "different"}, ActionProposal(action="REPAIR", target_id="infra.target"))
+                    if abandoned:
+                        journal.begin_session()
+                    checkpoint = journal.path.read_bytes()
+                    self.adapter.configure_phase2(root=root, mind=root, controller_id=scope.controller_id,
+                                                  profile=scope.profile, protocol=scope.protocol)
+                    with redirect_stdout(StringIO()):
+                        self.assertFalse(self.adapter._bind_phase2(current))
+                    self.assertEqual(self.adapter.phase2_state, "persistence_unavailable")
+                    self.assertEqual(journal.path.read_bytes(), checkpoint)
+                    self.assertEqual(list(mind.iterdir()), [journal.path])
+
+    def test_phase2_cannot_bind_when_the_session_checkpoint_write_fails(self):
+        from noema_orin.scope import PersistenceScope
+
+        scope = PersistenceScope.from_canonical(
+            CANONICAL, profile="hosted", protocol="agent-protocol/v1", controller_id="ctrl.worker",
+        )
+        journal = OutcomeJournal(scope.private_path(self.mind))
+        journal.begin_session()
+        journal.note(CANONICAL, ActionProposal(action="REPAIR", target_id="infra.target"))
+        checkpoint = journal.path.read_bytes()
+        self.adapter.configure_phase2(root=self.mind, mind=self.mind, controller_id=scope.controller_id,
+                                      profile=scope.profile, protocol=scope.protocol)
+        with patch.object(OutcomeJournal, "_save", side_effect=OSError("read-only fixture")):
+            self.assertFalse(self.adapter._bind_phase2(CANONICAL))
+        self.assertIsNone(self.adapter.persistence_scope)
+        self.assertEqual(self.adapter.phase2_state, "persistence_unavailable")
+        self.assertEqual(journal.path.read_bytes(), checkpoint)
+
+    def test_resident_and_maintenance_stop_without_play_if_the_new_session_cannot_be_written(self):
+        import errno
+        import json
+        import tempfile
+
+        from noema_orin.players import main
+
+        native_mkstemp = tempfile.mkstemp
+
+        def readonly_checkpoint(*args, **kwargs):
+            if kwargs.get("prefix") == ".outcomes-":
+                raise OSError(errno.EROFS, "read-only fixture")
+            return native_mkstemp(*args, **kwargs)
+
+        for member, role in (("m01", "custodian"), ("maint", "maintenance")):
+            with self.subTest(member=member), TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                (root / "roles.tsv").write_text(f"{member}\t{role}\n")
+                journal = OutcomeJournal(root / member / "mind")
+                journal.begin_session()
+                journal.note(CANONICAL, ActionProposal(action="REPAIR", target_id="infra.target"))
+                checkpoint = journal.path.read_bytes()
+                client = Mock()
+                client._credential = object()
+                log = StringIO()
+                with patch("noema_client.client.NoemaClient", return_value=client), \
+                        patch("noema_orin.embedder.default_embedder", return_value=None), \
+                        patch("noema_orin.outcome_memory.tempfile.mkstemp", side_effect=readonly_checkpoint), \
+                        patch("signal.signal"), redirect_stdout(log):
+                    self.assertEqual(main(["--root", scratch, "--member", member]), 3)
+                client.play.assert_not_called()
+                client.close.assert_called_once_with()
+                self.assertEqual(json.loads(log.getvalue().splitlines()[-1])["status"], "OUTCOME_JOURNAL_UNAVAILABLE")
+                self.assertEqual(journal.path.read_bytes(), checkpoint)
+
     def test_refused_reservation_preserves_fresh_owned_and_expired_peer_lease_rows(self):
         namespace = claim_scope(CANONICAL)
         proposal = ActionProposal(action="REPAIR", target_id="infra.target")

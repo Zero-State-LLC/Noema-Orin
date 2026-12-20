@@ -314,6 +314,184 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual(fresh.telemetry["corrupt"], 1)
             self.assertEqual(fresh.reconcile([turn(p)], m)["accepted"], 0)
 
+    def test_unreadable_checkpoint_cannot_start_or_overwrite_original(self):
+        from noema_orin.outcome_memory import MAX_FILE_BYTES, MAX_PENDING, OutcomeJournal
+
+        writer = self.journal()
+        writer.note({}, proposal())
+        valid_row = writer.rows[0]
+        empty_v1 = {"v": 1, "pending": [], "abandoned": [], "processed": [], "counters": {}}
+        invalid = {
+            "truncated": b'{"pending":',
+            "encoding": b"\xff",
+            "missing envelope": b"{}",
+            "unknown version": json.dumps({**empty_v1, "v": 2}).encode(),
+            "duplicate pending": b'{"v":1,"pending":[{}],"pending":[],"abandoned":[],"processed":[],"counters":{}}',
+            "duplicate nested key": json.dumps({**empty_v1, "extra": {"name": "old"}}).replace(
+                '"name": "old"', '"name":"old","name":"new"').encode(),
+            "nonfinite constant": json.dumps({**empty_v1, "extra": float("nan")}).encode(),
+            "nonfinite exponent": json.dumps({**empty_v1, "extra": 1.25}).replace("1.25", "1e400").encode(),
+            "bad abandoned row": json.dumps({**empty_v1, "abandoned": [None]}).encode(),
+            "bad pending observation": json.dumps({**empty_v1, "pending": [{**valid_row, "before": []}]}).encode(),
+            "oversize pending": json.dumps({**empty_v1, "pending": [valid_row] * (MAX_PENDING + 1)}).encode(),
+            "oversize bytes": b" " * (MAX_FILE_BYTES + 1),
+        }
+        for reason, original in invalid.items():
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "outcome-journal.json"
+                path.write_bytes(original)
+                journal = OutcomeJournal(path.parent)
+                self.assertFalse(journal.has_capacity)
+                self.assertIsNone(journal.begin_session())
+                self.assertIsNone(journal.note({}, proposal()))
+                self.assertEqual(journal.reconcile([turn(proposal())], Memory())["accepted"], 0)
+                self.assertIsNone(journal.session)
+                self.assertEqual(journal.telemetry["corrupt"], 1)
+                self.assertEqual(path.read_bytes(), original)
+
+    def test_existing_checkpoint_cannot_be_treated_as_fresh_if_read_fails(self):
+        import os
+        from unittest.mock import patch
+
+        from noema_orin.outcome_memory import OutcomeJournal
+
+        with tempfile.TemporaryDirectory() as d:
+            journal = self.journal(Path(d))
+            original = journal.path.read_bytes()
+            native_open = os.open
+            for error in (PermissionError("unreadable"), FileNotFoundError("vanished after stat")):
+                def fail_checkpoint(path, flags, *, dir_fd=None):
+                    if dir_fd is not None:
+                        raise error
+                    return native_open(path, flags)
+
+                with self.subTest(error=type(error).__name__), patch("noema_orin.outcome_memory.os.open", side_effect=fail_checkpoint):
+                    failed = OutcomeJournal(Path(d))
+                    self.assertEqual(failed.telemetry["corrupt"], 1)
+                    self.assertFalse(failed.has_capacity)
+                    self.assertIsNone(failed.begin_session())
+                    self.assertIsNone(failed.note({}, proposal()))
+                self.assertEqual(journal.path.read_bytes(), original)
+
+    def test_journal_refuses_aliases_to_another_resident_checkpoint(self):
+        import os
+
+        from noema_orin.outcome_memory import OutcomeJournal
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            peer = self.journal(root / "peer" / "mind")
+            peer.note({}, proposal())
+            original = peer.path.read_bytes()
+            mine = root / "mine" / "mind"
+            mine.mkdir(parents=True)
+            path = mine / peer.path.name
+            for link in (lambda: path.symlink_to(peer.path), lambda: os.link(peer.path, path)):
+                link()
+                journal = OutcomeJournal(mine)
+                self.assertFalse(journal.has_capacity)
+                self.assertIsNone(journal.begin_session())
+                self.assertIsNone(journal.note({}, proposal()))
+                self.assertEqual(peer.path.read_bytes(), original)
+                self.assertEqual(path.read_bytes(), original)
+                path.unlink()
+            mine.rmdir()
+            mine.symlink_to(peer.path.parent, target_is_directory=True)
+            journal = OutcomeJournal(mine)
+            self.assertFalse(journal.has_capacity)
+            self.assertIsNone(journal.begin_session())
+            self.assertEqual(peer.path.read_bytes(), original)
+
+    def test_missing_checkpoint_and_readable_legacy_checkpoint_are_admissible(self):
+        from noema_orin.outcome_memory import OutcomeJournal
+
+        with tempfile.TemporaryDirectory() as d:
+            journal = OutcomeJournal(Path(d))
+            self.assertTrue(journal.has_capacity)
+            self.assertFalse(journal.path.exists())
+            self.assertIsInstance(journal.begin_session(), str)
+            self.assertIsNotNone(journal.note({}, proposal()))
+            journal.begin_session()
+            self.assertIsNotNone(journal.note({}, proposal()))
+            state = json.loads(journal.path.read_text())
+            # A readable version-1 file predating useful-outcome receipts,
+            # formation tracking, and the extra fields on abandoned rows.
+            del state["canonical_receipts"]
+            del state["formations"]
+            state["abandoned"] = [{key: state["abandoned"][0][key] for key in ("id", "identity", "status")}]
+            state["counters"]["corrupt"] = 2
+            journal.path.write_text(json.dumps(state))
+            reopened = OutcomeJournal(Path(d))
+            self.assertTrue(reopened.has_capacity)
+            self.assertEqual(reopened.telemetry["corrupt"], 2)
+            self.assertEqual(reopened.abandoned, state["abandoned"])
+            self.assertIsInstance(reopened.begin_session(), str)
+
+    def test_resident_preflight_stops_before_optional_sdk_on_corrupt_checkpoint(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        from noema_orin.players import main
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "roles.tsv").write_text("m01\tcustodian\n")
+            mind = root / "m01" / "mind"
+            mind.mkdir(parents=True)
+            path = mind / "outcome-journal.json"
+            original = b'{"pending":'
+            path.write_bytes(original)
+            stdout = StringIO()
+            with patch.dict("sys.modules", {"noema_client": None, "noema_client.client": None}), redirect_stdout(stdout):
+                result = main(["--root", d, "--member", "m01", "--independent-mode"])
+            self.assertEqual(result, 3)
+            self.assertEqual(json.loads(stdout.getvalue())["status"], "OUTCOME_JOURNAL_UNAVAILABLE")
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(mind.iterdir()), [path])
+
+    def test_maintenance_preflight_rejects_a_symlinked_member_directory(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from noema_orin.players import main
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "roles.tsv").write_text("maint\tmaintenance\n")
+            peer = self.journal(root / "another-resident" / "mind")
+            original = peer.path.read_bytes()
+            (root / "maint").symlink_to(peer.path.parent.parent, target_is_directory=True)
+            stdout = StringIO()
+            with redirect_stdout(stdout):
+                self.assertEqual(main(["--root", d, "--member", "maint"]), 3)
+            self.assertEqual(json.loads(stdout.getvalue())["status"], "OUTCOME_JOURNAL_UNAVAILABLE")
+            self.assertEqual(peer.path.read_bytes(), original)
+
+    def test_abandoning_unknown_preserves_the_recorded_namespace(self):
+        with tempfile.TemporaryDirectory() as d:
+            journal = self.journal(Path(d))
+            namespace = {"profile": "hosted", "protocol": "1", "protocol_version": "1",
+                         "controller_id": "ctrl.fixture"}
+            journal.note(namespace, proposal())
+            journal.begin_session()
+            self.assertEqual(json.loads(journal.path.read_text())["abandoned"][0]["before"], namespace)
+
+    def test_new_session_write_failure_keeps_previous_evidence_and_blocks_admission(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as d:
+            journal = self.journal(Path(d))
+            receipt = journal.note({}, proposal())
+            checkpoint = journal.path.read_bytes()
+            with patch.object(journal, "_save", side_effect=OSError("read-only fixture")):
+                self.assertIsNone(journal.begin_session())
+            self.assertFalse(journal.has_capacity)
+            self.assertIsNone(journal.session)
+            self.assertIsNone(journal.note({}, proposal()))
+            self.assertEqual(journal.rows[0]["id"], receipt)
+            self.assertEqual(journal.path.read_bytes(), checkpoint)
+
     def test_focus_and_supply_are_receipt_only(self):
         from noema_orin.memory import Memory as RealMemory
         with tempfile.TemporaryDirectory() as d:
