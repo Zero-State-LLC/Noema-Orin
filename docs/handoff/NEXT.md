@@ -401,6 +401,10 @@ The [guarded vote check](../GUARDED-VOTE-CHECK.md) records the reviewed draft in
 - **Still not adopted:** Specs' Draft controller enrollment portability, RFC-0151 and RFC-0152.
 - **Earlier check (2026-12-08 22:15Z):** it found the stale Specs pin (fixed by Specs #527) and a CI flake in the inference scheduler. The scheduler checked the deadline before admission, so a slow enqueue recorded `queued` for a call admission held. Fixed in #443 (`aaefa32`); the scheduler is off in production. This Mac's local review gate failed only its real-process timing tests, at load averages of 71 to 187. The same gate passed on GitHub (run 48179468146).
 
+## Outcome journal admission
+
+D-127 / #591 extends the #604 admission fence to unreadable, malformed and aliased existing journals. Resident and maintenance startup report `OUTCOME_JOURNAL_UNAVAILABLE` and exit 3 before starting an SDK session. The checkpoint stays in place for operator inspection. Phase II also refuses a checkpoint that conflicts with the bound observation’s identity before opening its other scoped stores. A missing journal can start normally. A readable version-1 journal can carry historical corruption counts.
+
 ## Boundaries
 
 - What may be done without asking, and what still needs the owner's yes each time, is in AGENTS.md's "Standing grant" section (D-135). Live Orin changes are attended only, one at a time, and none starts inside a CW-3 measurement window.

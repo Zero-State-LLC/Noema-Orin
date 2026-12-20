@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import stat
 import tempfile
 import uuid
 from collections.abc import Mapping
@@ -672,6 +673,70 @@ def _one_shot_keys(markers: list, track: str | None = None) -> set[str]:
     return keys
 
 
+def _unique_journal_object(pairs: list[tuple[str, Any]]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate outcome journal key")
+    return obj
+
+
+def _finite_journal_number(token: str) -> float:
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError("non-finite outcome journal number")
+    return number
+
+
+def _read_journal(path: Path) -> bytes | None:
+    try:
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    try:
+        try:
+            entry = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            # A missing entry can bootstrap a journal. Any error after this
+            # point means a checkpoint was present and cannot be trusted.
+            return None
+        if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 or entry.st_size > MAX_FILE_BYTES:
+            raise ValueError("invalid outcome journal file")
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(entry, opened) or opened.st_nlink != 1:
+                raise ValueError("outcome journal changed during open")
+            return stream.read(MAX_FILE_BYTES + 1)
+    finally:
+        os.close(directory)
+
+
+def _journal_digest(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
+
+
+def _valid_journal_row(row: Any, *, pending: bool) -> bool:
+    if not (isinstance(row, dict) and _journal_digest(row.get("id")) and _journal_digest(row.get("identity"))
+            and (row.get("track") is None or isinstance(row["track"], str))):
+        return False
+    # Early v1 writers stored only identity and status for abandoned rows.
+    before = row.get("before", None if pending else {})
+    markers = row.get("markers", None if pending else [])
+    if not isinstance(before, dict) or not isinstance(markers, list):
+        return False
+    if not all(
+        isinstance(marker, list) and len(marker) == 3
+        and isinstance(marker[0], str) and isinstance(marker[1], str)
+        and (marker[2] is None or isinstance(marker[2], str))
+        for marker in markers
+    ):
+        return False
+    if not pending:
+        return row.get("status") == "abandoned_unknown"
+    return (row.get("status") in ("unknown", "accepted", "rejected") and isinstance(row.get("action"), str)
+            and "target_id" in row and (row["target_id"] is None or isinstance(row["target_id"], str)))
+
+
 class OutcomeJournal:
     """One ordered client session at a time, with durable, non-retriable unknowns.
 
@@ -691,42 +756,57 @@ class OutcomeJournal:
             "accepted", "rejected", "abandoned_unknown", "evicted_unknown", "corrupt", "formation_fence_full",
         )}
         self.overflow = 0
-        if self.path and self.path.exists():
+        self.available = True
+        if self.path is not None:
             try:
-                if self.path.stat().st_size > MAX_FILE_BYTES:
-                    raise ValueError("oversize")
-                state = json.loads(self.path.read_text())
-                if not isinstance(state, dict) or not all(
-                    isinstance(state.get(k, []), list) for k in ("pending", "abandoned", "processed", "canonical_receipts")
-                ):
-                    raise ValueError("invalid journal")
-                self.abandoned = list(state.get("abandoned", []))[-MAX_PENDING:]
-                self.rows = list(state.get("pending", []))[:MAX_PENDING]
-                if not all(isinstance(r, dict) and {"id", "identity", "status", "before", "markers", "action", "target_id"} <= r.keys()
-                           and r["status"] in {"unknown", "accepted", "rejected"} for r in self.rows):
-                    raise ValueError("invalid pending rows")
-                raw_receipts = list(state.get("canonical_receipts", []))[-MAX_PROCESSED:]
-                if not all(
-                    isinstance(r, dict)
-                    and isinstance(r.get("id"), str) and len(r["id"]) == 64
-                    and type(r.get("useful")) is bool
-                    and (r.get("kind") is None or (isinstance(r.get("kind"), str) and r["kind"] in USEFUL_OUTCOME_KINDS))
-                    for r in raw_receipts
-                ):
-                    raise ValueError("invalid canonical receipts")
-                formations = state.get("formations", [])
-                if (not isinstance(formations, list) or len(formations) > MAX_FORMATIONS
-                        or not all(isinstance(k, str) and re.fullmatch(r"[a-f0-9]{64}", k) for k in formations)):
-                    raise ValueError("invalid formation ledger")
-                self.formations = set(formations)
-                self.canonical_receipts = raw_receipts
-                self.processed = list(state.get("processed", []))[-MAX_PROCESSED:]
-                self.counters.update({k: max(0, int(state.get("counters", {}).get(k, 0))) for k in self.counters})
-            except (ValueError, TypeError, OSError, AttributeError):
+                self._load(self.path)
+            except (OSError, ValueError, RecursionError):
+                self.available = False
                 self.counters["corrupt"] += 1
-                self.rows = []
-                self.canonical_receipts = []
         # Deliberately do not restore a live session. Restart cannot bind a report.
+
+    def _load(self, path: Path) -> None:
+        data = _read_journal(path)
+        if data is None:
+            return
+        if len(data) > MAX_FILE_BYTES:
+            raise ValueError("oversize outcome journal")
+        state = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_journal_object,
+                           parse_float=_finite_journal_number, parse_constant=_finite_journal_number)
+        if not isinstance(state, dict) or type(state.get("v")) is not int or state["v"] != 1:
+            raise ValueError("unsupported outcome journal")
+        pending, abandoned, processed = (state.get(key) for key in ("pending", "abandoned", "processed"))
+        receipts = state.get("canonical_receipts", [])
+        formations = state.get("formations", [])
+        counters = state.get("counters")
+        if not (isinstance(pending, list) and len(pending) <= MAX_PENDING
+                and isinstance(abandoned, list) and len(abandoned) <= MAX_PENDING
+                and isinstance(processed, list) and len(processed) <= MAX_PROCESSED
+                and isinstance(receipts, list) and len(receipts) <= MAX_PROCESSED
+                and isinstance(formations, list) and len(formations) <= MAX_FORMATIONS
+                and isinstance(counters, dict)):
+            raise ValueError("invalid journal collections")
+        if not all(_valid_journal_row(row, pending=True) for row in pending):
+            raise ValueError("invalid pending rows")
+        if not all(_valid_journal_row(row, pending=False) for row in abandoned):
+            raise ValueError("invalid abandoned rows")
+        if not all(_journal_digest(key) for key in processed + formations):
+            raise ValueError("invalid journal identity")
+        if not all(
+            isinstance(row, dict) and _journal_digest(row.get("id")) and type(row.get("useful")) is bool
+            and (row.get("kind") is None or (isinstance(row["kind"], str) and row["kind"] in USEFUL_OUTCOME_KINDS))
+            for row in receipts
+        ):
+            raise ValueError("invalid canonical receipts")
+        parsed_counters = {key: counters.get(key, 0) for key in self.counters}
+        if not all(type(value) is int and value >= 0 for value in parsed_counters.values()):
+            raise ValueError("invalid journal counters")
+        self.rows = pending
+        self.abandoned = abandoned
+        self.processed = processed
+        self.canonical_receipts = receipts
+        self.formations = set(formations)
+        self.counters.update(parsed_counters)
 
     @property
     def telemetry(self) -> dict:
@@ -735,7 +815,7 @@ class OutcomeJournal:
                 "retained_unknown": len(self.abandoned)}
 
     def _save(self):
-        if self.path is None:
+        if self.path is None or not self.available:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         state = {"v": 1, "pending": self.rows, "abandoned": self.abandoned,
@@ -762,7 +842,9 @@ class OutcomeJournal:
             if os.path.exists(name):
                 os.unlink(name)
 
-    def begin_session(self) -> str:
+    def begin_session(self) -> str | None:
+        if not self.available:
+            return None
         unknown = [r for r in self.rows if r.get("status") == "unknown"]
         self.counters["abandoned_unknown"] += len(unknown)
         self.abandoned.extend({"id": r["id"], "identity": r["identity"], "status": "abandoned_unknown",
@@ -791,8 +873,8 @@ class OutcomeJournal:
         keys = _one_shot_keys(_markers(canonical, proposal, metadata or {}), track)
         if not keys:
             return False
-        if len(self.rows) >= MAX_PENDING:
-            # Do not return unjournalled one-shot work after exhausting capacity.
+        if not self.has_capacity:
+            # A one-shot needs a readable journal with room for its receipt.
             return True
         for row in self.rows + self.abandoned:
             if (row.get("status") in ("unknown", "abandoned_unknown")
@@ -804,9 +886,11 @@ class OutcomeJournal:
     @property
     def has_capacity(self) -> bool:
         """Whether this session can retain another proposal for reconciliation."""
-        return len(self.rows) < MAX_PENDING
+        return self.available and len(self.rows) < MAX_PENDING
 
     def note(self, canonical: dict, proposal: Any, metadata: dict | None = None) -> str | None:
+        if not self.available:
+            return None
         if self.session is None:
             raise RuntimeError("begin_session required")
         if not self.has_capacity:

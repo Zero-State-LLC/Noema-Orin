@@ -317,6 +317,15 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> int:
+    from .outcome_memory import OutcomeJournal
+
+    home = ns.root / ns.member
+    mind = home / "mind"
+    journal = None if home.is_symlink() else OutcomeJournal(mind)
+    if journal is None or not journal.available:
+        print(json.dumps({"member": ns.member, "role": role, "status": "OUTCOME_JOURNAL_UNAVAILABLE"}), flush=True)
+        return 3  # Operator intervention, like the existing no-credential stop.
+
     from noema_client.client import NoemaClient
 
     from .agenda import AgendaManager
@@ -334,8 +343,6 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         save_agenda,
     )
 
-    home = ns.root / ns.member
-    mind = home / "mind"
     stop = StopFlag()  # D-099: not a threading.Event, see StopFlag
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     spec = role_for(role, independent_mode=independent)
@@ -393,9 +400,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         from .memory import WorldMap
 
         adapter.world_map = WorldMap(ns.root)
-    from .outcome_memory import OutcomeJournal
-
-    adapter.outcome_journal = OutcomeJournal(mind)
+    adapter.outcome_journal = journal
     from .transitions import TransitionLog
 
     adapter.transition_log = TransitionLog.from_env(mind)  # D-078: None unless NOEMA_TRANSITION_LOG=1

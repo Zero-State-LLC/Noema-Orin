@@ -200,11 +200,18 @@ class OrinAdapter:
             from .consequence import attach_shadow
             from .memory import Memory, WorldMap
             from .memory_evidence import EvidenceStore
-            from .outcome_memory import OutcomeJournal
+            from .outcome_memory import OutcomeJournal, observation_identity_conflicts
             from .rsi import load_agenda
             from .transitions import TransitionLog
 
             mind = scope.private_path(self._phase2_root)
+            journal = OutcomeJournal(mind)
+            if not journal.available or any(
+                observation_identity_conflicts(row.get("before", {}), canonical)
+                for row in journal.rows + journal.abandoned
+            ):
+                self.phase2_state = "persistence_unavailable"
+                return False
             self.memory = Memory.scoped(self._phase2_root, scope=scope)
             self.evidence_store = EvidenceStore(self.memory)
             self.world_map = WorldMap.scoped(self._phase2_root, scope=scope)
@@ -228,8 +235,8 @@ class OrinAdapter:
             self.held_tracks = list(saved.get("held_tracks") or [])[-2:]
             self.held_track = self.held_tracks[-1] if self.held_tracks else None
             self.build_room = saved.get("build_room")
-            self.outcome_journal = OutcomeJournal(mind)
-            self.outcome_journal.begin_session()
+            self.outcome_journal = journal
+            journal.begin_session()
             self.agenda_manager.attach_dependency_receipts(self.outcome_journal.dependency_receipts)
             self.transition_log = TransitionLog.from_env(mind, scope=scope)
             if self.transition_log is not None:
