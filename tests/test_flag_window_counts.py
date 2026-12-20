@@ -88,7 +88,7 @@ class Windows(unittest.TestCase):
 
     def test_no_free_text_or_targets_in_aggregates(self):
         r = self.read([decision(0, 9), decision(1, 11, "CANARY", "CANARY"), decision(2, 20),
-                       outcome(1, False, code="CANARY", message="CANARY")])
+                       outcome(1, False, code="CANARY", message="CANARY", failure="ACTION_REJECTED")])
         self.assertEqual(r["refusals"], {"OTHER OTHER other": 1})
         self.assertNotIn("CANARY", json.dumps(r))
         self.assertEqual(r["refusal_share"], 1)
@@ -160,3 +160,51 @@ class Windows(unittest.TestCase):
         self.assertEqual(result["identity_fields"], "world_and_player_only")
         rows[2]["obs"]["genesis_id"] = "genesis.example"
         self.assertEqual(self.read(rows)["status"], "NOT_COMPUTABLE")
+
+    def test_world_attribution_excludes_undispatched_and_unknown_failures(self):
+        rows = [decision(i, ts) for i, ts in enumerate([9, 10, 11, 12, 13, 20])]
+        r = self.read(rows + [outcome(1, False, code="POLICY_DENIED", failure="INVALID_PROPOSAL"),
+                             outcome(2, False, code="?"), outcome(3, False),
+                             outcome(4, False, code="SERVICE_FUTURE", failure="ACTION_REJECTED")])
+        self.assertEqual(r["refused"], 1)
+        self.assertEqual(r["proposal_denied"], 1)
+        self.assertEqual(r["unknown"], 2)
+        self.assertIsNone(r["refusal_share"])
+
+    def test_sdk_denial_never_reaches_world(self):
+        try:
+            from noema_client.observations import prepare_context, to_observation
+            from noema_client.policy import ClientPolicy
+            from noema_client.runner import Runner
+            from noema_client.types import ActionProposal
+        except ImportError:
+            self.skipTest("official client absent")
+        policy = ClientPolicy(allowed_actions=["WAIT"])
+        payload = {"world_name": "Synthetic Reach", "cycle": 1, "sequence": 30, "player_id": "player.fixture"}
+        proposal = ActionProposal("HARVEST", target_id="entity.fixture")
+        gateway = SimpleNamespace(send_command=lambda *a, **kw: self.fail("sent a denied action"))
+        runner = Runner(gateway, SimpleNamespace(decide=lambda ctx: proposal), policy)
+        runner.ingest(payload)
+        result = runner.turn()
+        self.assertFalse(result.ok)
+        self.assertIsNone(result.result)
+        obs = prepare_context(to_observation(payload), [], policy)["canonical"]
+        r = self.read([decision(0, 9), dict(decision(1, 10, "HARVEST"), obs=obs),
+                       decision(2, 20), outcome(1, **tr.outcome_of(result))])
+        self.assertEqual(r["proposal_denied"], 1)
+        self.assertEqual(r["refused"], 0)
+        self.assertEqual(r["refusals"], {})
+
+    def test_outcome_for_missing_decision_across_restart_suppresses_comparison(self):
+        rows = [decision(0, 9), decision(1, 11), outcome(1), outcome(2),
+                decision(0, 14, session="new"), outcome(0, session="new"), decision(1, 20, session="new")]
+        self.assertEqual(self.read(rows)["status"], "NOT_COMPUTABLE")
+
+    def test_shared_inode_cannot_count_twice(self):
+        self.put([decision(0, 9), decision(1, 11), decision(2, 20), outcome(1)])
+        peer = self.root / "m02" / "mind"
+        peer.mkdir(parents=True)
+        (peer / tr.LIVE_NAME).hardlink_to(self.mind / tr.LIVE_NAME)
+        roles = self.report()["roles"]
+        self.assertEqual(roles["quartermaster"]["status"], "NOT_COMPUTABLE")
+        self.assertEqual(roles["archivist"]["status"], "NOT_COMPUTABLE")

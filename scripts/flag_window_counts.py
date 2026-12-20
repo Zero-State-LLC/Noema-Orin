@@ -54,6 +54,8 @@ def _segments(mind):
         if path.is_symlink() or not path.is_file() or len(files) >= 129:
             raise ValueError
         stat = path.stat()
+        if stat.st_nlink != 1:
+            raise ValueError
         index = int(match[1]) if match else 1_000_000
         files[index] = (path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
     numbers = sorted(key for key in files if key != 1_000_000)
@@ -94,6 +96,10 @@ def _outcome(row):
     if not tr.about_action(row):
         return digest, "world_or_transport", None
     code = row.get("code") or row.get("failure")
+    if code in ("INVALID_PROPOSAL", "POLICY_DENIED") or row.get("failure") == "INVALID_PROPOSAL":
+        return digest, "proposal_denied", None
+    if code not in CODES and row.get("failure") != "ACTION_REJECTED":
+        return digest, "unknown", None
     label = code if code in CODES else "OTHER"
     message = MESSAGES.get(row.get("message"), "other" if row.get("message") else "missing")
     return digest, "refused", f"{label} {message}"
@@ -102,12 +108,14 @@ def _outcome(row):
 def _summary(c):
     turns = sum(c.values())
     return {"turns": turns, "accepted": c["accepted"], "refused": c["refused"],
+            "proposal_denied": c["proposal_denied"],
             "world_or_transport": c["world_or_transport"], "unknown": c["unknown"],
             "refusal_share": c["refused"] / turns if turns and not c["unknown"] else None}
 
 
 def _member(mind, start, end):
     selected, outcomes, sessions = {}, {}, set()
+    decisions = set()
     previous = scope = None
     left = right = False
     for row in _snapshot(mind):
@@ -116,12 +124,19 @@ def _member(mind, start, end):
             raise ValueError
         key = session, turn
         if row.get("kind") == tr.OUTCOME_KIND:
+            # Labels follow decisions. An orphan after the left bracket can
+            # hide a lost turn, including the last decision before a restart.
+            if left and key not in decisions:
+                raise ValueError
             result = _outcome(row)
             outcomes[key] = result if outcomes.get(key, result) == result else (None, "unknown", None)
             continue
         ts = row.get("ts")
         if "kind" in row or not _natural(ts):
             raise ValueError
+        if key in decisions or key in outcomes:
+            raise ValueError
+        decisions.add(key)
         if previous and ts < previous[0]:
             raise ValueError
         # Check the contiguous decision span from the last left bracket through the first right one.
