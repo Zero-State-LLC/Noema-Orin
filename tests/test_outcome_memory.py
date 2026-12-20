@@ -468,6 +468,30 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual(json.loads(stdout.getvalue())["status"], "OUTCOME_JOURNAL_UNAVAILABLE")
             self.assertEqual(peer.path.read_bytes(), original)
 
+    def test_abandoning_unknown_preserves_the_recorded_namespace(self):
+        with tempfile.TemporaryDirectory() as d:
+            journal = self.journal(Path(d))
+            namespace = {"profile": "hosted", "protocol": "1", "protocol_version": "1",
+                         "controller_id": "ctrl.fixture"}
+            journal.note(namespace, proposal())
+            journal.begin_session()
+            self.assertEqual(json.loads(journal.path.read_text())["abandoned"][0]["before"], namespace)
+
+    def test_new_session_write_failure_keeps_previous_evidence_and_blocks_admission(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as d:
+            journal = self.journal(Path(d))
+            receipt = journal.note({}, proposal())
+            checkpoint = journal.path.read_bytes()
+            with patch.object(journal, "_save", side_effect=OSError("read-only fixture")):
+                self.assertIsNone(journal.begin_session())
+            self.assertFalse(journal.has_capacity)
+            self.assertIsNone(journal.session)
+            self.assertIsNone(journal.note({}, proposal()))
+            self.assertEqual(journal.rows[0]["id"], receipt)
+            self.assertEqual(journal.path.read_bytes(), checkpoint)
+
     def test_focus_and_supply_are_receipt_only(self):
         from noema_orin.memory import Memory as RealMemory
         with tempfile.TemporaryDirectory() as d:

@@ -814,12 +814,14 @@ class OutcomeJournal:
                 "pending_unknown": sum(r.get("status") == "unknown" for r in self.rows) + self.overflow,
                 "retained_unknown": len(self.abandoned)}
 
-    def _save(self):
+    def _save(self, *, pending=None, abandoned=None, counters=None):
         if self.path is None or not self.available:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        state = {"v": 1, "pending": self.rows, "abandoned": self.abandoned,
-                 "processed": self.processed[-MAX_PROCESSED:], "counters": self.counters,
+        state = {"v": 1, "pending": self.rows if pending is None else pending,
+                 "abandoned": self.abandoned if abandoned is None else abandoned,
+                 "processed": self.processed[-MAX_PROCESSED:],
+                 "counters": self.counters if counters is None else counters,
                  "canonical_receipts": self.canonical_receipts[-MAX_PROCESSED:],
                  "formations": sorted(self.formations)}
         data = json.dumps(state, separators=(",", ":"), allow_nan=False)
@@ -846,19 +848,31 @@ class OutcomeJournal:
         if not self.available:
             return None
         unknown = [r for r in self.rows if r.get("status") == "unknown"]
-        self.counters["abandoned_unknown"] += len(unknown)
-        self.abandoned.extend({"id": r["id"], "identity": r["identity"], "status": "abandoned_unknown",
-                               "markers": r["markers"], "track": r.get("track"),
-                               "before": {k: r["before"][k] for k in
-                                          ("self", "world", "world_id", "genesis_id", "genesis_hash")
-                                          if k in r["before"]}} for r in unknown)
-        excess = max(0, len(self.abandoned) - MAX_PENDING)
-        self.counters["evicted_unknown"] += excess
-        self.abandoned = self.abandoned[-MAX_PENDING:]
+        identity_fields = ("self", "world", "world_id", "genesis_id", "genesis_hash",
+                           "controller_id", "profile", "protocol", "protocol_version")
+        abandoned = self.abandoned + [
+            {"id": row["id"], "identity": row["identity"], "status": "abandoned_unknown",
+             "markers": row["markers"], "track": row.get("track"),
+             "before": {key: row["before"][key] for key in identity_fields if key in row["before"]}}
+            for row in unknown
+        ]
+        counters = self.counters.copy()
+        counters["abandoned_unknown"] += len(unknown)
+        counters["evicted_unknown"] += max(0, len(abandoned) - MAX_PENDING)
+        abandoned = abandoned[-MAX_PENDING:]
+        try:
+            self._save(pending=[], abandoned=abandoned, counters=counters)
+        except OSError:
+            # Until a new checkpoint is durable, do not replace the loaded
+            # in-memory evidence or allow any session to submit a proposal.
+            self.available = False
+            self.session = None
+            return None
+        self.abandoned = abandoned
+        self.counters.update(counters)
         self.rows = []
         self.overflow = 0
         self.session = uuid.uuid4().hex
-        self._save()
         return self.session
 
     def is_pending(self, canonical: dict, proposal: Any, metadata: dict | None = None) -> bool:

@@ -206,9 +206,13 @@ class OrinAdapter:
 
             mind = scope.private_path(self._phase2_root)
             journal = OutcomeJournal(mind)
+            namespace = {"controller_id": scope.controller_id, "profile": scope.profile,
+                         "protocol": scope.protocol, "protocol_version": scope.protocol}
+            recorded = [row.get("before", {}) for row in journal.rows + journal.abandoned]
             if not journal.available or any(
-                observation_identity_conflicts(row.get("before", {}), canonical)
-                for row in journal.rows + journal.abandoned
+                observation_identity_conflicts(before, canonical)
+                or any(key in before and before[key] != expected for key, expected in namespace.items())
+                for before in recorded
             ):
                 self.phase2_state = "persistence_unavailable"
                 return False
@@ -236,7 +240,8 @@ class OrinAdapter:
             self.held_track = self.held_tracks[-1] if self.held_tracks else None
             self.build_room = saved.get("build_room")
             self.outcome_journal = journal
-            journal.begin_session()
+            if journal.begin_session() is None:
+                raise OSError("outcome journal session checkpoint unavailable")
             self.agenda_manager.attach_dependency_receipts(self.outcome_journal.dependency_receipts)
             self.transition_log = TransitionLog.from_env(mind, scope=scope)
             if self.transition_log is not None:

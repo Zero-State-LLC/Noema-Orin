@@ -316,6 +316,11 @@ def main(argv: list[str] | None = None) -> int:
         return _run_player(ns, roles, role, independent=independent)
 
 
+def _journal_unavailable(member: str, role: str) -> int:
+    print(json.dumps({"member": member, "role": role, "status": "OUTCOME_JOURNAL_UNAVAILABLE"}), flush=True)
+    return 3  # Operator intervention, like the existing no-credential stop.
+
+
 def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> int:
     from .outcome_memory import OutcomeJournal
 
@@ -323,8 +328,7 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
     mind = home / "mind"
     journal = None if home.is_symlink() else OutcomeJournal(mind)
     if journal is None or not journal.available:
-        print(json.dumps({"member": ns.member, "role": role, "status": "OUTCOME_JOURNAL_UNAVAILABLE"}), flush=True)
-        return 3  # Operator intervention, like the existing no-credential stop.
+        return _journal_unavailable(ns.member, role)
 
     from noema_client.client import NoemaClient
 
@@ -444,6 +448,9 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         if not getattr(client, "_credential", None):
             print(json.dumps({"member": ns.member, "role": role, "status": "NO_CREDENTIAL"}), flush=True)
             return 3
+        if journal.begin_session() is None:  # abandoned receipts stay unknown, never replayed
+            client.close()
+            return _journal_unavailable(ns.member, role)
         loop_breaks_before = int(adapter.stats.get("loop_break", 0))
         stats_at_start, memories_at_start = dict(adapter.stats), int(adapter.stats_mem)  # D-110
         reasons_at_start = dict(getattr(adapter, "stats_reason_codes", None) or {})  # T-4
@@ -452,7 +459,6 @@ def _run_player(ns, roles: dict[str, str], role: str, *, independent: bool) -> i
         cycle_wait_at_start = dict(getattr(adapter, "stats_cycle_wait", None) or {})  # CW-1 (#423)
         if adapter.transition_log is not None:
             adapter.transition_log.new_session()  # never pair turns across a reconnect or session boundary
-        adapter.outcome_journal.begin_session()  # abandoned receipts stay unknown, never replayed
         close_shadow_session(adapter, None)  # turns left by a dropped session: learn budgets from them, score nothing
         paced.begin()
         try:

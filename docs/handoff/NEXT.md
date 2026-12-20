@@ -403,7 +403,7 @@ The [guarded vote check](../GUARDED-VOTE-CHECK.md) records the reviewed draft in
 
 ## Outcome journal admission
 
-D-127 / #591 extends the #604 admission fence to unreadable, malformed and aliased existing journals. Resident and maintenance startup report `OUTCOME_JOURNAL_UNAVAILABLE` and exit 3 before starting an SDK session. The checkpoint stays in place for operator inspection. Phase II also refuses a checkpoint that conflicts with the bound observation’s identity before opening its other scoped stores. A missing journal can start normally. A readable version-1 journal can carry historical corruption counts.
+D-127 / #591 extends the #604 admission fence to unreadable, malformed and aliased existing journals. Resident and maintenance startup report `OUTCOME_JOURNAL_UNAVAILABLE` and exit 3 before starting an SDK session. A failed session-checkpoint write also exits 3 before play. Phase II checks recorded Controller, profile and protocol against the bound scope before opening its other scoped stores. Abandoning an unresolved receipt preserves those identity fields when present. A missing journal can start normally. A readable version-1 journal can carry historical corruption counts.
 
 ## Boundaries
 
