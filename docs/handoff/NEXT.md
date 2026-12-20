@@ -382,6 +382,10 @@ How the merges were checked:
 - **2026-12-08 (OBSERVED, D-133 and D-134).** All eight units run `noema_orin` at `1114be6` from the shared venv, with `noema-client` 0.3.6. Every v1 flag is off and `NOEMA_CYCLE_WAIT` is unset. `NOEMA_TRANSITION_LOG=1` is on for the six residents (since 2026-11-27) and for `maint` (since 2026-12-08T20:30Z, through `maint-overrides.env`). Receipts: [DEPLOY-CYCLE-WAIT-2026-12-08.md](../evidence/DEPLOY-CYCLE-WAIT-2026-12-08.md) and [MAINT-TRANSITION-LOG-2026-12-08.md](../evidence/MAINT-TRANSITION-LOG-2026-12-08.md).
 - Earlier: `da8b032` on 2026-12-08 16:46Z (D-131, [receipt](../evidence/DEPLOY-MAIN-2026-12-08.md)); before that the m06 and m04 canary pins, now retired.
 
+## Isolated cross-repository verification
+
+The [guarded vote check](../GUARDED-VOTE-CHECK.md) records the reviewed draft inputs, replay procedure, release control and withdrawal order for the [suite work order](https://github.com/Zero-State-LLC/Noema-Specs/issues/529). Its synthetic checks leave D-178, production settings and the existing candidate branches unchanged.
+
 ## Cross-repo check (2026-12-09 01:45Z)
 
 - **Engine:** `Zero-State-LLC/Noema` `main` is still `acfac76`, from 2026-12-08 08:56Z. The Gateway's public `/version` reports Worker `d841ac46`, the Worker that `acfac76` pins (#1159). No drift.
