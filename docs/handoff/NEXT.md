@@ -403,3 +403,7 @@ The [guarded vote check](../GUARDED-VOTE-CHECK.md) records the reviewed draft in
 
 - What may be done without asking, and what still needs the owner's yes each time, is in AGENTS.md's "Standing grant" section (D-135). Live Orin changes are attended only, one at a time, and none starts inside a CW-3 measurement window.
 - The 2026-12-05 review queue, its pre-upload diagnosis and its hosted qualification are history: the cleanup-race fix merged as #379 (`7c35614`). They are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md).
+
+## Private embedding measurement
+
+[Reproduction, results and rollback](../VECTOR-REUSE.md) for D-184 are offline only. No live caller opts in. Keep exact recall. The next measurement needs a verified model revision and an authorized window after D-178.
