@@ -42,3 +42,23 @@ The fleet's energy of 0 to 6 limits all three.
 - **The quartermaster with real supplier settlement.** It needs #4's isolated attach, which is the owner's.
 - **Who took the stock or did the repair** in a lost race. The logs hold each resident's own actions only.
 - **How old an observation was when its action landed.** The rows carry the decision's time, not the observation's.
+
+## Closed-window reader
+
+[flag_window_counts.py](../../scripts/flag_window_counts.py) is a read-only analysis adapter. It is separate from the scheduled receipt, the useful-outcome mark chain and the three parked policy changes. Its qualification used temporary synthetic stores only. It never reads the maintenance patrol. To reproduce locally from the repo root, run
+
+```sh
+PYTHONPATH=src python3 -m unittest discover -s tests -p test_flag_window_counts.py
+```
+
+For an authorized closed window, keep all inputs and execution on the device that owns the logs. Use the same resource limits as the T-6 replay and keep the service measurement separate. Supply the receipt's whole UTC epoch seconds and the full list of active flags. The example assumes scheduler and reflection remained on throughout the interval. If an activation or rollback changes that list, split at the observed boundary or leave the comparison empty.
+
+```sh
+PYTHONPATH=src python3 scripts/flag_window_counts.py --root "$FLEET_ROOT" \
+  --start "$START_EPOCH" --end "$END_EPOCH" --active scheduler reflection
+```
+
+- The start is inclusive and the end exclusive. A session may span either boundary. World, player and any present identity fields must stay consistent among selected decisions for each member. Ordinary client rows without genesis are marked `world_and_player_only`. The ordinary world field can be a display name. Do not infer an authenticated identity or join these to other windows. The presence of identity fields alone cannot establish authentication.
+- A decision before the start and another at or after the end must bracket the interval. The reader checks session turn continuity, segment numbering and stable file metadata. It fails closed on malformed input, missing brackets, observed gaps or rotation. It caps each member at 100,000 rows, 2 MiB per row and 768 MiB of streamed input. It cannot detect an entirely unlogged session or prove uninterrupted uptime. Use the receipt to establish coverage independently before comparing roles. Keep unavailable figures empty.
+- Each decision counts once. Equal outcome copies coalesce. A missing or conflicting label counts as unknown and withholds the affected refusal rate. The denominator is all selected decisions in the group, including world or transport failures. Only recognized action refusals enter the numerator. SDK policy denials and invalid proposals appear separately. Unclassified failures are unknown. An outcome without a decision after the left bracket invalidates the comparison. INSPECT counts are attempts. Distinct targets and repeats use each cycle separately across restarts. Missing target or cycle suppresses that breakdown.
+- Output is aggregate telemetry. Only fixed labels for the four D-176 messages, known codes and known verbs can appear. Other values map to fixed buckets. No raw message, target, observation, member identifier or session leaves the reader. The report cannot establish stock ownership, causal credit, observation age or an actual settled world effect.
