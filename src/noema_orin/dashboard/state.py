@@ -41,6 +41,9 @@ _RSI_ROLLBACK = "rsi_rollback ("
 _RSI_ROUTINE_ROLLBACK = "rsi_rollback (fitness_regression("
 RAM_WARN_MIB = 1024
 SNAPSHOT_TTL_S = 2.0
+SCHEDULER_WINDOW_MAX_ROWS = 4096
+SCHEDULER_QUEUE_MAX_ROWS = 64
+SCHEDULER_READ_TIMEOUT_S = 0.025
 ROLE_SPARK_WINDOW = 50
 TURN_MAX_AGE_SECONDS = 300
 _NC = "NOT_COMPUTABLE"
@@ -413,6 +416,44 @@ def _table_exists(db: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
+def _read_scheduler_activity(path: Path, now: float) -> dict[str, int | None]:
+    """Read bounded aggregate metadata from the scheduler's existing indexes."""
+    activity = dict.fromkeys(("chat_enqueued_60s", "embed_recorded_60s", "waiting", "held", "running"))
+    try:
+        uri = path.absolute().as_uri() + "?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=SCHEDULER_READ_TIMEOUT_S)) as db:
+            deadline = time.monotonic() + SCHEDULER_READ_TIMEOUT_S
+            db.set_progress_handler(lambda: time.monotonic() >= deadline, 1000)
+            row = db.execute("""
+                WITH recent AS (
+                    SELECT cls FROM sched_v1 INDEXED BY sched_v1_enqueued
+                    WHERE enqueued > ? AND enqueued <= ? LIMIT ?
+                ), pending AS (
+                    SELECT state, held FROM sched_v1 INDEXED BY sched_v1_state
+                    WHERE state IN ('QUEUED', 'RUNNING') LIMIT ?
+                ), recent_counts AS (
+                    SELECT count(*) AS total, count(CASE WHEN cls = 'embed' THEN 1 END) AS embeds FROM recent
+                ), queue_counts AS (
+                    SELECT count(*) AS total,
+                           count(CASE WHEN state = 'QUEUED' AND held = 0 THEN 1 END) AS waiting,
+                           count(CASE WHEN state = 'QUEUED' AND held = 1 THEN 1 END) AS held,
+                           count(CASE WHEN state = 'RUNNING' THEN 1 END) AS running
+                    FROM pending
+                )
+                SELECT recent_counts.total, embeds, queue_counts.total, waiting, held, running
+                FROM recent_counts CROSS JOIN queue_counts
+            """, (now - 60.0, now, SCHEDULER_WINDOW_MAX_ROWS + 1, SCHEDULER_QUEUE_MAX_ROWS + 1)).fetchone()
+    except sqlite3.Error:
+        return activity
+    total, embeds, queued, waiting, held, running = row
+    # A quiet or abandoned store cannot establish that any producers are reporting.
+    if 0 < total <= SCHEDULER_WINDOW_MAX_ROWS:
+        activity.update(chat_enqueued_60s=total - embeds, embed_recorded_60s=embeds)
+    if (total or queued) and queued <= SCHEDULER_QUEUE_MAX_ROWS:
+        activity.update(waiting=waiting, held=held, running=running)
+    return activity
+
+
 class DashboardStateReader:
     """Aggregates live fleet state from ~/noema-players/ strictly read-only."""
 
@@ -439,7 +480,6 @@ class DashboardStateReader:
         self._log_offsets: dict[str, int] = {}
         self._snap_cache: tuple[float, dict[str, Any]] | None = None
         self._snap_lock = threading.Lock()
-        self._rate_prev: dict[str, tuple[float, float]] = {}
 
     def _resolve_terminal_receipt_path(self) -> Path:
         if self.terminal_receipt_path is not None:
@@ -458,17 +498,6 @@ class DashboardStateReader:
             snap = self.snapshot()
             self._snap_cache = (now, snap)
             return snap
-
-    def _rate_per_min(self, key: str, counter: float | None) -> float | None:
-        """Per-minute rate of a monotonically increasing counter between snapshots."""
-        if not isinstance(counter, (int, float)):
-            return None
-        now = time.monotonic()
-        prev = self._rate_prev.get(key)
-        self._rate_prev[key] = (now, float(counter))
-        if prev is None or now - prev[0] < 1.0 or counter < prev[1]:
-            return None
-        return round((counter - prev[1]) * 60.0 / (now - prev[0]), 1)
 
     def _roles_map(self) -> dict[str, str]:
         p = self.root / "roles.tsv"
@@ -796,11 +825,11 @@ class DashboardStateReader:
         home_org = home_org_path.read_text(encoding="utf-8").strip() if home_org_path.is_file() else ""
         recent_feed.sort(key=lambda r: int(r.get("turn") or 0), reverse=True)
         map_sig = _map_signature(map_state)
-        hw["llama_req_per_min"] = self._rate_per_min("llama", llama_metrics.get("llamacpp:n_decode_total")
-                                                     if llama_metrics.get("llamacpp:n_decode_total") is not None
-                                                     else llama_metrics.get("llamacpp:tokens_predicted_total"))
-        emb_total = sum(int(a.get("embedding_count") or 0) for a in agents)
-        hw["embed_per_min"] = self._rate_per_min("embed", emb_total if agents else None)
+        scheduler_db = os.environ.get("NOEMA_INFERENCE_SCHEDULER_DB", "").strip()
+        hw["scheduler"] = _read_scheduler_activity(
+            Path(scheduler_db) if scheduler_db else self.root / "shared" / "inference-scheduler.db",
+            time.time(),
+        )
 
         return {
             "map_sig": map_sig,

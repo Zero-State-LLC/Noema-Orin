@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import time
@@ -10,10 +11,12 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 from noema_orin.dashboard.controls import ALLOWED_UNITS, DashboardController
 from noema_orin.dashboard.server import create_dashboard_server
 from noema_orin.dashboard.state import DashboardStateReader
+from noema_orin.inference_scheduler import InferenceScheduler
 from noema_orin.memory import Memory, WorldMap
 from noema_orin.metrics import collect as collect_metrics, open_db as open_metrics_db, record_hw_sample
 from noema_orin.persona import load_or_seed
@@ -137,6 +140,56 @@ class DashboardEndToEndTests(unittest.TestCase):
             llama_base_url="http://127.0.0.1:9/v1", sysfs_probe=_NoSysfs(),
         )
         self.controller = DashboardController(root=self.root, config_dir=self.cfg, systemd_runner=self.runner)
+
+    def test_scheduler_activity_is_independent_of_decode_and_vector_counts(self):
+        path = self.root / "shared" / "inference-scheduler.db"
+        now = time.time()
+        scheduler = InferenceScheduler(path, member="PRIVATE_SCHEDULER_MEMBER", clock=lambda: now, stall_probe=None)
+        scheduler.record_untimed("embed", duration_ms=2, ok=True)
+        scheduler.record_untimed("embed", duration_ms=3, ok=False)
+        self.addCleanup(path.unlink)
+        with sqlite3.connect(path) as db:
+            db.executemany(
+                "INSERT INTO sched_v1 (id, member, cls, rank, pid, state, enqueued, deadline, started, held, reason) "
+                "VALUES (?, 'PRIVATE_SCHEDULER_MEMBER', 'goal', 2, 42, ?, ?, ?, ?, ?, 'PRIVATE_SCHEDULER_REASON')",
+                [
+                    ("start", "DONE", now - 5, now + 5, now - 4, 0),
+                    ("refused", "DEADLINE_MISSED", now - 4, now + 5, None, 0),
+                    ("ready", "QUEUED", now - 3, now + 5, None, 0),
+                    ("held", "QUEUED", now - 2, now + 5, None, 1),
+                    ("old-running", "RUNNING", now - 65, now + 5, now - 64, 0),
+                    ("old-complete", "DONE", now - 65, now - 60, now - 64, 0),
+                ],
+            )
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={"llamacpp:n_decode_total": 99999}):
+            hw = self.reader.snapshot()["hw"]
+        self.assertEqual(hw["scheduler"], {
+            "chat_enqueued_60s": 4, "embed_recorded_60s": 2, "waiting": 1, "held": 1, "running": 1,
+        })
+        self.assertNotIn("llama_req_per_min", hw)
+        self.assertNotIn("embed_per_min", hw)
+        self.assertNotIn("PRIVATE_SCHEDULER", json.dumps(hw))
+
+    def test_scheduler_activity_reports_unavailable_and_bounded_windows(self):
+        path = self.root / "shared" / "inference-scheduler.db"
+        unknown = dict.fromkeys(("chat_enqueued_60s", "embed_recorded_60s", "waiting", "held", "running"))
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={}):
+            self.assertEqual(self.reader.snapshot()["hw"]["scheduler"], unknown)
+            self.assertFalse(path.exists())
+            path.write_text("broken database")
+            self.assertEqual(self.reader.snapshot()["hw"]["scheduler"], unknown)
+            path.unlink()
+            scheduler = InferenceScheduler(path, member="fixture", stall_probe=None)
+            scheduler.record_untimed("embed", duration_ms=5, ok=True)
+            self.assertEqual(self.reader.snapshot()["hw"]["scheduler"], dict.fromkeys(unknown, 0) | {"embed_recorded_60s": 1})
+            with sqlite3.connect(path) as db:
+                db.execute("UPDATE sched_v1 SET enqueued = enqueued - 120")
+            self.assertEqual(self.reader.snapshot()["hw"]["scheduler"], unknown)
+            with sqlite3.connect(path) as db:
+                db.execute("UPDATE sched_v1 SET enqueued = ?", (time.time(),))
+            scheduler.record_untimed("embed", duration_ms=5, ok=True)
+            with patch("noema_orin.dashboard.state.SCHEDULER_WINDOW_MAX_ROWS", 1):
+                self.assertEqual(self.reader.snapshot()["hw"]["scheduler"], unknown | {"waiting": 0, "held": 0, "running": 0})
 
     def test_d1_snapshot_aggregates_fleet_map_economy_hw_and_never_leaks_secrets(self):
         # Hermetic: the real Orin's sysfs must not override the metrics.db fixture.

@@ -249,8 +249,11 @@ function renderTopbar(snap) {
   }
   const tpsIdle = hw.llama_tps === 0 || hw.llama_tps === "0";
   document.getElementById("hw-tps").textContent = tpsIdle ? "Idle" : fmtVal(hw.llama_tps, " t/s");
-  document.getElementById("hw-s1rate").textContent = typeof hw.llama_req_per_min === "number" ? `${hw.llama_req_per_min} /m` : "…";
-  document.getElementById("hw-embrate").textContent = typeof hw.embed_per_min === "number" ? `${hw.embed_per_min} /m` : "…";
+  const scheduler = hw.scheduler || {};
+  document.getElementById("hw-s1rate").textContent = fmtVal(scheduler.chat_enqueued_60s, " /m");
+  document.getElementById("hw-embrate").textContent = fmtVal(scheduler.embed_recorded_60s, " /m");
+  const queue = [scheduler.waiting, scheduler.held, scheduler.running];
+  document.getElementById("hw-sched-queue").textContent = queue.every(Number.isInteger) ? queue.join(" / ") : "N/C";
 
   const toks = snap.tokens || [];
   const minDays = toks.reduce((acc, r) => (typeof r.days_left === "number" ? Math.min(acc, r.days_left) : acc), Infinity);
