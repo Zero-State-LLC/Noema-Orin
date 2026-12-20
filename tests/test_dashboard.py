@@ -1,9 +1,12 @@
 """D-077 Dashboard tests: D1 state aggregator, D2 HTTP/SSE server, D3 audited controls, D4 UI contract, D5 systemd."""
 from __future__ import annotations
 
+import io
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import time
@@ -190,6 +193,33 @@ class DashboardEndToEndTests(unittest.TestCase):
             scheduler.record_untimed("embed", duration_ms=5, ok=True)
             with patch("noema_orin.dashboard.state.SCHEDULER_WINDOW_MAX_ROWS", 1):
                 self.assertEqual(self.reader.snapshot()["hw"]["scheduler"], unknown | {"waiting": 0, "held": 0, "running": 0})
+
+    def test_kv_cache_distinguishes_live_zero_stored_sample_and_unavailable(self):
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={"llamacpp:kv_cache_usage_ratio": 0.0}):
+            self.assertEqual(self.reader.snapshot()["hw"]["kv_cache"], {"ratio": 0.0, "source": "live", "sample_ts": None})
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={"llamacpp:kv_cache_usage_ratio": 1.1}):
+            self.assertEqual(self.reader.snapshot()["hw"]["kv_cache"], {"ratio": 0.19, "source": "stored", "sample_ts": 1000.0})
+        with patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={}), \
+                patch.object(self.reader, "_read_metrics_digest", return_value={"hw": {"ts": 1000, "kv_cache_ratio": -0.1}}):
+            self.assertEqual(self.reader.snapshot()["hw"]["kv_cache"], {"ratio": None, "source": None, "sample_ts": None})
+
+    def test_decode_provenance_and_nonfinite_metrics_preserve_strict_json(self):
+        stored = {"hw": {"ts": 1000.0, "llama_tps": 0, "cpu_temp_c": float("inf")}}
+        metrics = io.BytesIO(b"llamacpp:predicted_tokens_seconds 1e309\n")
+        with patch.object(self.reader, "_read_metrics_digest", return_value=stored), \
+                patch("noema_orin.llm_client.urllib.request.urlopen", return_value=metrics):
+            snap = self.reader.snapshot()
+            json.dumps(snap, allow_nan=False)
+            self.assertEqual(snap["hw"]["decode"], {"rate": 0, "source": "stored", "sample_ts": 1000.0})
+        with patch.object(self.reader, "_read_metrics_digest", return_value=stored), \
+                patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={"llamacpp:predicted_tokens_seconds": 0.0}):
+            snap = self.reader.snapshot()
+            self.assertEqual(snap["hw"]["decode"], {"rate": 0, "source": "live", "sample_ts": None})
+        with patch.object(self.reader, "_read_metrics_digest", return_value={"hw": {"llama_tps": float("nan")}}), \
+                patch("noema_orin.dashboard.state.fetch_llama_metrics", return_value={}):
+            snap = self.reader.snapshot()
+            json.dumps(snap, allow_nan=False)
+            self.assertEqual(snap["hw"]["decode"], {"rate": None, "source": None, "sample_ts": None})
 
     def test_d1_snapshot_aggregates_fleet_map_economy_hw_and_never_leaks_secrets(self):
         # Hermetic: the real Orin's sysfs must not override the metrics.db fixture.
@@ -476,6 +506,71 @@ class DashboardEndToEndTests(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is needed for the dashboard DOM fixture")
+class DashboardMixedVersionTests(unittest.TestCase):
+    def run_js(self, scenario):
+        app = Path(__file__).resolve().parents[1] / "src/noema_orin/dashboard/static/app.js"
+        sandbox = """
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const source = require('node:fs').readFileSync(process.argv[1], 'utf8');
+function element() {
+  return {style: {}, classList: {add(){}, remove(){}, toggle(){}}, children: [],
+    setAttribute(){}, append(...nodes) { this.children.push(...nodes); },
+    get firstChild() { return this.children[0]; }, removeChild() { this.children.shift(); }};
+}
+const missing = new Set();
+const nodes = new Map();
+const document = {createElement: element, getElementById(id) {
+  if (missing.has(id)) return null;
+  if (!nodes.has(id)) nodes.set(id, element());
+  return nodes.get(id);
+}};
+document.getElementById('inference-bar').append(element(), element(), element(), element());
+const context = vm.createContext({document, URLSearchParams, window: {location: {search: ''}},
+                                 localStorage: {getItem: () => null}});
+vm.runInContext(source.slice(0, source.lastIndexOf('\\nwireEvents();')), context);
+"""
+        result = subprocess.run(["node", "-e", sandbox + scenario, str(app)], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_new_topbar_keeps_rendering_with_old_or_partial_kv_markup(self):
+        self.run_js("""
+const snap = {hw: {kv_cache: {ratio: 0, source: 'live'}, scheduler: {chat_enqueued_60s: 3}}};
+for (const absent of [['hw-kv', 'chip-kv'], ['hw-kv'], ['chip-kv']]) {
+  missing.clear();
+  for (const id of absent) missing.add(id);
+  assert.doesNotThrow(() => context.renderTopbar(snap));
+  assert.equal(document.getElementById('hw-s1rate').textContent, '3 /m');
+}
+""")
+
+    def test_digest_retains_parent_unknown_settlement_at_zero(self):
+        self.run_js("""
+const box = document.getElementById('digest-list');
+for (const [settlement, pending, retained, expected] of [
+  ['unknown', 0, 0, 'unknown'], ['idle', 0, 0, 'idle'],
+  ['unknown', 0, 1, '1 unresolved'], ['unknown', null, null, 'N/C'],
+]) {
+  context.renderDigest({agents: [{agency: {settlement, pending_unknown_count: pending, retained_unknown_count: retained}}]});
+  assert.equal(box.children[2].children[3].textContent, expected);
+}
+""")
+
+    def test_decode_labels_stored_zero_and_withholds_unknown_provenance(self):
+        self.run_js("""
+for (const [data, expected] of [
+  [{decode: {rate: 0, source: 'stored', sample_ts: 1000}}, '0 t/s stored'],
+  [{decode: {rate: 0, source: 'live'}}, '0 t/s'],
+  [{decode: {rate: Infinity, source: 'live'}}, 'N/C'],
+  [{llama_tps: 0}, 'N/C'],
+]) {
+  context.renderTopbar({hw: data});
+  assert.equal(document.getElementById('hw-tps').textContent, expected);
+}
+""")
 
 
 if __name__ == "__main__":

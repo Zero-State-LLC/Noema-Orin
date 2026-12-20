@@ -177,8 +177,9 @@ def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -
                 and type(journal.get('counters')) is dict
                 and receipts_ok):
             journal = None
+    step_rows = (agenda or {}).get('steps')
     goals = []
-    for row in _rows((agenda or {}).get('steps'), 5):
+    for row in _rows(step_rows, 5):
         kind = row.get('goal_kind')
         status = row.get('status')
         evidence = row.get('evidence')
@@ -189,8 +190,10 @@ def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -
                       'status': status if type(status) is str and status in _STATUSES else 'unknown',
                       'evidence_count': int(observed),
                       'verified_sequence': verified})
-    pending = sum(g['status'] in ('pending', 'active') for g in goals)
-    blocked = sum(g['status'] == 'blocked' for g in goals)
+    agenda_readable = type(step_rows) is list and len(goals) == min(len(step_rows), 5)
+    agenda_available = agenda_readable and all(g['status'] != 'unknown' and g['goal_kind'] != 'unknown' for g in goals)
+    pending = sum(g['status'] in ('pending', 'active') for g in goals) if agenda_readable else None
+    blocked = sum(g['status'] == 'blocked' for g in goals) if agenda_readable else None
     pending_rows = _rows((journal or {}).get('pending'), 64)
     pending_unknown = sum(row.get('status') not in ('accepted', 'rejected') for row in pending_rows)
     retained_unknown = len(_rows((journal or {}).get('abandoned'), 64))
@@ -214,10 +217,10 @@ def agency_summary(mind: Path, *, role: str, live_binding: dict | None = None) -
                        'objective_categories': [o.key for o in active.objectives]}
     return {'label': 'TELEMETRY', 'epoch': _count((agenda or {}).get('epoch')), 'goals': goals, 'pending_count': pending,
             'blocked_count': blocked,
-            'agenda_state': 'unknown' if agenda is None or any(g['status'] == 'unknown' for g in goals) else 'active' if pending else 'blocked' if blocked else 'idle',
+            'agenda_state': 'unknown' if not agenda_available else 'active' if pending else 'blocked' if blocked else 'idle',
             'settlement': 'unknown' if journal is None or unknown else 'idle',
-            'pending_unknown_count': pending_unknown,
-            'retained_unknown_count': retained_unknown,
+            'pending_unknown_count': pending_unknown if journal is not None else None,
+            'retained_unknown_count': retained_unknown if journal is not None else None,
             'outcomes': {key: _count(counters.get(key)) for key in _COUNTERS},
             'last_verified_sequence': max((g['verified_sequence'] for g in goals if g['verified_sequence'] is not None), default=None),
             'useful_outcomes': compute_useful_outcomes(journal),

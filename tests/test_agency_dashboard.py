@@ -84,6 +84,36 @@ class AgencySummaryTests(unittest.TestCase):
             self.assertEqual(result['settlement'], 'unknown')
             self.assertEqual(result['pending_unknown_count'], 1)
 
+    def test_missing_agenda_and_journal_differ_from_empty_and_zero_useful(self):
+        with tempfile.TemporaryDirectory() as d:
+            mind = Path(d)
+            (mind / 'agenda.json').write_text('{"steps":["malformed"]}')
+            result = agency_summary(mind, role='founder')
+            self.assertEqual(result['agenda_state'], 'unknown')
+            self.assertIsNone(result['pending_count'])
+            self.assertIsNone(result['blocked_count'])
+            self.assertIsNone(result['pending_unknown_count'])
+            self.assertIsNone(result['retained_unknown_count'])
+            self.assertEqual(result['useful_outcomes']['status'], 'NOT_COMPUTABLE')
+
+            (mind / 'agenda.json').write_text('{"steps":[{"status":"done"}]}')
+            self.assertEqual(agency_summary(mind, role='founder')['agenda_state'], 'unknown')
+
+            (mind / 'agenda.json').write_text('{"steps":[]}')
+            (mind / 'outcome-journal.json').write_text(json.dumps({
+                'v': 1, 'pending': [], 'abandoned': [], 'counters': {},
+                'canonical_receipts': [{'id': '0' * 64, 'useful': False, 'kind': None}],
+            }))
+            result = agency_summary(mind, role='founder')
+            self.assertEqual(result['agenda_state'], 'idle')
+            self.assertEqual(result['pending_count'], 0)
+            self.assertEqual(result['blocked_count'], 0)
+            self.assertEqual(result['pending_unknown_count'], 0)
+            self.assertEqual(result['retained_unknown_count'], 0)
+            self.assertEqual(result['useful_outcomes']['status'], 'OBSERVED')
+            self.assertEqual(result['useful_outcomes']['numerator'], 0)
+            self.assertEqual(result['useful_outcomes']['denominator'], 1)
+
     def test_charter_requires_independent_complete_binding(self):
         with tempfile.TemporaryDirectory() as d:
             mind = Path(d)

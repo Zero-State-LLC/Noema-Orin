@@ -416,6 +416,13 @@ def _table_exists(db: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
+def _live_or_stored_gauge(live: Any, stored: Any, *, maximum: float = math.inf) -> tuple[float | None, str | None]:
+    for value, source in ((live, "live"), (stored, "stored")):
+        if type(value) in (int, float) and 0 <= value <= maximum and value < math.inf:
+            return value, source
+    return None, None
+
+
 def _read_scheduler_activity(path: Path, now: float) -> dict[str, int | None]:
     """Read bounded aggregate metadata from the scheduler's existing indexes."""
     activity = dict.fromkeys(("chat_enqueued_60s", "embed_recorded_60s", "waiting", "held", "running"))
@@ -701,8 +708,19 @@ class DashboardStateReader:
         live_hw = collect_jetson_telemetry(probe=self.sysfs_probe, llama_metrics=llama_metrics)
         db_hw = dig.get("hw") if isinstance(dig.get("hw"), dict) else {}
         hw = {}
-        for k, v in live_hw.items():
-            hw[k] = db_hw.get(k) if v == "NOT_COMPUTABLE" and db_hw.get(k) is not None else v
+        for key, value in live_hw.items():
+            if type(value) not in (int, float) or not -math.inf < value < math.inf:
+                value = db_hw.get(key)
+            hw[key] = value if type(value) in (int, float) and -math.inf < value < math.inf else _NC
+        ts = db_hw.get("ts")
+        sample_ts = ts if type(ts) in (int, float) and 0 < ts < 8.64e12 else None
+        ratio, kv_source = _live_or_stored_gauge(
+            llama_metrics.get("llamacpp:kv_cache_usage_ratio"), db_hw.get("kv_cache_ratio"), maximum=1)
+        rate, decode_source = _live_or_stored_gauge(live_hw.get("llama_tps"), db_hw.get("llama_tps"))
+        hw["kv_cache"] = {"ratio": ratio, "source": kv_source, "sample_ts": sample_ts if kv_source == "stored" else None}
+        hw["decode"] = {"rate": rate, "source": decode_source, "sample_ts": sample_ts if decode_source == "stored" else None}
+        hw["kv_cache_ratio"] = ratio if ratio is not None else _NC
+        hw["llama_tps"] = rate if rate is not None else _NC
 
         tok_code, tok_rows = check_tokens(self.config_dir, warn_days=7.0) if self.config_dir.is_dir() else (0, [])
 
