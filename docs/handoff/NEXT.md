@@ -97,6 +97,8 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
 
 **Private dashboard scheduler telemetry (source).** The hardware strip shows decode tokens/s, chat requests enqueued in the last minute, recorded embedding attempts in the last minute, and current waiting, admission-held and running scheduler rows. The dashboard reads bounded aggregates from the existing local scheduler database. Embedding attempts include failures and bypass the chat queue. `N/C` means the store is unavailable, telemetry coverage is unknown, or the applicable read bound was reached.
 
+**Private dashboard KV occupancy and evidence availability (source).** The hardware strip displays the configured local llama-server's KV occupancy gauge, marks a fallback sample as stored, and shows `N/C` when neither source has a valid value. The resident cards and Planning Digest distinguish unavailable agenda or journal counts from recorded zeros. Useful outcomes continue to use settled canonical receipts as their denominator.
+
 **Step 2 is done (D-152, 2026-12-11).** `main` at `f32200e` and client 0.3.7 run on all seven Controllers, flags off and CW-3's rule on.
 - **The checks.** 0 Tracebacks and 0 restarts after the deploy roll. m01 took 16 turns in 16 minutes on 0.3.7 before the rest rolled.
 - **The logs.** llama-server's output goes to a file, and the journal no longer copies to syslog (`zz-noema.conf`). The old syslog is kept as a 427 MB `.zst`.
