@@ -1,8 +1,8 @@
-# v1 flag windows (step 4, #393) and #337's native run: ready to run
+# v1 flag windows (step 4, #393) and #337's native run
 
 The owner approved these on 2026-12-09: D-140 step 3 for the flags, and D-142 for the native run's store limit. The owner's words were "Yes, approve all seven" and "Yes, 100,000 limit for the native run".
 
-This page is the exact procedure. Flag 1 has been on since 2026-12-12T04:44Z (D-167). Its window is closed and it stays on (D-171, [receipt](../evidence/V1-FLAG-1-2026-12-13.md)). Flags 2 to 4 and the native run have not run yet.
+This page is the exact procedure. Flag 1 has been on since 2026-12-12T04:44Z (D-167). Its window is closed and it stays on (D-171, [receipt](../evidence/V1-FLAG-1-2026-12-13.md)). The native run ended cleanly (D-181). [Flag 2](../evidence/V1-FLAG-2-2026-12-20.md) stayed on (D-185). Check-in B and the incumbent goal re-measure precede flag 3 under [D-178](NEXT.md). Flags 3 and 4 remain pending.
 
 - **When.** Step 4 starts after steps 1 to 3: CW-3's after window, the deploy of `main` with client 0.3.7, and the 24 h #355 soak. That deploy carries T-13 and `receipts-summary` (#453, #454).
   - **Flag 1 starts when the soak's 24 h end,** if health is clean: every unit active with `NRestarts` unchanged, and every Traceback a network drop, told apart as in "Telling a network drop from a raise" below.

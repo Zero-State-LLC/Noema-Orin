@@ -2,7 +2,7 @@
   "schema_version": 1,
   "evidence_class": "PHYSICAL_HARDWARE_QUALIFICATION",
   "bundle_status": "DRAFT",
-  "as_of": "2026-12-19",
+  "as_of": "2026-12-20",
   "work_order": "docs/handoff/V1-ARCHITECTURE-WORK-ORDER.md#6-closing-out-v1-the-physical_hardware_qualification-bundle",
   "spec": "docs/agency/v1/SPEC.md (R13)",
   "issue": 405,
@@ -39,13 +39,15 @@
       "id": "336-substitute-admission",
       "issue": 336,
       "closes_when": "Substitute-signal admission qualified under its real labels.",
-      "status": "PENDING",
+      "status": "OBSERVED",
       "evidence": [
         "docs/agency/INFERENCE-SCHEDULER.md",
         "docs/evidence/V1-FLAG-1-2026-12-13.md",
-        "docs/evidence/v1-flag-1-2026-12-13.json"
+        "docs/evidence/v1-flag-1-2026-12-13.json",
+        "docs/evidence/V1-FLAG-2-2026-12-20.md",
+        "docs/evidence/v1-flag-2-2026-12-20.json"
       ],
-      "next": "Closes with flag 2's receipt (D-169). Flag 2's window runs from 2026-12-19 09:36:39Z to 2026-12-20 09:36:39Z (D-182), after D-169's deploy. T-3's signals (MemAvailable, cgroup memory, the pswpin rate, GPU load and temperature) read live under flag 1, but flag 1's classes are never held, so its window cannot test the gate. Flag 2's reflection is the first class admission can hold: count what it held, and which signal held it. Flag 1's 12 h capture read GREEN for 43,559 of 43,560 samples (D-171)."
+      "note": "D-185. After D-169 the first eligible class finished 19 of 19 reflections, with zero not_admitted reasons. No signal held a call in this window. Behavior under forced pressure remains unmeasured."
     },
     {
       "id": "337-receipts",
