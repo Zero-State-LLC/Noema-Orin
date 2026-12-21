@@ -50,9 +50,10 @@ from .reason_codes import MEANINGS, REASON_CODES
 
 FLAG = "NOEMA_GOAL_PLANNER"
 CATALOG_VERSION = 1
-PROMPT_VERSION = 3  # 2: target slots pinned to grounded world IDs, slot and observation-cite guidance (D-175)
+PROMPT_VERSION = 4  # 2: target slots pinned to grounded world IDs, slot and observation-cite guidance (D-175)
 # 3: an entity slot holds only targets its goal's verbs are offered for, and an entity goal with no target leaves
-#    the goal menu (D-177). A case captured before D-177 records no offered targets and gets version 2's request.
+#    the goal menu (D-177). A case captured before D-177 records no offered targets and keeps version 2's target slots.
+# 4: show the observation cite and pin it for room-only menus with no other grounding source (D-186).
 GOAL_TOKENS = 400  # the R3 `goal` class cap
 MAX_FACTS = 12
 FACT_MAX_AGE_SEQS = 160  # four step TTLs: older facts no longer ground a new goal
@@ -194,7 +195,8 @@ def offered_targets(canonical: Mapping | None, goals: Iterable[str]) -> dict[str
 
 
 def goal_schema(goal_ids: Iterable[str], step_ids: Iterable[str], cite_ids: Iterable[str], *,
-                target_ids: Iterable[str] | None = None, target_rooms: Iterable[str] | None = None) -> dict:
+                target_ids: Iterable[str] | None = None, target_rooms: Iterable[str] | None = None,
+                max_cites: int = MAX_CITES) -> dict:
     """The response_format. Goals, steps, cites and reason codes are pinned enums, so local decoding can't invent one.
 
     Given `target_ids` or `target_rooms`, that target slot is pinned too, and left out when there is nothing to pin.
@@ -217,7 +219,7 @@ def goal_schema(goal_ids: Iterable[str], step_ids: Iterable[str], cite_ids: Iter
             "target": {"type": "object", "additionalProperties": False, "properties": target},
             "steps": {"type": "array", "minItems": 1, "maxItems": MAX_STEPS,
                       "items": {"type": "string", "enum": list(step_ids)}},
-            "cites": {"type": "array", "minItems": 1, "maxItems": MAX_CITES,
+            "cites": {"type": "array", "minItems": 1, "maxItems": max_cites,
                       "items": {"type": "string", "enum": list(cite_ids)}},
             "reason_code": {"type": "string", "enum": list(REASON_CODES)},
         },
@@ -429,13 +431,25 @@ def planner_prompt(case: Mapping[str, Any]) -> tuple[str, str, dict]:
                         "resources": obs.get("resources") or {}},
         "steps": list(steps),
     }, sort_keys=True, default=str)
-    pin, goals = {}, list(cat)
+    pin, goals, rooms = {}, list(cat), []
     if any(spec.target for spec in cat.values()):
         ids, rooms = target_candidates(case)
         pin = {"target_ids": ids, "target_rooms": rooms}
         if not ids:  # no entity goal can validate without a target (D-177)
             goals = [goal for goal in goals if cat[goal].target != "entity"] or goals
-    return SYSTEM, user, goal_schema(goals, steps, cite_ids, **pin)
+    system = SYSTEM
+    kinds = {cat[goal].target for goal in goals}
+    obs_id = obs.get("id")
+    if kinds & {"room", "entity"} and isinstance(obs_id, str) and re.fullmatch(r"o[0-9]+", obs_id):
+        system += (f' For a target from observation.room or observation.ids, use "cites": ["{obs_id}"].'
+                   ' Add the fact id too if a fact supplies another target field.')
+        # Only require the observation when every goal needs a room and no fact can name one.
+        # A mixed menu may also offer a targetless goal grounded entirely in facts.
+        if kinds == {"room"} and rooms and not any(
+                _named_in(room, str(fact.get("text") or "")) for fact in facts for room in rooms):
+            cite_ids = [obs_id]
+            pin["max_cites"] = 1
+    return system, user, goal_schema(goals, steps, cite_ids, **pin)
 
 
 def target_candidates(case: Mapping[str, Any]) -> tuple[list[str], list[str]]:
