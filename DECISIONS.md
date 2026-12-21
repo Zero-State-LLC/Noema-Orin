@@ -1835,3 +1835,9 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Operator request.** Measure repeated embedding work separately from generation, reuse unchanged vectors within the same private scope, and move inference out of SQLite write transactions. Keep stale facts out of recall and compare bounded retrieval with the exact ranking.
 - **Scope.** Use synthetic facts and disposable databases. Preserve the existing scheduler and exact ranking by default. Enable reuse only with an explicit immutable model revision, dimension and preprocessing identity. No shared cache, data export, live experiment, deployment, change to the D-178 sequence or training authorization follows.
 - **Evidence boundary.** The flag 1 receipt counts calls, without unique inputs. A synthetic replay can quantify repeated work in the fixture only. It cannot establish fleet savings or a change in useful outcomes.
+
+## D-185: Flag 2 stayed on after the local reflection window (2026-12-20)
+
+- **Basis.** D-140 approved the window, D-178 set the stop rules and D-182 recorded its start. The Orin end record at 09:36:48 UTC kept the change on. There was no stop or rollback across 25 readings.
+- **Evidence.** The [receipt](docs/evidence/V1-FLAG-2-2026-12-20.md) records 19 completed reflections, no admission holds and five turn deadline misses out of 220. This supplies the #336 count under D-169. It leaves admission behavior under pressure unmeasured. The delayed T-6 replay used retained history under the D-173 cap.
+- **Next.** Check-in B follows the receipt PR under D-178. The incumbent goal re-measure still precedes flag 3. No additional live change is authorized by this record.
