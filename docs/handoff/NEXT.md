@@ -2,6 +2,12 @@
 
 Updated 2026-12-21. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
+## Hermes handoff · Flag 3 in progress
+
+**Start with [the interim readings](../evidence/FLAG3-INTERIM-2026-12-21/README.md) and [the window runbook](V1-FLAG-WINDOWS.md).** At 10:38:32 UTC on December 21 the six residents still carried Flag 3. There were 252 late goal calls out of 303 and two turn misses out of 89. The Orin owns hourly readings, rollback and the end at **01:37:39 UTC on December 22**. Keep the running settings fixed. This handoff does not close #393 or count as check-in C.
+
+The Mac task **Close Orin Flag 3 receipt** is scheduled for about 02:08 UTC on December 22. Check for its PR, the end record and an existing capped T-6 result before taking over. Avoid a second window, replay or receipt. If the Mac task is unavailable, follow the [interrupted-task instructions](../evidence/FLAG3-INTERIM-2026-12-21/README.md#closing-the-window). The next owner message after the closing PR opens is check-in C. Leave that PR unmerged until then.
+
 ## Next phase: the plan from the board (2026-12-09)
 
 This plan was read from the LCA Roadmap board (org project 18) and this repo's open issues on 2026-12-09 at 01:45Z. Before that day, none of this repo's 12 open issues were on the board; now each one is, with Status, Priority, Workstream, the `M3-Orin-Agency` milestone and Blocker Class. Adding them also brought their 18 closed sub-issues onto the board, through the board's sub-issue workflow: CW-1 and CW-2, T-1 to T-11 except T-9, C1 to C5, and T1. Those are marked Done. The board's other open items are Noema-Specs `ready-for-human` work: the PSR-1 cohort, tier-3 enrollment, the natural-play evidence pack and the STUDY gate (#321, #362, #363, #383 and #421 to #423). None of those is this repo's to do while G-003 stays `BLOCKED`.
