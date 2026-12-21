@@ -1,0 +1,446 @@
+{
+  "stage": "interim",
+  "started": "2026-12-21T01:37:39Z",
+  "end_due": "2026-12-22T01:37:39Z",
+  "observations": [
+    {
+      "readings": 2,
+      "ts": "2026-12-21T02:37:47Z",
+      "since_roll_s": 3124,
+      "classes": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 26
+          },
+          "states": {
+            "DEADLINE_MISSED": 26,
+            "DONE": 5
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 5
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 5
+          }
+        }
+      },
+      "mem_available_mib": 2021,
+      "flagged": 6,
+      "max_nrestarts": 0,
+      "stops": 0,
+      "rollback": false
+    },
+    {
+      "readings": 7,
+      "ts": "2026-12-21T07:38:12Z",
+      "since_roll_s": 21149,
+      "classes": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 166
+          },
+          "states": {
+            "DEADLINE_MISSED": 166,
+            "DONE": 33
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 4
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 5
+          }
+        },
+        "turn": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 2,
+            "DONE": 57
+          }
+        }
+      },
+      "mem_available_mib": 1954,
+      "flagged": 6,
+      "max_nrestarts": 0,
+      "stops": 0,
+      "rollback": false
+    },
+    {
+      "readings": 10,
+      "ts": "2026-12-21T10:38:32Z",
+      "since_roll_s": 31969,
+      "classes": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 252
+          },
+          "states": {
+            "DEADLINE_MISSED": 252,
+            "DONE": 51
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 6
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 5
+          }
+        },
+        "turn": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 2,
+            "DONE": 87
+          }
+        }
+      },
+      "mem_available_mib": 1977,
+      "flagged": 6,
+      "max_nrestarts": 0,
+      "stops": 0,
+      "rollback": false
+    }
+  ],
+  "timing_hour_1": {
+    "before_utc": "2026-12-21T02:37:47Z",
+    "goal": {
+      "DEADLINE_MISSED": {
+        "after_deadline_s": [
+          26,
+          0.008,
+          0.01,
+          0.048
+        ],
+        "budget_s": [
+          26,
+          6.0,
+          6.0,
+          6.0
+        ],
+        "run_s": [
+          26,
+          5.784,
+          5.801,
+          5.835
+        ],
+        "total_s": [
+          26,
+          6.008,
+          6.01,
+          6.048
+        ],
+        "wait_s": [
+          26,
+          0.223,
+          2.575,
+          2.891
+        ]
+      },
+      "DONE": {
+        "after_deadline_s": [
+          5,
+          -0.483,
+          -0.222,
+          -0.222
+        ],
+        "budget_s": [
+          5,
+          6.0,
+          6.0,
+          6.0
+        ],
+        "run_s": [
+          5,
+          5.197,
+          5.442,
+          5.442
+        ],
+        "total_s": [
+          5,
+          5.517,
+          5.778,
+          5.778
+        ],
+        "wait_s": [
+          5,
+          0.246,
+          0.336,
+          0.336
+        ]
+      }
+    },
+    "output_token_counter_present": false,
+    "survival": {
+      "DEADLINE_MISSED": {
+        "after_deadline_s": [
+          1,
+          0.005,
+          0.005,
+          0.005
+        ],
+        "budget_s": [
+          1,
+          2.0,
+          2.0,
+          2.0
+        ],
+        "run_s": [
+          1,
+          1.789,
+          1.789,
+          1.789
+        ],
+        "total_s": [
+          1,
+          2.005,
+          2.005,
+          2.005
+        ],
+        "wait_s": [
+          1,
+          0.216,
+          0.216,
+          0.216
+        ]
+      },
+      "DONE": {
+        "after_deadline_s": [
+          5,
+          -0.878,
+          -0.257,
+          -0.257
+        ],
+        "budget_s": [
+          5,
+          2.0,
+          2.0,
+          2.0
+        ],
+        "run_s": [
+          5,
+          0.848,
+          1.503,
+          1.503
+        ],
+        "total_s": [
+          5,
+          1.122,
+          1.743,
+          1.743
+        ],
+        "wait_s": [
+          5,
+          0.26,
+          0.347,
+          0.347
+        ]
+      }
+    },
+    "turn": {
+      "DONE": {
+        "after_deadline_s": [
+          5,
+          -3.661,
+          -0.136,
+          -0.136
+        ],
+        "budget_s": [
+          5,
+          5.0,
+          5.0,
+          5.0
+        ],
+        "run_s": [
+          5,
+          0.957,
+          4.645,
+          4.645
+        ],
+        "total_s": [
+          5,
+          1.339,
+          4.864,
+          4.864
+        ],
+        "wait_s": [
+          5,
+          0.291,
+          0.409,
+          0.409
+        ]
+      }
+    }
+  },
+  "overlap_hour_6": {
+    "before_utc": "2026-12-21T07:38:12Z",
+    "counts": [
+      {
+        "cls": "goal",
+        "during_goal": 7,
+        "goal_overlap_s": [
+          2.884,
+          5.099,
+          5.099
+        ],
+        "n": 166,
+        "overlap_gt_1s": 5,
+        "reason": "late",
+        "state": "DEADLINE_MISSED",
+        "wait_s": [
+          0.254,
+          0.442,
+          5.114
+        ]
+      },
+      {
+        "cls": "goal",
+        "during_goal": 0,
+        "goal_overlap_s": null,
+        "n": 33,
+        "overlap_gt_1s": 0,
+        "reason": "",
+        "state": "DONE",
+        "wait_s": [
+          0.245,
+          0.378,
+          0.437
+        ]
+      },
+      {
+        "cls": "survival",
+        "during_goal": 0,
+        "goal_overlap_s": null,
+        "n": 1,
+        "overlap_gt_1s": 0,
+        "reason": "late",
+        "state": "DEADLINE_MISSED",
+        "wait_s": [
+          0.216,
+          0.216,
+          0.216
+        ]
+      },
+      {
+        "cls": "survival",
+        "during_goal": 0,
+        "goal_overlap_s": null,
+        "n": 5,
+        "overlap_gt_1s": 0,
+        "reason": "",
+        "state": "DONE",
+        "wait_s": [
+          0.26,
+          0.347,
+          0.347
+        ]
+      },
+      {
+        "cls": "turn",
+        "during_goal": 0,
+        "goal_overlap_s": null,
+        "n": 1,
+        "overlap_gt_1s": 0,
+        "reason": "late",
+        "state": "DEADLINE_MISSED",
+        "wait_s": [
+          0.416,
+          0.416,
+          0.416
+        ]
+      },
+      {
+        "cls": "turn",
+        "during_goal": 1,
+        "goal_overlap_s": [
+          5.004,
+          5.004,
+          5.004
+        ],
+        "n": 1,
+        "overlap_gt_1s": 1,
+        "reason": "queued",
+        "state": "DEADLINE_MISSED",
+        "wait_s": [
+          5.004,
+          5.004,
+          5.004
+        ]
+      },
+      {
+        "cls": "turn",
+        "during_goal": 1,
+        "goal_overlap_s": [
+          3.584,
+          3.584,
+          3.584
+        ],
+        "n": 57,
+        "overlap_gt_1s": 1,
+        "reason": "",
+        "state": "DONE",
+        "wait_s": [
+          0.261,
+          0.384,
+          3.589
+        ]
+      }
+    ]
+  },
+  "synthetic": {
+    "scope": "synthetic virtual time, no model or device",
+    "scheduler_sha256": "0e1d10090edde33fd8f5158c6c73857871f0b20ea8204ccc92d2c161cfef00a4",
+    "totals": {
+      "6": {
+        "goal_done_of_24": 6,
+        "survival_done_of_12": 4,
+        "turn_done_of_12": 8
+      },
+      "8": {
+        "goal_done_of_24": 12,
+        "survival_done_of_12": 1,
+        "turn_done_of_12": 6
+      },
+      "9": {
+        "goal_done_of_24": 18,
+        "survival_done_of_12": 1,
+        "turn_done_of_12": 6
+      },
+      "12": {
+        "goal_done_of_24": 24,
+        "survival_done_of_12": 1,
+        "turn_done_of_12": 5
+      }
+    }
+  }
+}
