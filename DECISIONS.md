@@ -1847,3 +1847,16 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Basis.** D-178 required the incumbent replay after #642 and a source repair if the bar failed. The [receipt](docs/evidence/T9-BAKEOFF-2026-12-21.md) records Archivist 2/15, Custodian 11/15 and 17 missing observation citations. Recovery verified all six residents and dynamic clocks.
 - **Repair.** Prompt version 4 gives the exact observation citation for targeted goals and restricts a room-only menu to that source when no fact grounds a candidate room. The validator is unchanged. Mixed menus keep fact citations.
 - **Boundary.** Version 3 was measured. Version 4 is source only. The window authorization is spent. Ask before another fleet pause and before flag 3. Flags 1 and 2 stay on. No swap, deployment or new window follows from this entry.
+
+## D-187: One guarded incumbent replay of prompt version 4 (2026-12-21)
+
+- **Owner scope.** “Approve one guarded version 4 Orin replay. Continue the mission autonomously through the remaining approved gates.” This covers the repeat requested after D-186. D-178 still requires a separate decision before flag 3.
+- **Window.** The isolated harness from #643 ran only `base-fa-on` with the 2,380-second limit and automatic recovery. The installed planner and runtime flags were outside the change. See the [aggregate receipt](docs/evidence/T9-GOAL-V4-2026-12-21.md).
+- **Outcome.** The incumbent cleared the D-178 threshold. The Archivist scored 15/15 and the Custodian 13/15, with 0 disallowed ID rejections. All six residents resumed. The replay authorization is spent. Flag 3 stayed off pending D-188.
+
+## D-188: Guarded deployment of version 4 and conditional Flag 3 (2026-12-21)
+
+- **Owner scope.** After D-187 the owner selected “Approve the guarded deployment and conditional Flag 3 window”. The approval includes the journal, memory and dashboard updates. Back up first, reinstall the previous package on deployment failure and keep Flag 3 off through a clean 30-minute watch after the rolling restart.
+- **Condition.** Only after the clean watch, start one 24-hour goal-planner window with the D-178 stop rules. A failed roll, two restarts in any resident, or a turn miss rate over 10% after at least 20 finished calls invokes the flag rollback. Flag rollback sets the override to zero and rolls the Controllers. The previous flags remain in place.
+- **Limits.** No swap, further replay, training or canary follows from this authorization. Check-in C remains conditional on the closing receipt and the owner’s next message.
+- **Opening evidence.** The [deployment receipt](docs/evidence/DEPLOY-794bf4f-2026-12-21.md) records 31 clean observations, two completed rolls and Flag 3 active on six residents. The end decision and closing receipt are pending.
