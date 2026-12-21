@@ -75,6 +75,69 @@ class SchemaTests(unittest.TestCase):
                     self.assertIsNone(rule, (role, value))
 
 
+class CitationRequestTests(unittest.TestCase):
+    def _request(self, case):
+        system, _, fmt = planner_prompt(case)
+        return system, fmt["json_schema"]["schema"]["properties"]["cites"]
+
+    def test_observation_is_the_only_source_for_the_archivist_rooms(self):
+        case = _case(role="archivist", facts=[("f1", "Low energy in room.archive-east.")])
+        # A genuine alternative room stays available through the fact.
+        _, cites = self._request(case)
+        self.assertIn("f1", cites["items"]["enum"])
+        raw = _raw("INSPECT_SCAR", {"room": "room.archive-east"}, ["f1"], "SCAR_ATTEST")
+        self.assertIsNone(validate_case(raw, case)[1])
+
+        case["facts"][0]["text"] = "Low energy at infra.relay-3."
+        raw["target"] = {"room": "room.archive"}
+        self.assertEqual(target_failure(raw, case), "room_observed_not_cited")
+        _, cites = self._request(case)
+        self.assertEqual(cites["items"]["enum"], [OBS])
+        self.assertEqual((cites["minItems"], cites["maxItems"]), (1, 1))
+        raw["cites"] = [OBS]
+        self.assertIsNone(validate_case(raw, case)[1])
+
+    def test_legacy_null_text_cannot_supply_a_room_or_drop_a_replay_case(self):
+        case = _case(role="archivist", facts=[("f1", None)])
+        self.assertEqual(self._request(case)[1]["items"]["enum"], [OBS])
+        raw = _raw("INSPECT_SCAR", {"room": "room.archive"}, [OBS], "SCAR_ATTEST")
+        self.assertIsNone(validate_case(raw, case)[1])
+
+    def test_a_fact_naming_an_observed_room_remains_a_source(self):
+        case = _case(role="archivist", facts=[("f1", "Visited room.archive.")])
+        self.assertIn("f1", self._request(case)[1]["items"]["enum"])
+        raw = _raw("INSPECT_SCAR", {"room": "room.archive"}, ["f1"], "SCAR_ATTEST")
+        self.assertIsNone(validate_case(raw, case)[1])
+
+    def test_observed_targets_get_the_exact_cite_even_in_a_mixed_menu(self):
+        for role, goal, target, step, why in (
+                ("custodian", "REPAIR_INFRA", {"id": "infra.relay-3"}, "EQUIPMENT_UPKEEP", "id_observed_not_cited"),
+                ("archivist", "INSPECT_SCAR", {"room": "room.archive"}, "SCAR_ATTEST", "room_observed_not_cited")):
+            case = _case(role=role, facts=[("f1", "Energy low.")])
+            case["observation"]["goal_targets"] = {"REPAIR_INFRA": ["infra.relay-3"]}
+            raw = _raw(goal, target, ["f1"], step)
+            self.assertEqual(target_failure(raw, case), why)
+            system, cites = self._request(case)
+            self.assertIn('"cites": ["o1000"]', system)
+            if role == "custodian":  # CRAFT_FOR_FLEET can still use a fact alone.
+                self.assertIn("f1", cites["items"]["enum"])
+            self.assertEqual(validate_case(raw, case)[1], "unknown_target")
+            raw["cites"] = [OBS]
+            self.assertIsNone(validate_case(raw, case)[1])
+
+    def test_no_observation_or_no_target_goal_keeps_the_original_request(self):
+        case = _case(role="archivist", facts=[("f1", "Energy low.")])
+        case["observation"]["id"] = None
+        self.assertEqual(self._request(case)[0], SYSTEM)
+        self.assertEqual(self._request(case)[1]["items"]["enum"], ["f1"])
+        for role in ("founder", "custodian"):
+            case = _case(role=role, facts=[("f1", "Energy low.")])
+            case["observation"]["goal_targets"] = {}
+            system, cites = self._request(case)
+            self.assertEqual(system, SYSTEM)
+            self.assertEqual(cites["items"]["enum"], ["f1", OBS])
+
+
 class PromptTests(unittest.TestCase):
     def test_the_system_text_names_each_slot_and_the_observation_cite(self):
         self.assertIn("target.room", SYSTEM)

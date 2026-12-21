@@ -1841,3 +1841,9 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Basis.** D-140 approved the window, D-178 set the stop rules and D-182 recorded its start. The Orin end record at 09:36:48 UTC kept the change on. There was no stop or rollback across 25 readings.
 - **Evidence.** The [receipt](docs/evidence/V1-FLAG-2-2026-12-20.md) records 19 completed reflections, no admission holds and five turn deadline misses out of 220. This supplies the #336 count under D-169. It leaves admission behavior under pressure unmeasured. The delayed T-6 replay used retained history under the D-173 cap.
 - **Next.** Check-in B follows the receipt PR under D-178. The incumbent goal re-measure still precedes flag 3. No additional live change is authorized by this record.
+
+## D-186: Check-in B holds flag 3 for missing observation citations (2026-12-21)
+
+- **Basis.** D-178 required the incumbent replay after #642 and a source repair if the bar failed. The [receipt](docs/evidence/T9-BAKEOFF-2026-12-21.md) records Archivist 2/15, Custodian 11/15 and 17 missing observation citations. Recovery verified all six residents and dynamic clocks.
+- **Repair.** Prompt version 4 gives the exact observation citation for targeted goals and restricts a room-only menu to that source when no fact grounds a candidate room. The validator is unchanged. Mixed menus keep fact citations.
+- **Boundary.** Version 3 was measured. Version 4 is source only. The window authorization is spent. Ask before another fleet pause and before flag 3. Flags 1 and 2 stay on. No swap, deployment or new window follows from this entry.

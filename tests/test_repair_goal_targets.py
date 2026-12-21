@@ -159,7 +159,7 @@ class PromptTests(unittest.TestCase):
         self.assertNotIn("id", props["target"]["properties"])
         self.assertEqual(props["goal_id"]["enum"], ["CRAFT_FOR_FLEET"])
 
-    def test_a_case_captured_before_d177_gets_the_version_2_request(self):
+    def test_a_case_captured_before_d177_keeps_the_version_2_target_slots(self):
         case = _case()
         del case["observation"]["goal_targets"]
         props = self._schema(case)
@@ -168,7 +168,7 @@ class PromptTests(unittest.TestCase):
         self.assertIn("contract.c-7", props["target"]["properties"]["id"]["enum"])
 
     def test_the_prompt_version_names_the_change(self):
-        self.assertEqual(PROMPT_VERSION, 3)
+        self.assertEqual(PROMPT_VERSION, 4)
 
 
 class ReplayTests(unittest.TestCase):

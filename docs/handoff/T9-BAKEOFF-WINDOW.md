@@ -84,7 +84,7 @@ $T9 start --runs base-fa-on --apply
 ```
 
 - **The re-measure of D-175** is `base-fa-on` alone: the resident model on port 8091, its live benchmark and 90 goal cases. It takes 40 min at most (2,380 s), with the fleet stopped. It needs the owner's yes, like any window that stops the fleet.
-- **Refresh the harness first** (step 1), so it carries prompt version 2. The goal report then gives `prompt_version: 2` and `target_detail`.
+- **Refresh the harness first** (step 1), and check the report’s `prompt_version` and `target_detail`. [Check-in B](../evidence/T9-BAKEOFF-2026-12-21.md) measured version 3 and missed the bar. A version 4 repeat needs fresh approval.
 - **`summary`** lists the runs that were not chosen as `did not run`.
 
 ## The runs, in order
