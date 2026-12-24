@@ -1919,3 +1919,25 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - (b) would put an Admin login on a timer with nobody watching. It needs a Keychain ACL change, and it saves the owner one yes a month.
   - (c) is blocked. The engine caps Admin-issued Controller tokens at 30 days (`workers/noema/src/auth.ts:319-320` at Noema `e1fa9b26`), so `remint-tokens.py --days 90` still gets 30 days, and no error says so.
 - **Asked of the owner, once.** Keep approving each re-mint (recommended), or approve (b). Until the owner answers, the re-mint stays theirs under D-135.
+
+## D-194: flag4: the window opens after a clean watch on the 10 s goal deadline (2026-12-24)
+
+- **The watch (TELEMETRY, `sched_v1` aggregates, 11:40:02 to 13:41 UTC).**
+
+  | Class | State | Calls | Total p50 / p90 | Queue wait p50 / p90 |
+  |---|---|---:|---|---|
+  | goal | DONE | 97 | 7.86 / 9.27 s | 0.21 / 0.53 s |
+  | goal | DEADLINE_MISSED | 11 | 10.01 / 10.01 s | 4.72 / 7.11 s |
+  | turn | DONE | 5 | 1.18 / 4.78 s | 0.25 / 0.57 s |
+  | turn | DEADLINE_MISSED | 1 | 5.00 s | 0.18 s |
+
+  - `goal` missed 10.2 % of its calls (11 of 108), against 85.1 % in Flag 3's window (716 of 841, D-190). Finished proposals took 7.9 s at the median, more than the old 6 s allowed. Most late calls queued behind another goal call before they ran.
+  - `turn` finished only 6 calls, under the rule's minimum of 20, so the turn rule never applied. The one miss queued for 0.18 s, and its own run took 4.83 s.
+  - No unit restarted or went inactive.
+- **Why `turn` is quiet (OBSERVED, label counts only).** Only `local_first` calls pass through the scheduler. The six residents are `local_first`, and `noema-maint-patrol` is `cloud_first`. From 11:58 to 12:13 UTC, the residents decided 73 turns by the planner and none by the model. All 7 model-decided turns were maint's, and they went to Workers AI. So the `turn` class has few calls, not hidden ones.
+- **Flag 4 opened (OBSERVED).**
+  - `v1_window.py start flag4 --apply` started the window at 13:41:27 UTC, after its pre-check passed. Its roll logged `done` at 13:48:59 UTC, and all seven units took a turn.
+  - Reading 0: the six residents' processes carry `NOEMA_GROUNDED_SPEECH=1` and the 10 s goal line, and maint carries neither. Restart counts are 0. The server is the same Qwen2.5-3B process. MemAvailable is 2,101 MiB. There is no stop and no rollback.
+  - The end is due at 2026-12-25 13:41:27 UTC. The Mac task `v1-flag4-close` runs at 14:12 UTC that day: the summary, the capped T-6 replay and the receipt PR, which it does not merge.
+- **During the window** nothing else changes on the Orin. That includes the deploy that would install #650's `token_watch` change, which waits until after the window ends. The window's stop rules now cover the goal deadline and grounded speech together.
+- **Next.** Check-in D (D-178) follows the receipt.
