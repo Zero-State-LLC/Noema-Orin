@@ -30,6 +30,9 @@ from pathlib import Path
 CONF = Path.home() / ".config" / "noema-orin"
 SERVER = "https://noema.guru"
 TOKEN_PREFIX = "NOEMA_TOKEN="
+# Cloudflare in front of the server refuses Python's default User-Agent (HTTP 403, error 1010)
+# before the request reaches the app. admin_login.py sends the same one.
+USER_AGENT = "noema-orin-ops/1"
 
 # Runs on the Orin as `python3 -I -c REMOTE_PATCH <file name>`, with the new token on stdin.
 # It keeps the same rules as replace_token_line(); tests run it against a scratch HOME.
@@ -118,7 +121,8 @@ def mint(admin_jwt: str, handle: str, days: int) -> str:
     req = urllib.request.Request(SERVER + "/v1/admin/controller-token", method="POST",
                                  data=json.dumps({"handle": handle, "controller_type": "agent",
                                                   "expires_in": days * 86400}).encode(),
-                                 headers={"authorization": f"Bearer {admin_jwt}", "content-type": "application/json"})
+                                 headers={"authorization": f"Bearer {admin_jwt}", "content-type": "application/json",
+                                          "user-agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=30) as resp:
         token = json.loads(resp.read().decode()).get("access_token")
     if not token:
