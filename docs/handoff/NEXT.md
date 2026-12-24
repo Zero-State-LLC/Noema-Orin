@@ -2,22 +2,34 @@
 
 Updated 2026-12-24. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
-## Fleet down: Controller tokens expired (2026-12-24, D-189)
+## Fleet back up: tokens re-minted (2026-12-24, D-191)
 
-**Every Controller is restart-looping** on `NOT_AUTHORIZED: stored credential is expired`, from 02:33 UTC on December 24. The llama-server, embedder and dashboard are up. The fix is the owner's: one re-mint, by D-021's two steps on the Mac, with `main` at D-189 or later:
+All eight Controller tokens were re-minted at 09:49 UTC on December 24. They expire at **09:49 UTC on 2027-01-23**. Every resident took a turn by 09:53:48 UTC and stopped restarting, and `noema-maint-patrol` runs. The mint now sends its own User-Agent, because Cloudflare refuses Python's default one (`error code: 1010`). Before 2027-01-23, re-mint again by the same two steps on the Mac, with the owner's yes:
 
 ```bash
 python3 ~/.config/noema-orin/admin_login.py
 python3 deploy/remint-tokens.py --apply
 ```
 
-The looping units re-read their env file at each automatic restart, so they resume without a rolling restart. Then check each unit's `NRestarts` stops climbing and that each one took a turn. Read `~/noema-players/logs/token-watch.log` at every session start until O4 automates the re-mint.
+Read `~/noema-players/logs/token-watch.log` at every session start until O4 automates the re-mint.
 
-## Flag 3 closed: stays on (D-190), receipt PR open for check-in C
+## Flag 3 merged: stays on (D-190). Flag 4 waits for the owner's call on the goal deadline
 
-**[The receipt](../evidence/V1-FLAG-3-2026-12-22.md).** No stop rule fired, and the flag stays on. `turn` missed 3 of 239 calls. But `goal` missed its 6.0 s deadline on 716 of 841 calls, all `late`. In the capped replay, GoalProposal validity is 483 of 522. The scheduled close task never ran, so this session wrote the receipt on December 24.
+**[The receipt](../evidence/V1-FLAG-3-2026-12-22.md)** merged at check-in C (#647). `turn` missed 3 of 239 calls, but `goal` missed its deadline on 716 of 841. The residents run again, so Flag 4's pre-check can pass. Before Flag 4 the owner decides on the goal limit. The runbook says to raise `NOEMA_SCHED_GOAL_DEADLINE_S` or lower the cap, and either one is a runtime override that needs a yes.
 
-**Check-in C** is the owner's next message after the receipt PR opens. Inspect it and merge once checks pass. Then decide on the goal deadline or cap (an override, so a yes) before Flag 4. Flag 4's pre-check refuses until the residents run again after the re-mint above.
+**What the scheduler shows (OBSERVED, `sched_v1`, 2026-12-23 09:56Z to 2026-12-24 03:20Z, Flag 3 on, read-only, aggregates only).** The table keeps 24 hours, so the window's own rows are gone. These rows ran with the same flag and limits.
+
+| Class | State | Calls | Run time p50 / p90 | Total p50 / p90 | Queue wait p50 / p90 |
+|---|---|---|---|---|---|
+| goal | DONE | 166 | 5.13 / 5.62 s | 5.39 / 5.85 s | 0.22 / 0.30 s |
+| goal | DEADLINE_MISSED | 736 | 5.78 / 5.79 s | 6.01 / 6.01 s | 0.23 / 0.41 s |
+| turn | DONE | 504 | 1.43 / 1.90 s | 1.67 / 2.31 s | 0.23 / 0.35 s |
+| turn | DEADLINE_MISSED | 3 | | 5.01 / 5.02 s | |
+
+- A late goal call does not finish late: it is cut off at the 6.0 s deadline, because the call's timeout is the time left. So these rows cannot show how long a full proposal takes. Receipts are off, so there are no token counts either.
+- At the measured decode rate of about 20.6 tok/s ([decision brief](DECISION-BRIEF-2026-12-08.md)), 6 s holds about 100 generated tokens. The 400-token cap cannot be reached. Lowering the cap below a proposal's length would cut its JSON short.
+- **INFERRED.** One call runs at a time with no preemption. A longer goal deadline holds the slot longer, so some turns would wait behind it. Goal calls already hold the slot for about 5.8 s each, yet only 3 of 507 turns missed. A 10 s deadline (about 190 tokens) widens that overlap, and turn misses would likely rise from that low base. The D-178 stop at 10% still applies.
+- **Rollback for any override:** delete its line from `runtime-overrides.env` and run the rolling restart.
 
 ## Next phase: the plan from the board (2026-12-09)
 
@@ -43,7 +55,7 @@ The phase has five steps, done in order. D-135 pre-authorizes steps 1 and 2, and
    - If every unit took a turn on a new PID, with 0 restarts and only network-drop Tracebacks, start flag 2 (`$W start flag2 --apply`, [V1-FLAG-WINDOWS.md](V1-FLAG-WINDOWS.md)). Then create its Mac close task for +24.5 h. Otherwise stop and report.
 2. **Check-in B and its follow-up.** #642 merged. [Version 3](../evidence/T9-BAKEOFF-2026-12-21.md) missed the Archivist threshold. The owner approved one repeat after #643. [Version 4](../evidence/T9-GOAL-V4-2026-12-21.md) scored 15/15 for the Archivist and 13/15 for the Custodian, with no disallowed ID rejections. Do not repeat that window.
    - **[Deployment and opening](../evidence/DEPLOY-794bf4f-2026-12-21.md) (D-188).** The owner separately approved the guarded deployment and conditional Flag 3 start. Version 4 is installed. After the clean watch, Flag 3 opened at 01:37:39 UTC on December 21. It closed at 01:37:49 UTC on December 22 and stayed on (D-190). The scheduled receipt task never ran; the receipt was written on December 24.
-3. **Check-in C, the owner's next message after Flag 3’s closing receipt PR opens.** Inspect the end and stop records and the receipt. A missing end, rollback or ACTION NEEDED goes to the owner. Otherwise merge the clean receipt once checks pass. Only if Flag 3 stayed on may Flag 4 follow. Neither the opening PR nor a scheduled task is check-in C.
+3. **Check-in C: done (D-191).** The owner's message on 2026-12-24 was check-in C. The end record reads `stays_on`, with no rollback or ACTION NEEDED, and the receipt merged (#647). Flag 3 stayed on, so Flag 4 may follow once the owner has decided on the goal deadline.
 4. **Check-in D, after flag 4's receipt, if flag 4 stayed on.**
    - Run the finalist's goal check: `$T9 start --runs qwen3-1.7b --apply`.
    - If it clears the same bar, start the swap in the same check-in (`$W start swap --apply`), with a 30-minute watch.
