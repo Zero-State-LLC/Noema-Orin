@@ -1,0 +1,158 @@
+name: Token expiry reminder
+
+# O4 (D-193). The Orin's token-watch only writes WARN into a log, and nobody read it before the
+# 2026-12-24 outage (D-189). From 7 days before the recorded expiry this opens one issue assigned
+# to the owner, and comments on it daily from 3 days out. It reads deploy/token-expiry.json only:
+# no credential, no Orin access, no re-mint. Pull requests run it as a dry run with a 40-day
+# window, so the reminder path is exercised without opening anything.
+
+on:
+  schedule:
+    - cron: "17 10 * * *"
+  workflow_dispatch:
+    inputs:
+      warn_days:
+        description: Days before expiry to start reminding
+        required: false
+        default: "7"
+      dry_run:
+        description: Print what it would do instead of doing it
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/token-expiry.yml
+      - scripts/token_expiry.py
+      - src/noema_orin/token_watch.py
+      - deploy/token-expiry.json
+
+permissions:
+  contents: read
+  issues: write
+
+# D-087 amendment: GitHub's default `bash -e {0}` has no pipefail.
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+concurrency:
+  group: token-expiry
+  cancel-in-progress: false
+
+env:
+  OWNER: scrimshawlife-ctrl
+  TITLE_PREFIX: "Re-mint the Controller tokens before "
+  DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && 'true' || 'false' }}
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the recorded expiry
+        id: expiry
+        env:
+          WARN_DAYS: ${{ github.event_name == 'pull_request' && '40' || inputs.warn_days || '7' }}
+        run: |
+          code=0
+          python3 scripts/token_expiry.py --source record --warn-days "$WARN_DAYS" --json \
+            > "$RUNNER_TEMP/expiry.json" || code=$?
+          cat "$RUNNER_TEMP/expiry.json"
+          if [ "$code" -ge 3 ]; then
+            echo "::error::deploy/token-expiry.json is missing or unreadable"
+            exit 1
+          fi
+          python3 - "$RUNNER_TEMP/expiry.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+
+          s = json.load(open(sys.argv[1]))
+          print(f"status={s['status']}")
+          print(f"expires={s['earliest_expires_utc']}")
+          print(f"days={s['days_left']}")
+          PY
+
+      - name: List open reminders
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ env.TITLE_PREFIX }}${{ steps.expiry.outputs.expires }}
+        run: |
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+            > "$RUNNER_TEMP/open.json"
+          python3 - "$RUNNER_TEMP/open.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import os
+          import sys
+
+          issues = json.load(open(sys.argv[1]))
+          prefix, title = os.environ["TITLE_PREFIX"], os.environ["TITLE"]
+          current = [i["number"] for i in issues if i["title"] == title]
+          stale = [i["number"] for i in issues if i["title"].startswith(prefix) and i["title"] != title]
+          print(f"current={current[0] if current else ''}")
+          print(f"stale={' '.join(map(str, stale))}")
+          PY
+
+      - name: Open or update the reminder
+        if: steps.expiry.outputs.status != 'OK'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ env.TITLE_PREFIX }}${{ steps.expiry.outputs.expires }}
+          EXPIRES: ${{ steps.expiry.outputs.expires }}
+          DAYS: ${{ steps.expiry.outputs.days }}
+          CURRENT: ${{ steps.open.outputs.current }}
+        run: |
+          body="$RUNNER_TEMP/body.md"
+          cat > "$body" <<EOF
+          The eight Controller tokens on the Orin expire at **$EXPIRES**, $DAYS days from now (from \`deploy/token-expiry.json\`). When they expire, every Controller restart-loops on \`NOT_AUTHORIZED\` (D-189).
+
+          The re-mint uses the Admin path, so it needs your yes. Say "yes, re-mint" to an agent session, or run these on the Mac from \`main\`:
+
+          \`\`\`bash
+          python3 ~/.config/noema-orin/admin_login.py
+          python3 deploy/remint-tokens.py --apply
+          python3 scripts/token_expiry.py --write-record --decision D-NNN
+          \`\`\`
+
+          Then commit the new record; this issue closes itself on the next daily run. Rollback: each Orin env file keeps a 0600 backup in \`~/backups/<file>.<UTC>.pre-remint\` (D-189).
+
+          Opened by \`.github/workflows/token-expiry.yml\` (O4, D-193). It reads only the committed record, never a token.
+          EOF
+          if [ -z "$CURRENT" ]; then
+            if [ "$DRY_RUN" = true ]; then
+              echo "DRY RUN: would open \"$TITLE\" assigned to $OWNER with this body:"
+              cat "$body"
+              exit 0
+            fi
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$body" --assignee "$OWNER" \
+              || gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$body"
+          elif awk -v d="$DAYS" 'BEGIN { exit !(d <= 3) }'; then
+            note="$DAYS days left: the tokens expire at $EXPIRES. The re-mint still needs your yes."
+            if [ "$DRY_RUN" = true ]; then
+              echo "DRY RUN: would comment on #$CURRENT: $note"
+              exit 0
+            fi
+            gh issue comment "$CURRENT" --repo "$GITHUB_REPOSITORY" --body "$note"
+          else
+            echo "Reminder #$CURRENT is open; comments start 3 days out."
+          fi
+
+      - name: Close reminders for an older expiry
+        if: steps.open.outputs.stale != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STALE: ${{ steps.open.outputs.stale }}
+          EXPIRES: ${{ steps.expiry.outputs.expires }}
+        run: |
+          for n in $STALE; do
+            if [ "$DRY_RUN" = true ]; then
+              echo "DRY RUN: would close #$n"
+              continue
+            fi
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY" \
+              --comment "The record now says the tokens expire at $EXPIRES, so this reminder is done."
+          done

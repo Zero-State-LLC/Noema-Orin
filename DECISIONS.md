@@ -1902,3 +1902,20 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - an inactive unit.
 - **Rollback.** Delete the line from `runtime-overrides.env`, or restore the backup. Then run one rolling restart.
 - **Next.** After a clean watch, Flag 4 starts under D-140 and D-178, with its Mac close task at +24.5 h. Its pre-check passed as a dry run during the watch, and the Orin's `v1_window.py` matches `main`. During Flag 4's window, its own stop rules cover both changes together.
+
+## D-193: O4: a read-only expiry check and a reminder issue; each re-mint still needs the owner's yes (2026-12-24)
+
+- **What O4 is.** O4 asks how the 30-day Controller tokens (D-021) get re-minted in time. It had been open since 2026-11-24. The 2026-12-24 outage (D-189) happened because the only warning went to a log that nobody read. [The brief](docs/handoff/O4-TOKEN-REMINT-BRIEF.md) weighs three options:
+  - (a) a read-only check and a notice;
+  - (b) an unattended re-mint on the Mac;
+  - (c) a longer token lifetime.
+- **Built (source, this PR).** None of this logs in, mints or adds a credential path, so D-135 covers it.
+  - `scripts/token_expiry.py` prints days left per env file and never a token. It reads three sources: the Mac copies, the Orin's installed watchdog over `ssh -4 -o BatchMode=yes orin`, and `deploy/token-expiry.json`. It exits 1 from 7 days out and prints the re-mint steps. It prints DRIFT when the sources disagree. It is now step 1 at every session start in NEXT.md.
+  - `.github/workflows/token-expiry.yml` runs daily and reads only the committed record. From T-7 it opens one issue assigned to the owner. From T-3 it comments daily. It closes the issue once the record shows a later expiry. Pull requests run it dry, with a 40-day window.
+  - `deploy/token-expiry.json` holds the earliest `exp`, `2027-01-23T09:49:46Z`, written from the Mac copies. It holds no token. Refresh it with `--write-record` after each re-mint.
+  - `token_watch` lines now carry `checked_utc`, and each row carries `expires_utc`. Before this, a line had no time: the line written at 08:00 UTC on 2026-12-24 read `EXPIRED`, though the re-mint came at 09:49. The Orin picks up the change at its next deploy.
+- **First run (OBSERVED, 2026-12-24 at about 11:40 UTC).** All three sources agree: 29.9 days left, earliest expiry 2027-01-23 09:49 UTC. The reminder window opens 2027-01-16 09:49 UTC. No drift, and no token in any output.
+- **Not taken now.**
+  - (b) would put an Admin login on a timer with nobody watching. It needs a Keychain ACL change, and it saves the owner one yes a month.
+  - (c) is blocked. The engine caps Admin-issued Controller tokens at 30 days (`workers/noema/src/auth.ts:319-320` at Noema `e1fa9b26`), so `remint-tokens.py --days 90` still gets 30 days, and no error says so.
+- **Asked of the owner, once.** Keep approving each re-mint (recommended), or approve (b). Until the owner answers, the re-mint stays theirs under D-135.

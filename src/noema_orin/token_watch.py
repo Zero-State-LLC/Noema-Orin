@@ -2,6 +2,7 @@
 
 Usage: python -m noema_orin.token_watch [--dir ~/.config/noema-orin] [--warn-days 7]
 Exit 0 all fresh, 1 something expires within warn-days, 2 something expired or unreadable.
+Each output line says when it was taken (`checked_utc`), and each row when its token expires (D-193).
 """
 
 import argparse
@@ -10,6 +11,10 @@ import json
 import sys
 import time
 from pathlib import Path
+
+
+def utc(ts: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
 def claims(token: str) -> dict:
@@ -41,7 +46,8 @@ def check(directory: Path, warn_days: float, now: float | None = None) -> tuple[
         days = round((exp - now) / 86400, 1)
         status = "EXPIRED" if days <= 0 else "WARN" if days <= warn_days else "OK"
         worst = max(worst, {"OK": 0, "WARN": 1, "EXPIRED": 2}[status])
-        rows.append({"file": env.name, "subject": c.get("player_id") or c.get("sub"), "days_left": days, "status": status})
+        rows.append({"file": env.name, "subject": c.get("player_id") or c.get("sub"), "days_left": days,
+                     "expires_utc": utc(exp), "status": status})
     return worst, rows
 
 
@@ -50,8 +56,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dir", type=Path, default=Path.home() / ".config" / "noema-orin")
     ap.add_argument("--warn-days", type=float, default=7)
     ns = ap.parse_args(argv)
-    code, rows = check(ns.dir, ns.warn_days)
-    print(json.dumps({"token_watch": rows, "exit": code}))
+    now = time.time()
+    code, rows = check(ns.dir, ns.warn_days, now=now)
+    print(json.dumps({"checked_utc": utc(now), "token_watch": rows, "exit": code}))
     return code
 
 
