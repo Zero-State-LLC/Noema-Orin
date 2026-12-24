@@ -1,6 +1,17 @@
 # Next work — v1 work order and CW-3 rollout
 
-Updated 2026-12-21. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
+Updated 2026-12-24. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
+
+## Fleet down: Controller tokens expired (2026-12-24, D-189)
+
+**Every Controller is restart-looping** on `NOT_AUTHORIZED: stored credential is expired`, from 02:33 UTC on December 24. The llama-server, embedder and dashboard are up. The fix is the owner's: one re-mint, by D-021's two steps on the Mac, with `main` at D-189 or later:
+
+```bash
+python3 ~/.config/noema-orin/admin_login.py
+python3 deploy/remint-tokens.py --apply
+```
+
+The looping units re-read their env file at each automatic restart, so they resume without a rolling restart. Then check each unit's `NRestarts` stops climbing and that each one took a turn. Read `~/noema-players/logs/token-watch.log` at every session start until O4 automates the re-mint.
 
 ## Hermes handoff · Flag 3 in progress
 
