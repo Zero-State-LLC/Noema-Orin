@@ -1,0 +1,7 @@
+{
+  "expires_utc": "2027-01-23T09:49:46Z",
+  "files": 8,
+  "decision": "D-191",
+  "recorded_utc": "2026-12-24T11:39:28Z",
+  "note": "Earliest exp of the Controller tokens, from the Mac copies. No token is kept here. Refresh after each re-mint: scripts/token_expiry.py --write-record (D-193)."
+}

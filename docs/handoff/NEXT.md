@@ -2,6 +2,22 @@
 
 Updated 2026-12-24. Historical snapshots are in [RECOVERY-HISTORY-2026-12-05.md](RECOVERY-HISTORY-2026-12-05.md); they are not current activation instructions.
 
+## At every session start
+
+1. **Token expiry (O4, D-193).** From the repo root, run:
+
+   ```bash
+   python3 scripts/token_expiry.py
+   ```
+
+   It is read-only. It prints days left per env file and never a token.
+   - **Exit 0.** Nothing to do.
+   - **Exit 1.** The re-mint is due. It uses the Admin path, so ask the owner once for a yes, then run the steps it prints.
+   - **Exit 2.** A token has expired or cannot be read. Ask the owner now.
+   - **Exit 3.** Nothing was readable from this machine. Say so, and give the expiry in FACTS.md as not checked.
+
+   Report any `DRIFT` line. From 2027-01-16, the reminder issue that `token-expiry.yml` opens is the same ask.
+
 ## Fleet back up: tokens re-minted (2026-12-24, D-191)
 
 All eight Controller tokens were re-minted at 09:49 UTC on December 24. They expire at **09:49 UTC on 2027-01-23**. Every resident took a turn by 09:53:48 UTC and stopped restarting, and `noema-maint-patrol` runs. The mint now sends its own User-Agent, because Cloudflare refuses Python's default one (`error code: 1010`). Before 2027-01-23, re-mint again by the same two steps on the Mac, with the owner's yes:
@@ -11,7 +27,7 @@ python3 ~/.config/noema-orin/admin_login.py
 python3 deploy/remint-tokens.py --apply
 ```
 
-Read `~/noema-players/logs/token-watch.log` at every session start until O4 automates the re-mint.
+After the re-mint, refresh the record and commit it: `python3 scripts/token_expiry.py --write-record --decision D-NNN`. O4 is settled for now (D-193, [brief](O4-TOKEN-REMINT-BRIEF.md)): the check above runs at every session start, a GitHub issue reminds the owner from 7 days out, and each re-mint keeps the owner's yes.
 
 ## Goal deadline at 10 s (D-192). Flag 4 starts after a clean 2-hour watch
 
