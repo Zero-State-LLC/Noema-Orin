@@ -96,6 +96,33 @@ class RemotePatchTests(unittest.TestCase):
         self.assertEqual(shlex.split(argv[-1]), ["python3", "-I", "-c", remint.REMOTE_PATCH, "m01.env"])
 
 
+class MintRequestTests(unittest.TestCase):
+    def test_sends_its_own_user_agent(self):
+        # Cloudflare answers Python's default User-Agent with 403 (error 1010).
+        seen = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b'{"access_token": "new-token"}'
+
+        def fake_urlopen(req, timeout):
+            seen["ua"] = req.get_header("User-agent")
+            seen["auth"] = req.get_header("Authorization")
+            return Response()
+
+        with mock.patch.object(remint.urllib.request, "urlopen", fake_urlopen):
+            self.assertEqual(remint.mint("admin-jwt", "Aphelia-Founder", 30), "new-token")
+        self.assertEqual(seen["ua"], remint.USER_AGENT)
+        self.assertFalse(seen["ua"].startswith("Python-urllib"))
+        self.assertEqual(seen["auth"], "Bearer admin-jwt")
+
+
 class ApplyOrderTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
