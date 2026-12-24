@@ -1885,3 +1885,20 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **The re-mint (OBSERVED).** All eight tokens were minted from 09:49:46 to 09:49:50 UTC, 30 days each. They expire on 2027-01-23 between 09:49:46 and 09:49:50 UTC (read from each token's `exp`, value not printed). Each Orin file kept its own lines: 5 for m01 to m05, 7 for m06, and 1 for `maint` and `tester`. Each has a 0600 backup in `~/backups/`. No token appeared in any output or log.
 - **Recovery (OBSERVED).** Each resident's next automatic restart came between 09:49:55 and 09:50:24 UTC, after its own file was patched. `noema-maint-patrol` restarted once more and was running by 09:51. From 09:50:30 there were 0 `NOT_AUTHORIZED` lines and 0 Tracebacks. After a log mark at 09:52:58, all six residents wrote a turn by 09:53:48 on the same PIDs, and `NRestarts` stopped climbing. No rolling restart was needed. `NOEMA_GOAL_PLANNER=1` is still set.
 - **Next.** The next expiry is 2027-01-23 09:49 UTC, and token-watch starts warning about a week before. O4, automating the re-mint, stays open. Flag 4 waits for the owner's call on the goal deadline.
+
+## D-192: The goal deadline goes to 10 s before Flag 4 (2026-12-24)
+
+- **Approval.** On 2026-12-24 the owner answered "Raise to 10 s first" to the question "Before Flag 4, should the goal deadline go from 6 s to 10 s?". That yes covers this one runtime override (D-135).
+- **Why.** In Flag 3's window, `goal` missed its deadline on 716 of 841 calls (D-190). A late call is cut off at the 6.0 s deadline. At the measured 20.6 tok/s, 6 s holds about 100 generated tokens, so most proposals never finished. 10 s holds about 190.
+- **The change (OBSERVED).**
+  - `NOEMA_SCHED_GOAL_DEADLINE_S=10` was appended to `runtime-overrides.env` at 11:33:22 UTC. The file before the change is backed up at `~/backups/runtime-overrides.20261224T113322Z.pre-goal-deadline.env`.
+  - One rolling restart ran as the unit `noema-goal-deadline-roll`. Every unit took a turn, and the log shows `[rolling-restart] done` at 11:40:02 UTC.
+  - All six residents' processes carry the line. `noema-maint-patrol` does not, because it reads `maint-overrides.env` and makes no goal calls.
+  - Every unit's `NRestarts` went from the outage's 237 to 675 back to 0. The windows' restart rule reads the absolute count, so Flag 4 starts clean.
+  - The first goal call after the change had a 10.0 s budget and finished in 6.86 s.
+- **The watch.** It runs for two hours from 11:40:02 UTC, with a reading of aggregates every 15 minutes. It uses D-178's stop rules. Any one of these rolls the override back:
+  - 20 or more finished `turn` calls, with more than 10 % `DEADLINE_MISSED`;
+  - a restart count of 2;
+  - an inactive unit.
+- **Rollback.** Delete the line from `runtime-overrides.env`, or restore the backup. Then run one rolling restart.
+- **Next.** After a clean watch, Flag 4 starts under D-140 and D-178, with its Mac close task at +24.5 h. Its pre-check passed as a dry run during the watch, and the Orin's `v1_window.py` matches `main`. During Flag 4's window, its own stop rules cover both changes together.
