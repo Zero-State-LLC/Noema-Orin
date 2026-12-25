@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import socket
 import sys
 import tempfile
@@ -62,8 +63,10 @@ class WindowTests(unittest.TestCase):
         argv = t9.launch_command(self.run_dir)
         self.assertEqual(argv[:3], ["systemd-run", "--user", f"--unit={t9.UNIT}"])
         (post,) = [a for a in argv if a.startswith("ExecStopPost=")]
-        self.assertIn("t9_window.py close ", post)
-        self.assertIn(str(self.run_dir), post)
+        # Parse it as systemd will: the script path is quoted when it has a space.
+        post_argv = shlex.split(post.removeprefix("ExecStopPost="))
+        self.assertEqual(Path(post_argv[-3]).name, "t9_window.py")
+        self.assertEqual(post_argv[-2:], ["close", str(self.run_dir)])
         self.assertIn(f"RuntimeMaxSec={t9.WINDOW_S}", argv)
         self.assertEqual(t9.WINDOW_S, 7200, "the approved window is 2 h at most")
         self.assertEqual(argv[-2:], ["run", str(self.run_dir)])
