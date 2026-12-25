@@ -16,8 +16,8 @@ database is created.
   |---|---|---|---|
   | `survival` | A turn choice at or below the resident's energy reserve floor | 2 s | 60 |
   | `turn` | Any other turn choice | 2 s | 60 |
-  | `goal` | GoalPlanner proposals (R6; no caller yet) | 6 s | 400 |
-  | `speech` | Grounded speech drafts (R7; no caller yet) | 6 s | 200 |
+  | `goal` | GoalPlanner proposals (R6, T-7; [GOAL-PLANNER.md](GOAL-PLANNER.md)) | 6 s | 400 |
+  | `speech` | Grounded speech drafts (R7, T-8; [GROUNDED-SPEECH.md](GROUNDED-SPEECH.md)) | 6 s | 200 |
   | `reflection` | Session-end reflection on the board (T-5, below) | 30 s | 240 |
   | `batch` | Offline evaluation on the board (no caller yet) | 120 s | 512 |
 
@@ -207,5 +207,12 @@ Check the deadlines first. Without the scheduler a local turn call may take up t
 2 s from queueing to answer. If the measured p95 of a local turn call is above that, most turns will abstain, so
 set `NOEMA_SCHED_TURN_DEADLINE_S` (and `SURVIVAL`) from the measurement. These are starting values, and R10's
 bake-off re-derives them. After enabling, watch `DEADLINE_MISSED` in the summary.
+
+Then check the deadlines against each other. A higher class starts first only among queued calls: a running call
+is never cancelled, so a `turn` or `survival` call that arrives during a `goal` call waits for it to finish. A
+deadline shorter than the longest call that can run ahead of it can miss on queue wait alone. On the Orin, with
+`goal` at 10 s and `turn` at 5 s, 2 of 3 turn misses waited behind a goal call, and Flag 4's first window rolled
+back (D-195). `turn` went to 12 s (D-196). `survival` stays at 2 s, and its misses rose the same way. FACTS.md
+keeps the Orin's current values.
 
 - Per-call stall measures (D-144): each finished row carries a `stall` column, and `summarize` reports it per class. See [STALL-MEASURES.md](STALL-MEASURES.md).

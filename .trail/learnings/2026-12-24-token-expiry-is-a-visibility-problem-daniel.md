@@ -24,7 +24,7 @@ touches:
 - `remint-tokens.py --days 90` as a longer lifetime: the engine caps Admin-issued Controller tokens at 30 days (`workers/noema/src/auth.ts:319-320` at Noema `e1fa9b26`), and no error says so.
 
 ## Watch out
-- `bash scripts/check.sh` fails `test_t9_window` when the checkout's path has a space (shlex quoting). Run the gate from a worktree on a path without spaces before calling it red.
+- `test_t9_window` used to fail when the checkout's path had a space (shlex quoting). #656 made the test parse the value as systemd does, so a spaced path no longer turns the gate red.
 - `cmd | tail` hides cmd's exit code in zsh without pipefail; read the exit code, not the tail.
 - Another session can take the next D-NNN while you work. Fetch `main` before pushing, and renumber your entry if it was taken.
 
