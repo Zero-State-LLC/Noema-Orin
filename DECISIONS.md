@@ -1941,3 +1941,20 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
   - The end is due at 2026-12-25 13:41:27 UTC. The Mac task `v1-flag4-close` runs at 14:12 UTC that day: the summary, the capped T-6 replay and the receipt PR, which it does not merge.
 - **During the window** nothing else changes on the Orin. That includes the deploy that would install #650's `token_watch` change, which waits until after the window ends. The window's stop rules now cover the goal deadline and grounded speech together.
 - **Next.** Check-in D (D-178) follows the receipt.
+
+## D-195: flag4: the first run rolled back on turn misses caused by the 10 s goal calls, not by speech (2026-12-25)
+
+- **The rollback (OBSERVED).** At the reading at 02:42:18 UTC, 3 of 20 finished `turn` calls had missed (15%), over the 10% stop line. The unattended rollback set `NOEMA_GROUNDED_SPEECH=0`, rolled once (exit 0, all 7 units took a turn) and ended with `flag_off` at 02:52:40 UTC. The 14 readings showed no restart, no Traceback and the same server process. [Receipt](docs/evidence/V1-FLAG-4-2026-12-25.md).
+- **The cause (TELEMETRY and INFERRED).** None of the 17 `turn` calls that finished on time waited behind another call. Two of the 3 misses waited behind a `goal` call. The scheduler runs one call at a time without preemption, so a `turn` call with 5 s (D-167) cannot always outwait a `goal` call with 10 s (D-192). All 13 `speech` calls finished, and no `turn` call waited behind one. `goal` missed 31 of 528 (5.9%), against 85.1% at 6 s, so D-192 did what it was for.
+- **Also seen.** `survival` (2 s) missed 8 of 28, against 9 of 100 in Flag 3's window. That is the same queueing. No stop rule reads it.
+- **A power cut after the rollback** (about 03:17 UTC, boot 03:25:34 UTC) needed no action. Every unit, server and timer came back by itself.
+- **The owner's choice** ("Turn to 12 s, re-run"): raise the turn deadline from 5 to 12 s and run Flag 4's window again (D-196). Speech citation survival stays `NOT_COMPUTABLE` until that run's T-6 replay.
+
+## D-196: The turn deadline goes to 12 s, and Flag 4 runs again (2026-12-25)
+
+- **Approved** by the owner after D-195: "Turn to 12 s, re-run."
+- **The change (OBSERVED).** At 03:38:48 UTC, `NOEMA_SCHED_TURN_DEADLINE_S=5` became `=12` in both `runtime-overrides.env` and `maint-overrides.env` (one line each, counted only). Backups: `~/backups/runtime-overrides.20261225T033848Z.pre-turn-deadline.env` and `~/backups/maint-overrides.20261225T033848Z.pre-turn-deadline.env`. The roll (`noema-turn-deadline-roll`) logged `done` at 03:50:07 UTC. All seven processes carry the 12 s line, and the six residents keep the 10 s goal line. Restart counts are 0.
+- **The watch (TELEMETRY, 03:50 to 04:20 UTC).** `goal` 17 DONE and 1 missed, `turn` 1 DONE, `survival` 6 DONE. No unit restarted or went inactive. MemAvailable stayed at 1,824 MiB or more.
+- **Flag 4's second run (OBSERVED).** Run 1's folder moved aside to `~/noema-window-flag4.run1/`. The pre-check passed, and `v1_window.py start flag4 --apply` started the window at 04:20:45 UTC. Its roll logged `done` at 04:32:15 UTC, and all seven units took a turn. Reading 0 at 04:34:11 UTC: six residents carry the flag, maint does not, restart counts 0, no Traceback, the same server process, MemAvailable 2,014 MiB, no stop. The end is due at 2026-12-26 04:20:45 UTC.
+- **Rollback.** For Flag 4, the window's own rule. For the turn deadline, put the line back to `=5` in both files and roll, after Flag 4's window has ended or rolled back.
+- **Next.** The receipt for this run, then check-in D (D-178).
