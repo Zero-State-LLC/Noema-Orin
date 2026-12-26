@@ -1958,3 +1958,13 @@ Operator statement, verbatim: "approve spec". It was given in reply to the publi
 - **Flag 4's second run (OBSERVED).** Run 1's folder moved aside to `~/noema-window-flag4.run1/`. The pre-check passed, and `v1_window.py start flag4 --apply` started the window at 04:20:45 UTC. Its roll logged `done` at 04:32:15 UTC, and all seven units took a turn. Reading 0 at 04:34:11 UTC: six residents carry the flag, maint does not, restart counts 0, no Traceback, the same server process, MemAvailable 2,014 MiB, no stop. The end is due at 2026-12-26 04:20:45 UTC.
 - **Rollback.** For Flag 4, the window's own rule. For the turn deadline, put the line back to `=5` in both files and roll, after Flag 4's window has ended or rolled back.
 - **Next.** The receipt for this run, then check-in D (D-178).
+
+## D-197: flag4: the second run was clean, and grounded speech stays on (2026-12-26)
+
+- **The result (OBSERVED).** The window ran from 04:20:45 UTC on December 25 to its end record at 04:20:51 UTC on December 26, which says `stays_on`. The 25 readings showed no stop, no rollback, no restart, no Traceback and the same server process. [Receipt](docs/evidence/V1-FLAG-4-2026-12-26.md).
+- **D-196's test passed (TELEMETRY).** `turn` missed 0 of 48 calls at 12 s, against 3 of 20 at 5 s in the first run (D-195).
+- **The other classes (TELEMETRY).** `goal` missed 59 of 870 (6.8%), against 31 of 528 (5.9%) in the first run and 716 of 841 (85.1%) in Flag 3's window. `survival` missed 24 of 166 (14.5%), against 8 of 28. `speech` missed 3 of 27 (11.1%), against 0 of 13.
+- **Citation survival (TELEMETRY).** The capped T-6 replay reads 38 of 38 drafted sentences kept, from one member's log across both runs. Only 5 of 41 drafts changed the text. Most of the rest repeated the template (INFERRED).
+- **For the owner.** `speech` misses are few but over 10%. Raising `NOEMA_SCHED_SPEECH_DEADLINE_S` from its 6 s default needs a yes. Nothing was changed.
+- **Rollback.** `v1_window.py rollback flag4 --reason <why>`: the flag to `0`, then one rolling restart.
+- **Next.** Check-in D (D-178): merge the receipt, run the finalist's goal check, and swap only if it clears the bar.

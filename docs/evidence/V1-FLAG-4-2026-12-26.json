@@ -1,0 +1,2786 @@
+{
+  "schema_version": 1,
+  "flag": 4,
+  "run": 2,
+  "issue": 393,
+  "decision": "D-197",
+  "verdict": "stays_on",
+  "labels": {
+    "counts": "TELEMETRY",
+    "times_and_unit_states": "OBSERVED",
+    "derived_shares_and_causes": "INFERRED",
+    "speech_citation_survival": "TELEMETRY"
+  },
+  "window": {
+    "end": {
+      "change": "stays_on",
+      "stop": null,
+      "ts": "2026-12-26T04:20:51Z"
+    },
+    "end_at": "2026-12-26T04:20:45Z",
+    "key": "NOEMA_GROUNDED_SPEECH",
+    "kind": "flag",
+    "last": {
+      "final": true,
+      "mem_available_mib": 1993,
+      "roll": "done",
+      "rollback": null,
+      "server": {
+        "active": "active",
+        "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+        "nrestarts": 0,
+        "same_pid": true
+      },
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 59
+          },
+          "states": {
+            "DEADLINE_MISSED": 59,
+            "DONE": 811
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 18
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 24
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 13,
+            "DEADLINE_MISSED queued": 11
+          },
+          "states": {
+            "DEADLINE_MISSED": 24,
+            "DONE": 142
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 48
+          }
+        }
+      },
+      "since_change_s": 85715,
+      "stop": null,
+      "summary_15m": {
+        "classes": {
+          "batch": {
+            "jain_service_ratio": {
+              "residents": 0,
+              "status": "NOT_COMPUTABLE",
+              "value": null
+            },
+            "p95_wait_ms": null,
+            "queued": 0,
+            "stall": {
+              "allocstall_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "by_outcome": {
+                "DEADLINE_MISSED": "NOT_COMPUTABLE",
+                "DONE": "NOT_COMPUTABLE"
+              },
+              "label": "INFERRED",
+              "max_disk_busy_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "measured": 0,
+              "pgscan_direct_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "runq_wait_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              }
+            },
+            "states": {}
+          },
+          "embed": {
+            "jain_service_ratio": {
+              "residents": 6,
+              "status": "OBSERVED",
+              "value": 1.0
+            },
+            "p95_wait_ms": null,
+            "queued": 0,
+            "stall": {
+              "allocstall_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "by_outcome": {
+                "DEADLINE_MISSED": "NOT_COMPUTABLE",
+                "DONE": "NOT_COMPUTABLE"
+              },
+              "label": "INFERRED",
+              "max_disk_busy_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "measured": 0,
+              "pgscan_direct_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "runq_wait_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              }
+            },
+            "states": {
+              "DONE": 6067
+            }
+          },
+          "goal": {
+            "jain_service_ratio": {
+              "residents": 6,
+              "status": "OBSERVED",
+              "value": 1.0
+            },
+            "p95_wait_ms": 2056.5,
+            "queued": 0,
+            "stall": {
+              "allocstall_per_s": {
+                "p50": 0.0,
+                "p95": 0.159,
+                "spearman": {
+                  "running_time": -0.5774,
+                  "total_latency": -0.4124
+                }
+              },
+              "by_outcome": {
+                "DEADLINE_MISSED": "NOT_COMPUTABLE",
+                "DONE": 0.1586
+              },
+              "label": "INFERRED",
+              "max_disk_busy_share": {
+                "p50": 0.0159,
+                "p95": 0.0301,
+                "spearman": {
+                  "running_time": -0.6905,
+                  "total_latency": -0.5714
+                }
+              },
+              "measured": 8,
+              "pgscan_direct_per_s": {
+                "p50": 0.0,
+                "p95": 0.0,
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "runq_wait_share": {
+                "p50": 0.1287,
+                "p95": 0.2384,
+                "spearman": {
+                  "running_time": 0.1667,
+                  "total_latency": 0.0238
+                }
+              }
+            },
+            "states": {
+              "DONE": 8
+            }
+          },
+          "reflection": {
+            "jain_service_ratio": {
+              "residents": 0,
+              "status": "NOT_COMPUTABLE",
+              "value": null
+            },
+            "p95_wait_ms": null,
+            "queued": 0,
+            "stall": {
+              "allocstall_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "by_outcome": {
+                "DEADLINE_MISSED": "NOT_COMPUTABLE",
+                "DONE": "NOT_COMPUTABLE"
+              },
+              "label": "INFERRED",
+              "max_disk_busy_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "measured": 0,
+              "pgscan_direct_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "runq_wait_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              }
+            },
+            "states": {}
+          },
+          "speech": {
+            "jain_service_ratio": {
+              "residents": 0,
+              "status": "NOT_COMPUTABLE",
+              "value": null
+            },
+            "p95_wait_ms": null,
+            "queued": 0,
+            "stall": {
+              "allocstall_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "by_outcome": {
+                "DEADLINE_MISSED": "NOT_COMPUTABLE",
+                "DONE": "NOT_COMPUTABLE"
+              },
+              "label": "INFERRED",
+              "max_disk_busy_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "measured": 0,
+              "pgscan_direct_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "runq_wait_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              }
+            },
+            "states": {}
+          },
+          "survival": {
+            "jain_service_ratio": {
+              "residents": 0,
+              "status": "NOT_COMPUTABLE",
+              "value": null
+            },
+            "p95_wait_ms": null,
+            "queued": 0,
+            "stall": {
+              "allocstall_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "by_outcome": {
+                "DEADLINE_MISSED": "NOT_COMPUTABLE",
+                "DONE": "NOT_COMPUTABLE"
+              },
+              "label": "INFERRED",
+              "max_disk_busy_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "measured": 0,
+              "pgscan_direct_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "runq_wait_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              }
+            },
+            "states": {}
+          },
+          "turn": {
+            "jain_service_ratio": {
+              "residents": 0,
+              "status": "NOT_COMPUTABLE",
+              "value": null
+            },
+            "p95_wait_ms": null,
+            "queued": 0,
+            "stall": {
+              "allocstall_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "by_outcome": {
+                "DEADLINE_MISSED": "NOT_COMPUTABLE",
+                "DONE": "NOT_COMPUTABLE"
+              },
+              "label": "INFERRED",
+              "max_disk_busy_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "measured": 0,
+              "pgscan_direct_per_s": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              },
+              "runq_wait_share": {
+                "p50": "NOT_COMPUTABLE",
+                "p95": "NOT_COMPUTABLE",
+                "spearman": {
+                  "running_time": "NOT_COMPUTABLE",
+                  "total_latency": "NOT_COMPUTABLE"
+                }
+              }
+            },
+            "states": {}
+          }
+        },
+        "jain_service_ratio": {
+          "residents": 6,
+          "status": "OBSERVED",
+          "value": 1.0
+        },
+        "label": "TELEMETRY",
+        "residents": {
+          "m01": {
+            "done": 2,
+            "requested": 2
+          },
+          "m02": {
+            "done": 2,
+            "requested": 2
+          },
+          "m03": {
+            "done": 1,
+            "requested": 1
+          },
+          "m04": {
+            "done": 1,
+            "requested": 1
+          },
+          "m05": {
+            "done": 1,
+            "requested": 1
+          },
+          "m06": {
+            "done": 1,
+            "requested": 1
+          }
+        },
+        "running": null,
+        "status": "OBSERVED",
+        "window_s": 900.0
+      },
+      "tegrastats": {
+        "min_free_ram_mib": 1922,
+        "peak_vdd_in_mw": 21090,
+        "samples": 8634
+      },
+      "ts": "2026-12-26T04:20:50Z",
+      "units": {
+        "noema-maint-patrol": {
+          "active": "active",
+          "env_flag_on": false,
+          "nrestarts": 0,
+          "tracebacks": {}
+        },
+        "noema-player@m01": {
+          "active": "active",
+          "env_flag_on": true,
+          "nrestarts": 0,
+          "tracebacks": {}
+        },
+        "noema-player@m02": {
+          "active": "active",
+          "env_flag_on": true,
+          "nrestarts": 0,
+          "tracebacks": {}
+        },
+        "noema-player@m03": {
+          "active": "active",
+          "env_flag_on": true,
+          "nrestarts": 0,
+          "tracebacks": {}
+        },
+        "noema-player@m04": {
+          "active": "active",
+          "env_flag_on": true,
+          "nrestarts": 0,
+          "tracebacks": {}
+        },
+        "noema-player@m05": {
+          "active": "active",
+          "env_flag_on": true,
+          "nrestarts": 0,
+          "tracebacks": {}
+        },
+        "noema-player@m06": {
+          "active": "active",
+          "env_flag_on": true,
+          "nrestarts": 0,
+          "tracebacks": {}
+        }
+      },
+      "window": "flag4"
+    },
+    "per_reading": [
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": null,
+        "mem_available_mib": 2014,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 116,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T04:34:11Z",
+        "turn": null
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        },
+        "mem_available_mib": 1877,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 2915,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T05:20:50Z",
+        "turn": {
+          "DONE": 1
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        },
+        "mem_available_mib": 1977,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 6515,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T06:20:50Z",
+        "turn": {
+          "DONE": 2
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 2
+          }
+        },
+        "mem_available_mib": 2025,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 10116,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T07:20:51Z",
+        "turn": {
+          "DONE": 2
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 3
+          }
+        },
+        "mem_available_mib": 2044,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 13717,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T08:20:52Z",
+        "turn": {
+          "DONE": 3
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 6
+          }
+        },
+        "mem_available_mib": 1985,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 17318,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T09:20:53Z",
+        "turn": {
+          "DONE": 9
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 8
+          }
+        },
+        "mem_available_mib": 1979,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 20927,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T10:21:02Z",
+        "turn": {
+          "DONE": 9
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 9
+          }
+        },
+        "mem_available_mib": 2006,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 24535,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T11:21:10Z",
+        "turn": {
+          "DONE": 10
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 10
+          }
+        },
+        "mem_available_mib": 1995,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 28136,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T12:21:11Z",
+        "turn": {
+          "DONE": 11
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 11
+          }
+        },
+        "mem_available_mib": 1966,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 31736,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T13:21:11Z",
+        "turn": {
+          "DONE": 11
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 12
+          }
+        },
+        "mem_available_mib": 1969,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 35338,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T14:21:13Z",
+        "turn": {
+          "DONE": 11
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 12
+          }
+        },
+        "mem_available_mib": 1996,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 38949,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T15:21:24Z",
+        "turn": {
+          "DONE": 12
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {},
+          "states": {
+            "DONE": 14
+          }
+        },
+        "mem_available_mib": 2023,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 42552,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T16:21:27Z",
+        "turn": {
+          "DONE": 13
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 15
+          }
+        },
+        "mem_available_mib": 1994,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 46154,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T17:21:29Z",
+        "turn": {
+          "DONE": 14
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 16
+          }
+        },
+        "mem_available_mib": 2018,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 49758,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T18:21:33Z",
+        "turn": {
+          "DONE": 14
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 17
+          }
+        },
+        "mem_available_mib": 2026,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 53358,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T19:21:33Z",
+        "turn": {
+          "DONE": 14
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 19
+          }
+        },
+        "mem_available_mib": 2065,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 56960,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T20:21:35Z",
+        "turn": {
+          "DONE": 35
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 2,
+            "DONE": 20
+          }
+        },
+        "mem_available_mib": 2033,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 60560,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T21:21:35Z",
+        "turn": {
+          "DONE": 35
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 2,
+            "DONE": 20
+          }
+        },
+        "mem_available_mib": 2031,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 64167,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T22:21:42Z",
+        "turn": {
+          "DONE": 36
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 20
+          }
+        },
+        "mem_available_mib": 2052,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 67769,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-25T23:21:44Z",
+        "turn": {
+          "DONE": 36
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 20
+          }
+        },
+        "mem_available_mib": 1983,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 71380,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-26T00:21:55Z",
+        "turn": {
+          "DONE": 36
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 21
+          }
+        },
+        "mem_available_mib": 2098,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 74983,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-26T01:21:58Z",
+        "turn": {
+          "DONE": 38
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 22
+          }
+        },
+        "mem_available_mib": 2049,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 78587,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-26T02:22:02Z",
+        "turn": {
+          "DONE": 40
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": false,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 22
+          }
+        },
+        "mem_available_mib": 2085,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 82193,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-26T03:22:08Z",
+        "turn": {
+          "DONE": 42
+        }
+      },
+      {
+        "env_flag_on": 6,
+        "final": true,
+        "max_nrestarts": 0,
+        "measure": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 24
+          }
+        },
+        "mem_available_mib": 1993,
+        "roll": "done",
+        "rollback": null,
+        "server": {
+          "active": "active",
+          "model": "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+          "nrestarts": 0,
+          "same_pid": true
+        },
+        "since_change_s": 85715,
+        "stop": null,
+        "tracebacks": {},
+        "ts": "2026-12-26T04:20:50Z",
+        "turn": {
+          "DONE": 48
+        }
+      }
+    ],
+    "readings": 25,
+    "rollback": null,
+    "served_model": null,
+    "start_failed": null,
+    "started": "2026-12-25T04:20:45Z",
+    "stops": [],
+    "window": "flag4"
+  },
+  "classes_per_reading": [
+    {
+      "ts": "2026-12-25T04:34:11Z",
+      "since_change_s": 116,
+      "since_change": {
+        "goal": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        },
+        "survival": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T05:20:50Z",
+      "since_change_s": 2915,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 26
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 25
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T06:20:50Z",
+      "since_change_s": 6515,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 7
+          },
+          "states": {
+            "DEADLINE_MISSED": 7,
+            "DONE": 59
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 1
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 3
+          },
+          "states": {
+            "DEADLINE_MISSED": 5,
+            "DONE": 40
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 2
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T07:20:51Z",
+      "since_change_s": 10116,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 8
+          },
+          "states": {
+            "DEADLINE_MISSED": 8,
+            "DONE": 96
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 3
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 2
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 4,
+            "DEADLINE_MISSED queued": 3
+          },
+          "states": {
+            "DEADLINE_MISSED": 7,
+            "DONE": 42
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 2
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T08:20:52Z",
+      "since_change_s": 13717,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 12
+          },
+          "states": {
+            "DEADLINE_MISSED": 12,
+            "DONE": 129
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 4
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 3
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 4,
+            "DEADLINE_MISSED queued": 7
+          },
+          "states": {
+            "DEADLINE_MISSED": 11,
+            "DONE": 63
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 3
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T09:20:53Z",
+      "since_change_s": 17318,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 15
+          },
+          "states": {
+            "DEADLINE_MISSED": 15,
+            "DONE": 168
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 4
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 6
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 6,
+            "DEADLINE_MISSED queued": 7
+          },
+          "states": {
+            "DEADLINE_MISSED": 13,
+            "DONE": 82
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 9
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T10:21:02Z",
+      "since_change_s": 20927,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 18
+          },
+          "states": {
+            "DEADLINE_MISSED": 18,
+            "DONE": 203
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 6
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 8
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 6,
+            "DEADLINE_MISSED queued": 7
+          },
+          "states": {
+            "DEADLINE_MISSED": 13,
+            "DONE": 90
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 9
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T11:21:10Z",
+      "since_change_s": 24535,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 21
+          },
+          "states": {
+            "DEADLINE_MISSED": 21,
+            "DONE": 238
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 7
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 9
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 8,
+            "DEADLINE_MISSED queued": 8
+          },
+          "states": {
+            "DEADLINE_MISSED": 16,
+            "DONE": 101
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 10
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T12:21:11Z",
+      "since_change_s": 28136,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 22
+          },
+          "states": {
+            "DEADLINE_MISSED": 22,
+            "DONE": 271
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 7
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 10
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 8,
+            "DEADLINE_MISSED queued": 8
+          },
+          "states": {
+            "DEADLINE_MISSED": 16,
+            "DONE": 104
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 11
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T13:21:11Z",
+      "since_change_s": 31736,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 26
+          },
+          "states": {
+            "DEADLINE_MISSED": 26,
+            "DONE": 303
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 8
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 11
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 11
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T14:21:13Z",
+      "since_change_s": 35338,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 27
+          },
+          "states": {
+            "DEADLINE_MISSED": 27,
+            "DONE": 338
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 9
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 12
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 11
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T15:21:24Z",
+      "since_change_s": 38949,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 27
+          },
+          "states": {
+            "DEADLINE_MISSED": 27,
+            "DONE": 369
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 9
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 12
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 12
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T16:21:27Z",
+      "since_change_s": 42552,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 28
+          },
+          "states": {
+            "DEADLINE_MISSED": 28,
+            "DONE": 402
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 10
+          }
+        },
+        "speech": {
+          "reasons": {},
+          "states": {
+            "DONE": 14
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 13
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T17:21:29Z",
+      "since_change_s": 46154,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 30
+          },
+          "states": {
+            "DEADLINE_MISSED": 30,
+            "DONE": 430
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 11
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 15
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 14
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T18:21:33Z",
+      "since_change_s": 49758,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 33
+          },
+          "states": {
+            "DEADLINE_MISSED": 33,
+            "DONE": 457
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 11
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 16
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 14
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T19:21:33Z",
+      "since_change_s": 53358,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 33
+          },
+          "states": {
+            "DEADLINE_MISSED": 33,
+            "DONE": 489
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 12
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 17
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 14
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T20:21:35Z",
+      "since_change_s": 56960,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 36
+          },
+          "states": {
+            "DEADLINE_MISSED": 36,
+            "DONE": 520
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 13
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 1,
+            "DONE": 19
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 35
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T21:21:35Z",
+      "since_change_s": 60560,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 38
+          },
+          "states": {
+            "DEADLINE_MISSED": 38,
+            "DONE": 557
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 13
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 2,
+            "DONE": 20
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 35
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T22:21:42Z",
+      "since_change_s": 64167,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 44
+          },
+          "states": {
+            "DEADLINE_MISSED": 44,
+            "DONE": 594
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 14
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 1,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 2,
+            "DONE": 20
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 36
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-25T23:21:44Z",
+      "since_change_s": 67769,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 46
+          },
+          "states": {
+            "DEADLINE_MISSED": 46,
+            "DONE": 632
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 15
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 20
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 36
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-26T00:21:55Z",
+      "since_change_s": 71380,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 48
+          },
+          "states": {
+            "DEADLINE_MISSED": 48,
+            "DONE": 669
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 15
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 20
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 10,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 20,
+            "DONE": 120
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 36
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-26T01:21:58Z",
+      "since_change_s": 74983,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 50
+          },
+          "states": {
+            "DEADLINE_MISSED": 50,
+            "DONE": 704
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 16
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 21
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 11,
+            "DEADLINE_MISSED queued": 10
+          },
+          "states": {
+            "DEADLINE_MISSED": 21,
+            "DONE": 122
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 38
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-26T02:22:02Z",
+      "since_change_s": 78587,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 53
+          },
+          "states": {
+            "DEADLINE_MISSED": 53,
+            "DONE": 740
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 17
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 22
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 12,
+            "DEADLINE_MISSED queued": 11
+          },
+          "states": {
+            "DEADLINE_MISSED": 23,
+            "DONE": 138
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 40
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-26T03:22:08Z",
+      "since_change_s": 82193,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 55
+          },
+          "states": {
+            "DEADLINE_MISSED": 55,
+            "DONE": 776
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 17
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 22
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 13,
+            "DEADLINE_MISSED queued": 11
+          },
+          "states": {
+            "DEADLINE_MISSED": 24,
+            "DONE": 142
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 42
+          }
+        }
+      }
+    },
+    {
+      "ts": "2026-12-26T04:20:50Z",
+      "since_change_s": 85715,
+      "since_change": {
+        "goal": {
+          "reasons": {
+            "DEADLINE_MISSED late": 59
+          },
+          "states": {
+            "DEADLINE_MISSED": 59,
+            "DONE": 811
+          }
+        },
+        "reflection": {
+          "reasons": {},
+          "states": {
+            "DONE": 18
+          }
+        },
+        "speech": {
+          "reasons": {
+            "DEADLINE_MISSED late": 2,
+            "DEADLINE_MISSED queued": 1
+          },
+          "states": {
+            "DEADLINE_MISSED": 3,
+            "DONE": 24
+          }
+        },
+        "survival": {
+          "reasons": {
+            "DEADLINE_MISSED late": 13,
+            "DEADLINE_MISSED queued": 11
+          },
+          "states": {
+            "DEADLINE_MISSED": 24,
+            "DONE": 142
+          }
+        },
+        "turn": {
+          "reasons": {},
+          "states": {
+            "DONE": 48
+          }
+        }
+      }
+    }
+  ],
+  "turn_class": {
+    "finished": 48,
+    "done": 48,
+    "deadline_missed": 0,
+    "missed_reasons": {},
+    "miss_share": 0.0,
+    "deadline_s": 12.0,
+    "deadline_source": "NOEMA_SCHED_TURN_DEADLINE_S=12 (D-196)",
+    "stop_threshold": 0.1,
+    "stop_min_finished": 20,
+    "run1_comparison": {
+      "finished": 20,
+      "deadline_missed": 3,
+      "miss_share": 0.15,
+      "deadline_s": 5.0
+    }
+  },
+  "goal_class": {
+    "finished": 870,
+    "done": 811,
+    "deadline_missed": 59,
+    "missed_reasons": {
+      "DEADLINE_MISSED late": 59
+    },
+    "miss_share": 0.0678,
+    "deadline_s": 10.0,
+    "deadline_source": "NOEMA_SCHED_GOAL_DEADLINE_S=10 (D-192)",
+    "flag3_comparison": {
+      "finished": 841,
+      "deadline_missed": 716,
+      "miss_share": 0.8514,
+      "deadline_s": 6.0
+    },
+    "run1_comparison": {
+      "finished": 528,
+      "deadline_missed": 31,
+      "miss_share": 0.0587,
+      "deadline_s": 10.0
+    }
+  },
+  "speech_class": {
+    "finished": 27,
+    "done": 24,
+    "deadline_missed": 3,
+    "missed_reasons": {
+      "DEADLINE_MISSED late": 2,
+      "DEADLINE_MISSED queued": 1
+    },
+    "miss_share": 0.1111,
+    "deadline_s": 6.0,
+    "deadline_source": "inference_scheduler.DEFAULT_LIMITS; no override known",
+    "run1_comparison": {
+      "finished": 13,
+      "deadline_missed": 0,
+      "miss_share": 0.0
+    }
+  },
+  "survival_class": {
+    "finished": 166,
+    "done": 142,
+    "deadline_missed": 24,
+    "missed_reasons": {
+      "DEADLINE_MISSED late": 13,
+      "DEADLINE_MISSED queued": 11
+    },
+    "miss_share": 0.1446,
+    "deadline_s": 2.0,
+    "deadline_source": "inference_scheduler.DEFAULT_LIMITS; no override known",
+    "run1_comparison": {
+      "finished": 28,
+      "deadline_missed": 8,
+      "miss_share": 0.2857
+    }
+  },
+  "reflection_class": {
+    "finished": 18,
+    "done": 18,
+    "deadline_missed": 0,
+    "missed_reasons": {},
+    "miss_share": 0.0,
+    "deadline_s": 30.0,
+    "deadline_source": "inference_scheduler.DEFAULT_LIMITS; no override known"
+  },
+  "replay_run": {
+    "started": "2026-12-26T04:52:52Z",
+    "report_mtime": "2026-12-26T04:54:41Z",
+    "memory_max_mib": 1200,
+    "swap_max_mib": 0,
+    "cpu_weight": 10,
+    "io_weight": 10,
+    "runtime_max_s": 5400,
+    "peak_memory_mib": 290.3,
+    "peak_swap_mib": 0,
+    "report_bytes": 6015,
+    "stderr_bytes": 0,
+    "scope": "retained history at replay time, not the window",
+    "report": {
+      "claim_label": "INFERRED",
+      "evidence_scope": "OFFLINE_REPLAY_D078",
+      "hardware": {
+        "energy": {
+          "reason": "fewer than two INA3221 power samples",
+          "status": "NOT_COMPUTABLE"
+        },
+        "label": "NOT_COMPUTABLE",
+        "load": null,
+        "peak_ram": {
+          "reason": "no memory samples",
+          "status": "NOT_COMPUTABLE"
+        },
+        "stall": {
+          "reason": "no stall samples",
+          "status": "NOT_COMPUTABLE"
+        }
+      },
+      "mode": "offline-replay",
+      "replay": {
+        "by_role": {
+          "archivist": {
+            "blocked": {
+              "reason": "blocked turns are not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "expired": {
+              "reason": "expiry is not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "model_decided_share": {
+              "denominator": 754,
+              "numerator": 0,
+              "status": "OBSERVED",
+              "value": 0.0
+            },
+            "outcomes": {
+              "accepted": 731,
+              "refused": 7,
+              "unknown": 15,
+              "world_refused": 1
+            },
+            "sessions": 33,
+            "turns": 754,
+            "window": "all logged turns"
+          },
+          "custodian": {
+            "blocked": {
+              "reason": "blocked turns are not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "expired": {
+              "reason": "expiry is not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "model_decided_share": {
+              "denominator": 5838,
+              "numerator": 16,
+              "status": "OBSERVED",
+              "value": 0.0027
+            },
+            "outcomes": {
+              "accepted": 5758,
+              "refused": 75,
+              "unknown": 3,
+              "world_refused": 2
+            },
+            "sessions": 126,
+            "turns": 5838,
+            "window": "all logged turns"
+          },
+          "founder": {
+            "blocked": {
+              "reason": "blocked turns are not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "expired": {
+              "reason": "expiry is not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "model_decided_share": {
+              "denominator": 5079,
+              "numerator": 421,
+              "status": "OBSERVED",
+              "value": 0.0829
+            },
+            "outcomes": {
+              "accepted": 5041,
+              "refused": 14,
+              "unknown": 18,
+              "world_refused": 6
+            },
+            "sessions": 210,
+            "turns": 5079,
+            "window": "all logged turns"
+          },
+          "quartermaster": {
+            "blocked": {
+              "reason": "blocked turns are not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "expired": {
+              "reason": "expiry is not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "model_decided_share": {
+              "denominator": 4230,
+              "numerator": 212,
+              "status": "OBSERVED",
+              "value": 0.0501
+            },
+            "outcomes": {
+              "accepted": 3615,
+              "refused": 596,
+              "unknown": 16,
+              "world_refused": 3
+            },
+            "sessions": 192,
+            "turns": 4230,
+            "window": "all logged turns"
+          },
+          "speaker": {
+            "blocked": {
+              "reason": "blocked turns are not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "expired": {
+              "reason": "expiry is not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "model_decided_share": {
+              "denominator": 6686,
+              "numerator": 0,
+              "status": "OBSERVED",
+              "value": 0.0
+            },
+            "outcomes": {
+              "accepted": 6618,
+              "refused": 11,
+              "unknown": 53,
+              "world_refused": 4
+            },
+            "sessions": 272,
+            "turns": 6686,
+            "window": "all logged turns"
+          },
+          "surveyor": {
+            "blocked": {
+              "reason": "blocked turns are not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "expired": {
+              "reason": "expiry is not in the D-078 log",
+              "status": "NOT_COMPUTABLE"
+            },
+            "model_decided_share": {
+              "denominator": 5893,
+              "numerator": 346,
+              "status": "OBSERVED",
+              "value": 0.0587
+            },
+            "outcomes": {
+              "accepted": 5582,
+              "refused": 268,
+              "unknown": 38,
+              "world_refused": 5
+            },
+            "sessions": 243,
+            "turns": 5893,
+            "window": "all logged turns"
+          }
+        },
+        "claim_label": "INFERRED",
+        "kind": "offline_replay",
+        "metrics": {
+          "agreement_with_accepted": {
+            "denominator": 5823,
+            "numerator": 1119,
+            "status": "OBSERVED",
+            "value": 0.1922
+          },
+          "goal_proposal_validity": {
+            "accepted": 1800,
+            "denominator": 2010,
+            "label": "TELEMETRY",
+            "members": 6,
+            "no_answer": 2738,
+            "numerator": 1800,
+            "rejected": {
+              "duplicate_pending": 164,
+              "unknown_target": 46
+            },
+            "status": "OBSERVED",
+            "value": 0.8955,
+            "window": "rows each bounded private log still holds"
+          },
+          "json_schema_validity": {
+            "denominator": 6100,
+            "numerator": 6100,
+            "status": "OBSERVED",
+            "value": 1.0
+          },
+          "speech_citation_survival": {
+            "denominator": 38,
+            "drafts": 41,
+            "drafts_used": 5,
+            "drops": {
+              "malformed": 3
+            },
+            "label": "TELEMETRY",
+            "members": 1,
+            "numerator": 38,
+            "status": "OBSERVED",
+            "value": 1.0,
+            "window": "rows each bounded private log still holds"
+          }
+        },
+        "policy": "repeat-previous",
+        "schema_version": 1,
+        "source_label": "TELEMETRY",
+        "split": {
+          "heldout_pct": 20,
+          "method": "sha256(salt:session)[:8] mod 100 < heldout_pct",
+          "salt": "d078-heldout-v1",
+          "sessions_heldout": 230,
+          "sessions_total": 1076,
+          "turns_heldout": 6100,
+          "unit": "session"
+        }
+      },
+      "schema_version": 1,
+      "useful_outcomes": {
+        "archivist": {
+          "journal": {
+            "count": 11,
+            "denominator": 256,
+            "numerator": 11,
+            "source": "canonical_receipts",
+            "status": "OBSERVED"
+          },
+          "per_closed_session": {
+            "reason": "canonical receipts carry no session id",
+            "status": "NOT_COMPUTABLE"
+          }
+        },
+        "custodian": {
+          "journal": {
+            "count": 13,
+            "denominator": 256,
+            "numerator": 13,
+            "source": "canonical_receipts",
+            "status": "OBSERVED"
+          },
+          "per_closed_session": {
+            "reason": "canonical receipts carry no session id",
+            "status": "NOT_COMPUTABLE"
+          }
+        },
+        "founder": {
+          "journal": {
+            "count": 2,
+            "denominator": 256,
+            "numerator": 2,
+            "source": "canonical_receipts",
+            "status": "OBSERVED"
+          },
+          "per_closed_session": {
+            "reason": "canonical receipts carry no session id",
+            "status": "NOT_COMPUTABLE"
+          }
+        },
+        "quartermaster": {
+          "journal": {
+            "count": 0,
+            "denominator": 256,
+            "numerator": 0,
+            "source": "canonical_receipts",
+            "status": "OBSERVED"
+          },
+          "per_closed_session": {
+            "reason": "canonical receipts carry no session id",
+            "status": "NOT_COMPUTABLE"
+          }
+        },
+        "speaker": {
+          "journal": {
+            "count": 0,
+            "denominator": 256,
+            "numerator": 0,
+            "source": "canonical_receipts",
+            "status": "OBSERVED"
+          },
+          "per_closed_session": {
+            "reason": "canonical receipts carry no session id",
+            "status": "NOT_COMPUTABLE"
+          }
+        },
+        "surveyor": {
+          "journal": {
+            "count": 16,
+            "denominator": 256,
+            "numerator": 16,
+            "source": "canonical_receipts",
+            "status": "OBSERVED"
+          },
+          "per_closed_session": {
+            "reason": "canonical receipts carry no session id",
+            "status": "NOT_COMPUTABLE"
+          }
+        }
+      },
+      "v1_rubric": {
+        "dimension_scores": {
+          "goal_proposal_validity": 0.8955,
+          "json_schema_validity": 1.0,
+          "offline_replay_agreement": 0.1922,
+          "peak_ram_headroom": "NOT_COMPUTABLE"
+        },
+        "observed_weight_fraction": 0.8,
+        "weighted_score_full": "NOT_COMPUTABLE",
+        "weighted_score_observed_subset": 0.57,
+        "weights": {
+          "goal_proposal_validity": 0.2,
+          "json_schema_validity": 0.2,
+          "offline_replay_agreement": 0.4,
+          "peak_ram_headroom": 0.2
+        }
+      }
+    }
+  },
+  "state_at_receipt": {
+    "utc": "2026-12-26T04:52:40Z",
+    "residents_and_patrol": "all 7 active, NRestarts 0",
+    "servers_and_dashboard": "noema-llama-server, noema-embed-server and noema-dashboard active",
+    "line_counts": {
+      "runtime-overrides.env": {
+        "NOEMA_GROUNDED_SPEECH=1": 1,
+        "NOEMA_GROUNDED_SPEECH=0": 0,
+        "NOEMA_SCHED_GOAL_DEADLINE_S=10": 1,
+        "NOEMA_SCHED_TURN_DEADLINE_S=12": 1
+      },
+      "maint-overrides.env": {
+        "NOEMA_SCHED_TURN_DEADLINE_S=12": 1
+      }
+    },
+    "remaining_window_timers": 0,
+    "mem_available_kib": 2086352
+  }
+}
